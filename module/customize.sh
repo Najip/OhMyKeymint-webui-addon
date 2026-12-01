@@ -20,45 +20,46 @@ OMK_INFO=$(sh "$OMK_TMP/omk_check.sh")
 omk() { printf '%s\n' "$OMK_INFO" | sed -n "s/^OMK_$1=//p" | head -n 1; }
 rm -f "$OMK_TMP/omk_check.sh"
 
-case "$(omk STATE)" in
-  ok)
-    ui_print "- Oh My Keymint $(omk VERSION) found"
-    if [ "$(omk SOURCE)" = "pending" ]; then
-      ui_print "- It was just installed and starts after the next reboot; the WebUI is ready now and can save once OMK has created its config"
-    fi
-    [ "$(omk DISABLED)" = "1" ] && ui_print "! The Oh My Keymint module is disabled in your manager"
-    ;;
-  fork)
-    ui_print "*********************************************************"
-    ui_print "! A fork of Oh My Keymint is installed (author: $(omk AUTHOR))"
-    ui_print "! Only the original is supported:"
-    ui_print "! https://github.com/qwq233/OhMyKeymint"
-    abort    "*********************************************************"
-    ;;
-  unverified)
-    ui_print "*********************************************************"
-    ui_print "! Could not verify the installed Oh My Keymint is the original"
-    ui_print "! (its module.prop has no update link). Install the release from"
-    ui_print "! https://github.com/qwq233/OhMyKeymint"
-    abort    "*********************************************************"
-    ;;
-  *)
-    ui_print "*********************************************************"
-    ui_print "! Oh My Keymint is not installed"
-    ui_print "! Install it first, then flash this module:"
-    ui_print "! https://github.com/qwq233/OhMyKeymint"
-    abort    "*********************************************************"
-    ;;
+mfr() { printf '%s\n' "$OMK_INFO" | sed -n "s/^MFR_$1=//p" | head -n 1; }
+
+# Same status words and emoji as the WebUI.
+case "$(omk STATUS)" in
+  active)   ui_print "- ✅ Active: Oh My Keymint $(omk VERSION) is running" ;;
+  restart)  ui_print "- 🔄 Needs restart: Oh My Keymint $(omk VERSION) was just installed and starts after the next reboot" ;;
+  inactive)
+    if [ "$(omk REASON)" = "disabled" ]; then
+      ui_print "- 💤 Inactive: Oh My Keymint $(omk VERSION) is installed but disabled in your manager"
+    else
+      ui_print "- 💤 Inactive: Oh My Keymint $(omk VERSION) is installed but its daemon is not running"
+    fi ;;
+  error)
+    case "$(omk REASON)" in
+      noconfig) ui_print "- ⚠️ Error: Oh My Keymint is running but its config.toml cannot be read" ;;
+      fork)       ui_print "- ⚠️ Error: a fork of Oh My Keymint is installed (author: $(omk AUTHOR))" ;;
+      unverified) ui_print "- ⚠️ Error: could not verify the installed Oh My Keymint is the original (no update link in its module.prop)" ;;
+    esac ;;
+  *)        ui_print "- 🔍 No OMK found" ;;
+esac
+
+# Only the original is accepted; nothing is touched otherwise.
+if [ "$(omk STATE)" != "ok" ]; then
+  ui_print "*********************************************************"
+  ui_print "! Install the original Oh My Keymint first, then flash this module:"
+  ui_print "! https://github.com/qwq233/OhMyKeymint/releases/latest"
+  abort    "*********************************************************"
+fi
+[ "$(omk STATUS)" = "restart" ] && ui_print "- The WebUI is ready now and can save once OMK has created its config"
+
+# Recommended pair (information only, never blocks the install).
+case "$(mfr STATE)" in
+  installed|pending) ui_print "- 🟢 RKP-Mfr-Auto-Match $(mfr VERSION) is installed (recommended)" ;;
+  *)                 ui_print "- 🟡 Recommended: RKP-Mfr-Auto-Match is not installed: https://github.com/Najip/RKP-Mfr-Auto-Match/releases/latest" ;;
 esac
 
 # Extract everything ourselves so the order is the same on every manager.
 unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || abort "! Failed to extract module files"
 [ -f "$MODPATH/webroot/index.html" ] || abort "! webroot missing from the package"
 touch "$MODPATH/skip_mount"
-
-if [ "$(omk CONFIG)" != "1" ]; then
-  ui_print "- OMK has not created its config folder yet; it appears after OMK's first start"
-fi
 
 mkdir -p "$HOME_DIR/backup"
 chmod 700 "$HOME_DIR" "$HOME_DIR/backup"
@@ -71,6 +72,8 @@ else
   mkdir -p "$LIVE_DIR"
   [ -f "$MODPATH/uninstall.sh" ] && cp -f "$MODPATH/uninstall.sh" "$LIVE_DIR/uninstall.sh"
   cp -f "$MODPATH/omk_check.sh" "$LIVE_DIR/omk_check.sh"
+  cp -f "$MODPATH/status.sh" "$LIVE_DIR/status.sh"
+  cp -f "$MODPATH/service.sh" "$LIVE_DIR/service.sh"
   touch "$LIVE_DIR/skip_mount"
 
   # Swap the WebUI through a staging directory. If staging or the final rename
@@ -108,6 +111,9 @@ if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ]; then
     rm -f "$LIVE_DIR/update"
   ) >/dev/null 2>&1 &
 fi
+
+# Show the status in the module manager right away.
+[ "$HOT_OK" = "1" ] && sh "$LIVE_DIR/status.sh"
 
 if [ "$HOT_OK" = "1" ]; then
   ui_print "- Hot-install complete (WebUI ready immediately, no reboot required)"

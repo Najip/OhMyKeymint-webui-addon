@@ -8,6 +8,15 @@
 #             unverified  OMK-like module whose module.prop has no update source to verify
 # OMK_SOURCE: live        installed and active
 #             pending     freshly installed/updated, waiting for a reboot (still counts as installed)
+# OMK_STATUS: what to show the user
+#             active      OMK is running                                   (emoji check mark)
+#             restart     just installed, starts after the next reboot     (emoji arrows)
+#             inactive    installed and genuine, but not running           (emoji zzz): stopped or disabled
+#             missing     no OMK found                                     (emoji magnifier)
+#             error       something is wrong                               (emoji warning): not the original
+#                         (fork / unverified), or OMK runs but config.toml cannot be read
+# OMK_REASON: fork | unverified | noconfig | disabled | stopped | "" (details for inactive / error)
+# MFR_STATE:  installed | pending | missing   RKP-Mfr-Auto-Match (recommended pair), module.prop id rkp_mfr_auto
 #
 # Official identity (template/module.prop upstream): id oh_my_keymint, author "James Clef",
 # updateJson under raw.githubusercontent.com/qwq233/OhMyKeymint/. A fork keeps the id but
@@ -29,10 +38,11 @@ elif [ -f "$LIVE/module.prop" ] && [ "$removed" = "0" ]; then
   file="$LIVE/module.prop"; source="live"
 fi
 
-state="missing"; author=""; version=""; uj=""
+state="missing"; author=""; version=""; vcode=""; uj=""
 if [ -n "$file" ]; then
   author=$(prop author "$file")
   version=$(prop version "$file")
+  vcode=$(prop versionCode "$file")
   uj=$(prop updateJson "$file")
   lc=$(printf '%s' "$uj" | tr 'A-Z' 'a-z')
   case "$lc" in "$OFFICIAL_PREFIX"*) uj_ok=1 ;; *) uj_ok=0 ;; esac
@@ -53,15 +63,47 @@ running=0
 pid=$(cat "$ADB/omk/keymint-daemon.pid" 2>/dev/null)
 [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && running=1
 
+CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 config=0
-[ -d "${OMK_TEST_CFG:-/data/misc/keystore/omk}" ] && config=1
+[ -d "$CFGDIR" ] && config=1
+cfgfile=0
+[ -r "$CFGDIR/config.toml" ] && cfgfile=1
+
+status="missing"; reason=""
+case "$state" in
+  missing) status="missing" ;;
+  fork|unverified) status="error"; reason="$state" ;;
+  ok)
+    if [ "$source" = "pending" ]; then status="restart"
+    elif [ "$disabled" = "1" ]; then status="inactive"; reason="disabled"
+    elif [ "$running" = "0" ]; then status="inactive"; reason="stopped"
+    elif [ "$cfgfile" = "0" ]; then status="error"; reason="noconfig"
+    else status="active"; fi ;;
+esac
+
+# Recommended pair: RKP-Mfr-Auto-Match
+MFR_ID="rkp_mfr_auto"
+MFR_LIVE="$ADB/modules/$MFR_ID"
+MFR_PEND="$ADB/modules_update/$MFR_ID"
+mfr="missing"; mfr_version=""; mfr_code=""; mfr_uj=""
+mfr_file=""
+if [ -f "$MFR_PEND/module.prop" ]; then mfr="pending"; mfr_file="$MFR_PEND/module.prop"
+elif [ -f "$MFR_LIVE/module.prop" ] && [ ! -f "$MFR_LIVE/remove" ]; then mfr="installed"; mfr_file="$MFR_LIVE/module.prop"; fi
+if [ -n "$mfr_file" ]; then mfr_version=$(prop version "$mfr_file"); mfr_code=$(prop versionCode "$mfr_file"); mfr_uj=$(prop updateJson "$mfr_file"); fi
 
 echo "OMK_STATE=$state"
 echo "OMK_SOURCE=$source"
 echo "OMK_VERSION=$version"
+echo "OMK_VERSION_CODE=$vcode"
 echo "OMK_AUTHOR=$author"
 echo "OMK_UPDATE_JSON=$uj"
 echo "OMK_DISABLED=$disabled"
 echo "OMK_RUNNING=$running"
 echo "OMK_CONFIG=$config"
+echo "OMK_STATUS=$status"
+echo "OMK_REASON=$reason"
+echo "MFR_STATE=$mfr"
+echo "MFR_VERSION=$mfr_version"
+echo "MFR_VERSION_CODE=$mfr_code"
+echo "MFR_UPDATE_JSON=$mfr_uj"
 exit 0

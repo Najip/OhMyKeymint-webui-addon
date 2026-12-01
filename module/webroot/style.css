@@ -85,13 +85,6 @@ nav button.on { background: var(--accent-soft); border-color: transparent; color
 #banner.show { display: block; }
 #banner .actions { margin-top: 6px; align-items: center; }
 
-/* OMK availability */
-#omk .status { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.4; }
-#omk .status.ok { background: var(--ok-soft); color: var(--text); }
-#omk .status.info { background: var(--accent-soft); color: var(--text); }
-#omk .status.warn { background: var(--warn-soft); color: var(--text); }
-#omk .status b { font-weight: 700; }
-
 /* form rows */
 .form { display: flex; flex-direction: column; gap: 14px; }
 .field { display: flex; flex-direction: column; gap: 5px; }
@@ -198,3 +191,39 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .repo-overlay { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; flex-direction: column; }
 .repo-frame { flex: 1; width: 100%; border: 0; background: #fff; }
 .repo-close { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 8px); right: 8px; z-index: 2; width: 38px; height: 38px; border-radius: 19px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 16px; }
+
+/* OMK status: tinted hero card with a large glyph, then a label/value card.
+   Layout idea from the ITxiao6666/OhMyKeymint WebUI (Apache-2.0); own implementation. */
+.page-title { font-size: 28px; font-weight: 700; margin: 4px 4px 12px; }
+.status-hero { --tone: var(--text-muted); --tone-soft: var(--info-soft); position: relative; overflow: hidden; border-radius: 26px; padding: 20px 18px; margin-bottom: 12px; min-height: 120px; background: var(--tone-soft); color: var(--text); display: flex; align-items: flex-start; }
+.status-hero.ok { --tone: var(--ok); --tone-soft: var(--ok-soft); }
+.status-hero.warn { --tone: var(--warn); --tone-soft: var(--warn-soft); }
+.status-hero.info { --tone: var(--accent); --tone-soft: var(--accent-soft); }
+.status-hero.bad { --tone: var(--bad); --tone-soft: rgba(198, 40, 40, 0.12); }
+.hero-text { position: relative; z-index: 1; max-width: 70%; display: flex; flex-direction: column; gap: 6px; }
+.hero-label { font-size: 24px; font-weight: 600; color: var(--tone); line-height: 1.2; }
+.hero-sub { font-size: 13px; color: var(--text-muted); line-height: 1.4; }
+.hero-glyph { position: absolute; right: -26px; bottom: -40px; width: 168px; height: 168px; color: var(--tone); opacity: 0.22; pointer-events: none; }
+.hero-glyph svg { width: 100%; height: 100%; display: block; }
+.info-rows { padding: 4px 16px; }
+.info-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--border); }
+.info-row:last-child { border-bottom: 0; }
+.info-k { color: var(--text-muted); font-size: 14px; flex: 0 0 auto; }
+.info-v { text-align: right; font-weight: 600; word-break: break-word; }
+.info-v.bad { color: var(--bad); }
+.rec-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.rec-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; flex: 1 1 200px; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+
+/* keybox library */
+.in-use { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; }
+.in-use .lbl { flex: 0 0 90px; }
+.kb-item { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 0 0 10px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-alt); }
+.kb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.kb-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inspect { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.inspect .kv { display: flex; justify-content: space-between; gap: 10px; }
+.pill.bad { background: rgba(198, 40, 40, 0.14); color: var(--bad); }
+.badges { display: inline-flex; gap: 6px; }
+.kb-item > div:empty { display: none; }
+.info-rows + .actions { margin: 12px 0; }

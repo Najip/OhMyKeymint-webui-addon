@@ -18,6 +18,10 @@
   const REPO_URL = 'https://github.com/Najip/OhMyKeymint-webui-addon';
   const UPSTREAM_URL = 'https://github.com/qwq233/OhMyKeymint';
   const USER_URL = 'https://github.com/Najip';
+  const OMK_RELEASES = UPSTREAM_URL + '/releases/latest';
+  const MFR_URL = 'https://github.com/Najip/RKP-Mfr-Auto-Match';
+  const MFR_RELEASES = MFR_URL + '/releases/latest';
+  const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
   const state = { cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
   const CHECK = '/data/adb/modules/omk_control/omk_check.sh';
@@ -127,12 +131,13 @@
     if (pr.out) pr.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) state.props[l.slice(0, k)] = l.slice(k + 1).trim(); });
     state.cfg = c.text; state.cfgOk = c.ok;
     state.inj = i.text; state.injOk = i.ok;
-    state.omk = null;
+    state.omk = { status: 'error', reason: 'checkfail', version: '?', author: '?', running: false, config: false, disabled: false, mfr: 'missing', mfrVersion: '' };
     if (o.ok && /^OMK_STATE=/m.test(o.out)) {
       const m = {};
       o.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) m[l.slice(0, k)] = l.slice(k + 1).trim(); });
-      state.omk = { state: m.OMK_STATE, source: m.OMK_SOURCE, version: m.OMK_VERSION || '?', author: m.OMK_AUTHOR || '?',
-        disabled: m.OMK_DISABLED === '1', running: m.OMK_RUNNING === '1' };
+      state.omk = { status: m.OMK_STATUS || 'missing', reason: m.OMK_REASON || '', version: m.OMK_VERSION || '?', author: m.OMK_AUTHOR || '?',
+        running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
+        mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '' };
     }
   }
 
@@ -520,8 +525,107 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return wrap;
   }
 
+  // Large state glyphs for the hero card watermark (own drawings; static strings only).
+  const GLYPH = {
+    active: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    error: '<svg viewBox="0 0 24 24"><path d="M12 5v9" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><circle cx="12" cy="19" r="1.9" fill="currentColor"/></svg>',
+    restart: '<svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M19.5 4v4.5H15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    inactive: '<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>',
+    missing: '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 15l5 5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>'
+  };
+
+  // First-page status card. Layout idea (tinted rounded hero with a big state glyph, then a
+  // label/value card) follows the ITxiao6666/OhMyKeymint WebUI (Apache-2.0); code is our own.
+  function omkCard() {
+    const o = state.omk;
+    const st = o.status;
+    const kind = { active: 'ok', restart: 'info', inactive: 'dim', missing: 'warn', error: 'bad' }[st] || 'warn';
+    let detail;
+    if (st === 'active') detail = t('omk.d.active', { version: o.version });
+    else if (st === 'restart') detail = t('omk.d.restart', { version: o.version });
+    else if (st === 'inactive') detail = t(o.reason === 'disabled' ? 'omk.d.disabled' : 'omk.d.stopped', { version: o.version });
+    else if (st === 'error') detail = t('omk.d.' + (o.reason || 'checkfail'), { author: o.author });
+    else detail = t('omk.d.missing');
+    const glyph = h('span', { class: 'hero-glyph', 'aria-hidden': 'true' });
+    glyph.innerHTML = GLYPH[st] || GLYPH.error;
+    const hero = h('div', { class: 'status-hero ' + kind },
+      h('div', { class: 'hero-text' },
+        h('div', { class: 'hero-label' }, (OMK_EMOJI[st] || OMK_EMOJI.error) + ' ' + t('omk.st.' + st)),
+        h('div', { class: 'hero-sub' }, detail)),
+      glyph);
+
+    const yes = (v) => t(v ? 'omk.yes' : 'omk.no');
+    const present = st !== 'missing';
+    const rows = [[t('omk.row.module'), 'Oh My Keymint', false]];
+    if (present) {
+      rows.push([t('omk.row.version'), o.version, false]);
+      rows.push([t('omk.row.author'), o.author, st === 'error' && (o.reason === 'fork')]);
+      rows.push([t('omk.row.daemon'), st === 'restart' ? t('omk.pending') : yes(o.running), st !== 'restart' && !o.running]);
+      rows.push([t('omk.row.config'), st === 'restart' ? t('omk.pending') : yes(state.cfgOk), st !== 'restart' && !state.cfgOk]);
+    }
+    if (state.latest) rows.push([t('omk.row.latest'), state.latest.tag, false]);
+    const info = h('div', { class: 'card info-rows' },
+      ...rows.map((r) => h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, r[0]), h('span', { class: 'info-v' + (r[2] ? ' bad' : '') }, r[1]))));
+
+    const actions = h('div', { class: 'actions' });
+    if (st === 'missing' || (st === 'error' && (o.reason === 'fork' || o.reason === 'unverified'))) {
+      actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(OMK_RELEASES) }, t('omk.install')));
+    }
+    if (st === 'restart') actions.appendChild(confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); }));
+    if (state.latest && state.latest.newer) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
+    actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
+    if (present) actions.appendChild(h('button', { class: 'btn', onclick: checkUpdate }, t('omk.checkUpdate')));
+    return h('div', {}, h('div', { class: 'page-title' }, t('main.title')), hero, info, actions);
+  }
+
+  // Rewrites the description shown in the module manager (module/status.sh).
+  function refreshManagerStatus() {
+    return sh('sh /data/adb/modules/omk_control/status.sh');
+  }
+
+  // "1.2.3" or "v1.2.3-4-gabc" -> [1,2,3]; null when it does not look like a version.
+  function parseVer(v) {
+    const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(v || '').trim());
+    return m ? [+m[1], +m[2], +(m[3] || 0)] : null;
+  }
+  function cmpVer(a, b) { for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; } return 0; }
+
+  // Manual only: asks GitHub for the newest OMK release, compares when both versions parse,
+  // and leaves a one-line note that the module manager shows next to the status.
+  async function checkUpdate() {
+    toast(t('omk.checking'));
+    let tag = '', url = OMK_RELEASES;
+    try {
+      const r = await fetch('https://api.github.com/repos/qwq233/OhMyKeymint/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const j = await r.json();
+      tag = String(j.tag_name || ''); url = j.html_url || url;
+    } catch (e) { toast(t('omk.checkFailed'), true); return; }
+    const cur = parseVer(state.omk.version), lat = parseVer(tag);
+    const newer = !!(cur && lat && cmpVer(cur, lat) < 0);
+    state.latest = { tag, url, newer, comparable: !!(cur && lat) };
+    const note = newer ? '⬆️ OMK ' + tag + ' available' : '';
+    await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
+    render();
+    toast(newer ? t('omk.update.newer', { tag }) : state.latest.comparable ? t('omk.update.current') : t('omk.update.unknown', { tag }));
+  }
+
+  // Recommended pair: RKP-Mfr-Auto-Match, green when installed, yellow when not.
+  function recommendedCard() {
+    const o = state.omk;
+    const have = o.mfr === 'installed' || o.mfr === 'pending';
+    const label = o.mfr === 'installed' ? t('rec.installed', { version: o.mfrVersion || '?' }) : o.mfr === 'pending' ? t('rec.pending') : t('rec.missing');
+    return h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, t('rec.title')),
+      h('div', { class: 'rec-row' },
+        h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, 'RKP-Mfr-Auto-Match'), h('small', {}, t('rec.mfr.desc'))),
+        h('span', { class: 'pill ' + (have ? 'ok' : 'warn') }, (have ? '\uD83D\uDFE2 ' : '\uD83D\uDFE1 ') + label)),
+      have ? null : h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => openExternal(MFR_RELEASES) }, t('rec.install'))));
+  }
+
   function tabMain() {
-    return h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn()));
+    return h('div', {}, omkCard(), recommendedCard(),
+      h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {
     return h('div', { class: 'card' }, h('p', { class: 'note' }, t('trust.note')), buildForm(TRUST, restartKeymintBtn()));
@@ -538,25 +642,32 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   // ---------- keybox ----------
-  // OMK reads keybox.xml (TEE) and the optional keybox_strongbox.xml; StrongBox follows TEE while that file is absent.
-  // Sources, as in Tricky Addon: AOSP, a public keybox repository (embedded page), custom URL sources, a local file.
+  // Like TEESimulator: a local library of named keybox files. Import one (file, paste, AOSP, URL, repository page),
+  // inspect it, then use it for TEE and/or StrongBox. OMK reads keybox.xml (TEE) and the optional
+  // keybox_strongbox.xml; StrongBox follows TEE while that file is absent. Applying copies the stored file byte for byte,
+  // so the keybox in use is recognised by its sha256.
+  const KB_LIB = HOME + '/keyboxes';
   const KB_SLOTS = [
     { id: 'tee', path: KB_TEE, titleKey: 'keybox.tee' },
     { id: 'sb', path: KB_SB, titleKey: 'keybox.sb' },
   ];
   const REPO_KB_URL = 'https://keybox.kowx712.cc';
-  const KB_SRC_KEY = 'omk_control_kb_sources';
-  const KB_DEFAULT_SOURCES = [{ name: 'Addon', url: 'https://raw.githubusercontent.com/KOWX712/Tricky-Addon-Update-Target-List/keybox/.extra', decode: 'hexb64' }];
-  const kbUi = { target: 'tee' }; // tee | sb | both
+  const ADDON_KB_URL = 'https://raw.githubusercontent.com/KOWX712/Tricky-Addon-Update-Target-List/keybox/.extra';
+  const KB_NAME_RE = /^[A-Za-z0-9._-]+\.xml$/;
 
-  function kbSources() {
-    try {
-      const v = JSON.parse(localStorage.getItem(KB_SRC_KEY) || 'null');
-      if (Array.isArray(v)) return v.filter((e) => e && e.name && /^https:\/\//i.test(e.url || ''));
-    } catch (e) { /* use defaults */ }
-    return KB_DEFAULT_SOURCES.slice();
+  // Coerce any text to a safe *.xml basename, or null.
+  function kbSafeName(raw) {
+    let n = String(raw == null ? '' : raw).trim().split(/[\/\\]/).pop();
+    if (!n) return null;
+    n = n.replace(/\.xml$/i, '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '.') + '.xml';
+    return KB_NAME_RE.test(n) ? n : null;
   }
-  function kbSaveSources(list) { try { localStorage.setItem(KB_SRC_KEY, JSON.stringify(list)); } catch (e) { /* ignore */ } }
+  const kbUnique = (name, taken) => {
+    if (!taken.includes(name)) return name;
+    const base = name.replace(/\.xml$/, '');
+    for (let i = 2; i < 1000; i++) if (!taken.includes(base + '-' + i + '.xml')) return base + '-' + i + '.xml';
+    return name;
+  };
 
   const utf8 = (bin) => { try { return decodeURIComponent(escape(bin)); } catch (e) { return bin; } };
   function kbDecode(text, mode) {
@@ -569,6 +680,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return utf8(atob(b.replace(/\s+/g, '')));
     }
     return text;
+  }
+  // Plain XML, base64, or hex of base64 (Tricky Addon's format): no setting to get wrong.
+  function kbAutoDecode(text) {
+    for (const mode of ['none', 'base64', 'hexb64']) {
+      try { const x = kbDecode(text, mode); if (/<AndroidAttestation[\s>]/.test(x)) return x; } catch (e) { /* try the next */ }
+    }
+    throw new Error(t('keybox.badXml'));
   }
 
   // Parse, require the keybox structure, drop comments and re-serialize. Throws when it is not a keybox.
@@ -591,108 +709,219 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     } catch (e) {
       const r = await sh('curl -fsSL --connect-timeout 10 ' + q(url));
       if (r.ok && r.out.trim()) return r.out;
-      throw new Error(t('keybox.fetchFailed', { err: String(e && e.message || e) }));
+      throw new Error(t('keybox.fetchFailed', { err: String((e && e.message) || e) }));
     }
+  }
+
+  // ---- inspect: a small DER reader for the certificate dates and serials (no network, no libraries)
+  function derTLV(b, p) {
+    const tag = b[p]; let len = b[p + 1], o = p + 2;
+    if (len & 0x80) { const n = len & 0x7f; len = 0; for (let i = 0; i < n; i++) len = len * 256 + b[o + i]; o += n; }
+    return { tag, start: o, end: o + len };
+  }
+  function derKids(b, t0) { const out = []; let p = t0.start; while (p < t0.end) { const c = derTLV(b, p); out.push(c); p = c.end; } return out; }
+  function derTime(b, tlv) {
+    const s = String.fromCharCode.apply(null, Array.from(b.slice(tlv.start, tlv.end)));
+    const m = tlv.tag === 0x17 ? /^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?Z$/.exec(s) : /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?Z$/.exec(s);
+    if (!m) return null;
+    const yr = tlv.tag === 0x17 ? (parseInt(m[1], 10) >= 50 ? 1900 : 2000) + parseInt(m[1], 10) : parseInt(m[1], 10);
+    return Date.UTC(yr, parseInt(m[2], 10) - 1, parseInt(m[3], 10), parseInt(m[4], 10), parseInt(m[5], 10), parseInt(m[6] || '0', 10));
+  }
+  function kbCert(pem) {
+    try {
+      const bin = atob(pem.replace(/-----[A-Z ]+-----/g, '').replace(/\s+/g, ''));
+      const b = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+      const tbs = derKids(b, derTLV(b, 0))[0];
+      const k = derKids(b, tbs);
+      const i = k[0].tag === 0xa0 ? 1 : 0;
+      const serial = Array.from(b.slice(k[i].start, k[i].end)).map((x) => ('0' + x.toString(16)).slice(-2)).join('');
+      const v = derKids(b, k[i + 3]);
+      const notAfter = derTime(b, v[1]);
+      return notAfter === null ? null : { serial, notBefore: derTime(b, v[0]), notAfter };
+    } catch (e) { return null; }
+  }
+  const fmtDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+  function kbInspect(xml) {
+    const out = { deviceId: '', keys: [], verdict: 'unreadable', until: null };
+    let doc;
+    try { doc = new DOMParser().parseFromString(xml, 'text/xml'); } catch (e) { return out; }
+    if (doc.querySelector('parsererror')) return out;
+    const kb = doc.querySelector('Keybox');
+    out.deviceId = kb ? (kb.getAttribute('DeviceID') || '') : '';
+    let incomplete = false, unreadable = false, earliest = null;
+    doc.querySelectorAll('Key').forEach((k) => {
+      const certs = Array.from(k.querySelectorAll('Certificate')).map((c) => kbCert(c.textContent));
+      const hasPriv = !!(k.querySelector('PrivateKey') && k.querySelector('PrivateKey').textContent.trim());
+      if (!certs.length || !hasPriv) incomplete = true;
+      if (certs.some((c) => !c)) unreadable = true;
+      certs.filter(Boolean).forEach((c) => { if (earliest === null || c.notAfter < earliest) earliest = c.notAfter; });
+      out.keys.push({ algorithm: k.getAttribute('algorithm') || '?', certs: certs.length, hasPriv, leaf: certs[0] || null });
+    });
+    out.until = earliest;
+    if (!out.keys.length || unreadable || earliest === null) out.verdict = 'unreadable';
+    else if (earliest < Date.now()) out.verdict = 'expired';
+    else if (incomplete) out.verdict = 'incomplete';
+    else out.verdict = 'valid';
+    return out;
   }
 
   function tabKeybox() {
     const wrap = h('div');
-    const statusEls = {};
-    const refreshStatus = () => KB_SLOTS.forEach(async (slot) => {
-      const r = await sh('stat -c "%s bytes, modified %y" ' + q(slot.path));
-      statusEls[slot.id].textContent = r.ok
-        ? t('keybox.present', { info: r.out.trim().split('.')[0] })
-        : t(slot.id === 'sb' ? 'keybox.sbNone' : 'keybox.teeNone');
-    });
-    const targets = () => (kbUi.target === 'both' ? KB_SLOTS : KB_SLOTS.filter((x) => x.id === kbUi.target));
+    const libBox = h('div');
+    const inUse = h('div');
+    const lib = { items: [], teeHash: '', sbHash: '' };
 
-    // Writes the normalized keybox to the chosen slot(s).
-    async function applyKeybox(rawText, slots) {
+    const loadLib = async () => {
+      const r = await sh('mkdir -p ' + q(KB_LIB) + ' && chmod 700 ' + q(HOME) + ' ' + q(KB_LIB) + '; ' +
+        'for f in ' + q(KB_LIB) + '/*.xml; do [ -f "$f" ] || continue; echo "@@F|$(basename "$f")|$(sha256sum "$f" | cut -d" " -f1)"; cat "$f"; echo; done; ' +
+        'echo "@@A|$(sha256sum ' + q(KB_TEE) + ' 2>/dev/null | cut -d" " -f1)|$(sha256sum ' + q(KB_SB) + ' 2>/dev/null | cut -d" " -f1)"');
+      lib.items = []; lib.teeHash = ''; lib.sbHash = '';
+      let curItem = null;
+      r.out.split('\n').forEach((line) => {
+        if (line.startsWith('@@F|')) { const p = line.split('|'); curItem = { name: p[1], hash: p[2], xml: '' }; lib.items.push(curItem); }
+        else if (line.startsWith('@@A|')) { const p = line.split('|'); lib.teeHash = p[1] || ''; lib.sbHash = p[2] || ''; curItem = null; }
+        else if (curItem) curItem.xml += line + '\n';
+      });
+      lib.items.forEach((it) => { it.info = kbInspect(it.xml); it.size = it.xml.length; });
+      drawInUse(); drawLib();
+    };
+
+    async function storeKeybox(name, xml) {
+      const dest = KB_LIB + '/' + name;
+      return sh('mkdir -p ' + q(KB_LIB) + ' && chmod 700 ' + q(HOME) + ' ' + q(KB_LIB) + '; echo ' + q(b64(xml)) + ' | base64 -d > ' + q(dest + '.tmp') +
+        ' && chmod 600 ' + q(dest + '.tmp') + ' && mv -f ' + q(dest + '.tmp') + ' ' + q(dest));
+    }
+    // Everything imported goes through here: decode, validate, store under a safe unique name.
+    async function addToLibrary(rawText, suggested) {
       let xml;
-      try { xml = kbNormalize(rawText); } catch (e) { toast(e.message || t('keybox.badXml'), true); return false; }
+      try { xml = kbNormalize(kbAutoDecode(rawText)); } catch (e) { toast((e && e.message) || t('keybox.badXml'), true); return null; }
+      const name = kbUnique(kbSafeName(suggested) || 'keybox.xml', lib.items.map((x) => x.name));
+      const r = await storeKeybox(name, xml);
+      if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return null; }
+      toast(t('keybox.added', { name }));
+      await loadLib();
+      return name;
+    }
+    async function useFor(item, slots) {
       for (const slot of slots) {
-        const r = await atomicReplace(slot.path, "echo '" + b64(xml) + "' | base64 -d");
-        if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return false; }
+        const r = await atomicReplace(slot.path, 'cat ' + q(KB_LIB + '/' + item.name));
+        if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
       }
       toast(t('keybox.installed'));
-      refreshStatus();
-      return true;
-    }
-    async function applyFromUrl(url, decode) {
-      toast(t('keybox.fetching'));
-      try { await applyKeybox(kbDecode(await kbFetch(url), decode || 'none'), targets()); }
-      catch (e) { toast(t('keybox.fetchFailed', { err: String(e && e.message || e) }), true); }
+      await loadLib();
     }
 
-    // ---- intro
-    wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
-      h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
-
-    // ---- choose where to apply
-    const segBtns = {};
-    const seg = h('div', { class: 'presets seg' });
-    [['tee', 'keybox.applyTee'], ['sb', 'keybox.applySb'], ['both', 'keybox.applyBoth']].forEach((o) => {
-      segBtns[o[0]] = h('button', { class: 'btn small' + (kbUi.target === o[0] ? ' primary' : ''), onclick: () => {
-        kbUi.target = o[0];
-        Object.keys(segBtns).forEach((k) => { segBtns[k].className = 'btn small' + (k === kbUi.target ? ' primary' : ''); });
-      } }, t(o[1]));
-      seg.appendChild(segBtns[o[0]]);
-    });
-
-    // ---- sources
-    const srcBox = h('div', { class: 'src-list' });
-    const editor = h('div', { class: 'src-editor' });
-    const drawSources = () => {
-      srcBox.textContent = '';
-      srcBox.appendChild(h('button', { class: 'btn', onclick: async () => {
-        let text;
-        try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
-        if (!text) { toast(t('keybox.badXml'), true); return; }
-        if (await applyKeybox(text, targets())) toast(t('keybox.aospSet'));
-      } }, t('keybox.srcAosp')));
-      srcBox.appendChild(h('button', { class: 'btn', onclick: () => openRepo() }, t('keybox.srcRepo')));
-      kbSources().forEach((e, i) => srcBox.appendChild(h('span', { class: 'src-item' },
-        h('button', { class: 'btn', onclick: () => applyFromUrl(e.url, e.decode) }, e.name),
-        h('button', { class: 'btn small', 'aria-label': t('keybox.srcEdit'), onclick: () => openEditor(i) }, '✎'))));
-      const file = h('input', { type: 'file', accept: '.xml,text/xml,application/xml', style: 'display:none' });
-      file.addEventListener('change', async () => {
-        const f = file.files && file.files[0];
-        if (!f) return;
-        try { await applyKeybox(await f.text(), targets()); } catch (e) { toast(t('keybox.badXml'), true); }
-        file.value = '';
+    // ---- what is in use right now
+    function drawInUse() {
+      inUse.textContent = '';
+      KB_SLOTS.forEach((slot) => {
+        const hash = slot.id === 'tee' ? lib.teeHash : lib.sbHash;
+        const match = hash ? lib.items.find((x) => x.hash === hash) : null;
+        const line = h('div', { class: 'in-use' }, h('div', { class: 'lbl' }, t(slot.titleKey)));
+        if (!hash) line.appendChild(h('small', { class: 'dim' }, t(slot.id === 'sb' ? 'keybox.sbNone' : 'keybox.teeNone')));
+        else if (match) line.appendChild(h('small', {}, t('keybox.inUse', { name: match.name })));
+        else {
+          line.appendChild(h('small', {}, t('keybox.inUseCustom')));
+          line.appendChild(h('button', { class: 'btn small', onclick: async () => {
+            const r = await sh('cat ' + q(slot.path));
+            if (r.ok) await addToLibrary(r.out, slot.id + '-current');
+          } }, t('keybox.saveCurrent')));
+        }
+        if (slot.id === 'sb' && hash) {
+          line.appendChild(confirmBtn(t('keybox.remove'), 'btn small', async () => {
+            const r = await sh('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; [ -f ' + q(KB_SB) + ' ] || exit 3; cp ' + q(KB_SB) + ' ' + q(BK + '/keybox_strongbox.xml.' + stamp()) + ' && rm -f ' + q(KB_SB));
+            if (!r.ok) { toast(t('keybox.removeFailed'), true); return; }
+            toast(t('keybox.removed'));
+            loadLib();
+          }));
+        }
+        inUse.appendChild(line);
       });
-      srcBox.appendChild(h('button', { class: 'btn', onclick: () => file.click() }, t('keybox.srcFile')));
-      srcBox.appendChild(file);
-      srcBox.appendChild(h('button', { class: 'btn', onclick: () => openEditor(-1) }, t('keybox.srcAdd')));
-    };
-    function openEditor(idx) {
-      const all = kbSources();
-      const cur = idx >= 0 ? all[idx] : { name: '', url: '', decode: 'none' };
-      const name = h('input', { type: 'text', placeholder: t('keybox.srcName'), autocapitalize: 'off', spellcheck: 'false' });
-      const url = h('input', { type: 'url', placeholder: 'https://raw.githubusercontent.com/...', autocapitalize: 'off', spellcheck: 'false' });
-      const dec = h('select', {}, h('option', { value: 'none' }, t('keybox.decNone')), h('option', { value: 'base64' }, 'base64'), h('option', { value: 'hexb64' }, t('keybox.decHexB64')));
-      name.value = cur.name; url.value = cur.url; dec.value = cur.decode || 'none';
-      editor.textContent = '';
-      const close = () => { editor.textContent = ''; };
-      editor.appendChild(h('div', { class: 'card-title' }, t(idx >= 0 ? 'keybox.srcEdit' : 'keybox.srcAdd')));
-      editor.appendChild(h('div', { class: 'field' }, name, url, dec));
-      const actions = h('div', { class: 'actions' },
-        h('button', { class: 'btn primary', onclick: () => {
-          const nm = name.value.trim(), u = url.value.trim();
-          if (!nm || !/^https:\/\//i.test(u)) { toast(t('keybox.srcInvalid'), true); return; }
-          const next = all.slice();
-          const e = { name: nm, url: u, decode: dec.value };
-          if (idx >= 0) next[idx] = e; else next.push(e);
-          kbSaveSources(next); close(); drawSources();
-        } }, t('btn.save')),
-        h('button', { class: 'btn', onclick: close }, t('btn.cancel')));
-      if (idx >= 0) actions.appendChild(h('button', { class: 'btn', onclick: () => { kbSaveSources(all.filter((_, j) => j !== idx)); close(); drawSources(); } }, t('keybox.srcRemove')));
-      editor.appendChild(actions);
     }
 
-    // ---- public repository page (embedded, same handshake protocol as Tricky Addon)
+    // ---- the library
+    function verdictPill(info) {
+      const kind = info.verdict === 'valid' ? 'ok' : info.verdict === 'expired' ? 'bad' : 'warn';
+      const txt = info.verdict === 'valid' ? t('keybox.v.valid', { date: fmtDay(info.until) })
+        : info.verdict === 'expired' ? t('keybox.v.expired', { date: fmtDay(info.until) }) : t('keybox.v.' + info.verdict);
+      return h('span', { class: 'pill ' + kind }, txt);
+    }
+    function inspectBody(info) {
+      const rows = [h('div', { class: 'kv' }, h('span', { class: 'dim' }, t('keybox.i.device')), h('span', { class: 'mono' }, info.deviceId || '-'))];
+      info.keys.forEach((k, i) => {
+        rows.push(h('div', { class: 'kv' }, h('span', { class: 'dim' }, t('keybox.i.key', { n: i + 1 })),
+          h('span', {}, k.algorithm + ', ' + t('keybox.i.certs', { n: k.certs }) + ', ' + (k.hasPriv ? t('keybox.i.private') : t('keybox.i.noPrivate')))));
+        if (k.leaf) rows.push(h('div', { class: 'kv' }, h('span', { class: 'dim' }, t('keybox.i.serial')),
+          h('span', { class: 'mono' }, k.leaf.serial.slice(-12) + ' (' + t('keybox.i.until', { date: fmtDay(k.leaf.notAfter) }) + ')')));
+      });
+      return h('div', { class: 'inspect' }, ...rows);
+    }
+    function drawLib() {
+      libBox.textContent = '';
+      if (!lib.items.length) { libBox.appendChild(h('p', { class: 'note' }, t('keybox.libEmpty'))); return; }
+      lib.items.forEach((it) => {
+        const badges = h('span', { class: 'badges' });
+        if (it.hash === lib.teeHash) badges.appendChild(h('span', { class: 'pill info' }, t('keybox.applyTee')));
+        if (it.hash === lib.sbHash) badges.appendChild(h('span', { class: 'pill info' }, t('keybox.applySb')));
+        const detail = h('div', {});
+        const renameRow = h('div', { class: 'addrow', style: 'display:none' });
+        const nameIn = h('input', { type: 'text', autocapitalize: 'off', spellcheck: 'false' });
+        nameIn.value = it.name;
+        renameRow.appendChild(nameIn);
+        renameRow.appendChild(h('button', { class: 'btn', onclick: async () => {
+          const nn = kbSafeName(nameIn.value);
+          if (!nn) { toast(t('keybox.nameInvalid'), true); return; }
+          if (nn === it.name) { renameRow.style.display = 'none'; return; }
+          if (lib.items.some((x) => x.name === nn)) { toast(t('keybox.nameExists'), true); return; }
+          const r = await sh('mv ' + q(KB_LIB + '/' + it.name) + ' ' + q(KB_LIB + '/' + nn));
+          if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
+          loadLib();
+        } }, t('btn.save')));
+        const tee = [KB_SLOTS[0]], sb = [KB_SLOTS[1]];
+        wrapItem(it, badges, detail, renameRow, tee, sb);
+      });
+    }
+    function wrapItem(it, badges, detail, renameRow, tee, sb) {
+      libBox.appendChild(h('div', { class: 'kb-item' },
+        h('div', { class: 'kb-head' }, h('span', { class: 'app-pkg' }, it.name), badges),
+        h('div', { class: 'kb-meta' }, verdictPill(it.info), h('small', { class: 'dim' }, (it.info.deviceId ? it.info.deviceId + ' · ' : '') + it.size + ' B')),
+        h('div', { class: 'presets' },
+          confirmBtn(t('keybox.useTee'), 'btn small primary', () => useFor(it, tee)),
+          confirmBtn(t('keybox.useSb'), 'btn small', () => useFor(it, sb)),
+          h('button', { class: 'btn small', onclick: () => { detail.textContent = ''; if (!detail.dataset.open) { detail.appendChild(inspectBody(it.info)); detail.dataset.open = '1'; } else delete detail.dataset.open; } }, t('keybox.inspect')),
+          h('button', { class: 'btn small', onclick: () => { renameRow.style.display = renameRow.style.display === 'none' ? '' : 'none'; } }, t('keybox.rename')),
+          confirmBtn(t('keybox.delete'), 'btn small', async () => {
+            const r = await sh('rm -f ' + q(KB_LIB + '/' + it.name));
+            if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
+            loadLib();
+          })),
+        renameRow, detail));
+    }
+
+    // ---- import
+    const urlIn = h('input', { type: 'url', placeholder: t('keybox.urlPlaceholder'), autocapitalize: 'off', spellcheck: 'false' });
+    const fileIn = h('input', { type: 'file', accept: '.xml,text/xml,application/xml', style: 'display:none' });
+    fileIn.addEventListener('change', async () => {
+      const f = fileIn.files && fileIn.files[0];
+      if (!f) return;
+      try { await addToLibrary(await f.text(), f.name); } catch (e) { toast(t('keybox.badXml'), true); }
+      fileIn.value = '';
+    });
+    const pasteName = h('input', { type: 'text', placeholder: t('keybox.pasteName'), autocapitalize: 'off', spellcheck: 'false' });
+    const pasteXml = h('textarea', { rows: '4', placeholder: t('keybox.paste'), spellcheck: 'false', autocapitalize: 'off', class: 'mono' });
+
+    async function importUrl() {
+      const url = urlIn.value.trim();
+      toast(t('keybox.fetching'));
+      try {
+        const txt = await kbFetch(url);
+        const seg = url.split('?')[0].split('/').pop().replace(/^\./, '');
+        if (await addToLibrary(txt, (seg || 'download') + (/\.xml$/i.test(seg) ? '' : '-url'))) urlIn.value = '';
+      } catch (e) { toast(String((e && e.message) || e), true); }
+    }
+    // Public repository page (same handshake protocol as Tricky Addon). The keybox lands in the library.
     function openRepo() {
-      const chosen = targets();
       const overlay = h('div', { class: 'repo-overlay' });
       const iframe = h('iframe', { class: 'repo-frame', src: REPO_KB_URL, allow: 'clipboard-read *; clipboard-write *' });
       let timer = null;
@@ -705,7 +934,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (ev.data.type === 'download' && typeof ev.data.url === 'string') {
           stop();
           toast(t('keybox.fetching'));
-          kbFetch(ev.data.url).then((txt) => applyKeybox(txt, chosen)).catch((e) => toast(String(e && e.message || e), true));
+          kbFetch(ev.data.url).then((txt) => addToLibrary(txt, 'repo-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')))
+            .catch((e) => toast(String((e && e.message) || e), true));
         }
       }
       window.addEventListener('message', onMsg);
@@ -715,35 +945,30 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       document.body.appendChild(overlay);
     }
 
-    wrap.appendChild(h('div', { class: 'card' },
-      h('div', { class: 'card-title' }, t('keybox.chooseTitle')),
-      h('p', { class: 'note' }, t('keybox.chooseNote')),
-      h('div', { class: 'dim small-label' }, t('keybox.applyTo')), seg,
-      h('div', { class: 'dim small-label' }, t('keybox.sources')), srcBox, editor,
+    wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
+      h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse));
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.libTitle')), h('p', { class: 'note' }, t('keybox.libNote')), libBox));
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.importTitle')),
+      h('div', { class: 'presets' },
+        h('button', { class: 'btn', onclick: () => fileIn.click() }, t('keybox.impFile')),
+        h('button', { class: 'btn', onclick: async () => {
+          let text = '';
+          try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
+          if (!text) { toast(t('keybox.badXml'), true); return; }
+          await addToLibrary(text, 'aosp');
+        } }, t('keybox.impAosp')),
+        h('button', { class: 'btn', onclick: openRepo }, t('keybox.impRepo')), fileIn),
+      h('div', { class: 'dim small-label' }, t('keybox.impUrl')),
+      h('div', { class: 'addrow' }, urlIn, h('button', { class: 'btn', onclick: importUrl }, t('keybox.urlGo'))),
+      h('div', { class: 'presets' }, h('button', { class: 'btn small', onclick: () => { urlIn.value = ADDON_KB_URL; } }, t('keybox.urlAddon'))),
+      h('details', { class: 'grp' }, h('summary', {}, t('keybox.pasteTitle')), pasteName, pasteXml,
+        h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => {
+          if (await addToLibrary(pasteXml.value, pasteName.value || 'pasted')) { pasteXml.value = ''; pasteName.value = ''; }
+        } }, t('keybox.pasteGo')))),
       h('p', { class: 'note warn' }, t('keybox.srcWarn'))));
-    drawSources();
 
-    // ---- the two slots: status, paste, remove
-    KB_SLOTS.forEach((slot) => {
-      const status = h('small', { class: 'dim' }, t('keybox.checking'));
-      statusEls[slot.id] = status;
-      const xml = h('textarea', { rows: '4', placeholder: t('keybox.paste'), spellcheck: 'false', autocapitalize: 'off', class: 'mono' });
-      const install = confirmBtn(t('btn.install'), 'btn primary', async () => {
-        if (await applyKeybox(xml.value, [slot])) xml.value = '';
-      });
-      const actions = h('div', { class: 'actions' }, install);
-      if (slot.id === 'sb') {
-        actions.appendChild(confirmBtn(t('keybox.remove'), 'btn', async () => {
-          const r = await sh('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; [ -f ' + q(KB_SB) + ' ] || exit 3; cp ' + q(KB_SB) + ' ' + q(BK + '/keybox_strongbox.xml.' + stamp()) + ' && rm -f ' + q(KB_SB));
-          if (!r.ok) { toast(t('keybox.removeFailed'), true); return; }
-          toast(t('keybox.removed'));
-          refreshStatus();
-        }));
-      }
-      wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t(slot.titleKey)), h('div', { class: 'mono dim' }, slot.path), status,
-        h('details', { class: 'grp' }, h('summary', {}, t('keybox.pasteTitle')), xml, actions)));
-    });
-    refreshStatus();
+    loadLib();
     return wrap;
   }
 
@@ -858,26 +1083,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   // ---------- shell ----------
   const TABS = [
-    ['targets', tabTargets], ['main', tabMain], ['trust', tabTrust], ['device', tabDevice],
+    ['main', tabMain], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
     ['filter', tabFilter], ['keybox', tabKeybox], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
   ];
-  let active = 'targets';
-
-  function renderOmk() {
-    const box = document.getElementById('omk');
-    box.textContent = '';
-    const o = state.omk;
-    if (!o) return;
-    let kind = 'warn', text;
-    if (o.state === 'ok') {
-      kind = o.source === 'pending' ? 'info' : 'ok';
-      text = t('omk.ok', { version: o.version }) + ' ' + (o.source === 'pending' ? t('omk.pending') : t(o.running ? 'omk.running' : 'omk.notRunning'));
-      if (o.disabled) text += ' ' + t('omk.disabled');
-    } else if (o.state === 'fork') text = t('omk.fork', { author: o.author });
-    else if (o.state === 'unverified') text = t('omk.unverified');
-    else text = t('omk.missing');
-    box.appendChild(h('div', { class: 'status ' + kind }, text));
-  }
+  let active = 'main';
 
   function render() {
     const nav = document.getElementById('nav');
@@ -885,7 +1094,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     nav.textContent = '';
     TABS.forEach(([id]) => nav.appendChild(h('button', { class: id === active ? 'on' : '', onclick: () => { active = id; render(); } }, t('tab.' + id))));
     main.textContent = '';
-    renderOmk();
     const banner = document.getElementById('banner');
     banner.textContent = '';
     banner.className = '';
@@ -912,5 +1120,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     applyStaticI18n();
     await loadAll();
     render();
+    refreshManagerStatus();
   })();
 })();

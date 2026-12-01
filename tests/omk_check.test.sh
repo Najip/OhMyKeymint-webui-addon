@@ -30,4 +30,29 @@ mk; put "$T/adb/modules/oh_my_keymint" "James Clef" "https://RAW.githubuserconte
 mk; put "$T/adb/modules/oh_my_keymint" "James Clef" "$OFF"; touch "$T/adb/modules/oh_my_keymint/remove"; expect "scheduled for removal" missing ""
 mk; put "$T/adb/modules/oh_my_keymint" "James Clef" "$OFF"; touch "$T/adb/modules/oh_my_keymint/disable"
 out=$(sh "$CHECK"); echo "$out" | grep -q '^OMK_DISABLED=1$' && echo "ok   disabled flag" || { echo "FAIL disabled flag"; fail=1; }
+
+# ----- status model (what the WebUI and the installer show)
+field() { sh "$CHECK" | sed -n "s/^$1=//p"; }
+expect_status() { # label status reason
+  st=$(field OMK_STATUS); re=$(field OMK_REASON)
+  if [ "$st" = "$2" ] && [ "$re" = "$3" ]; then echo "ok   status: $1 -> $st${re:+/$re}"; else echo "FAIL status $1: got $st/$re, wanted $2/$3"; fail=1; fi
+}
+live() { put "$T/adb/modules/oh_my_keymint" "James Clef" "$OFF"; }
+running() { mkdir -p "$T/adb/omk"; echo $$ > "$T/adb/omk/keymint-daemon.pid"; }
+withcfg() { mkdir -p "$T/cfg"; : > "$T/cfg/config.toml"; }
+mk; expect_status "no OMK" missing ""
+mk; live; running; withcfg; expect_status "running with config" active ""
+mk; live; withcfg; expect_status "installed, daemon stopped" inactive stopped
+mk; live; running; withcfg; touch "$T/adb/modules/oh_my_keymint/disable"; expect_status "disabled in the manager" inactive disabled
+mk; live; running; expect_status "running but config.toml unreadable" error noconfig
+mk; put "$T/adb/modules_update/oh_my_keymint" "James Clef" "$OFF"; expect_status "just installed" restart ""
+mk; put "$T/adb/modules/oh_my_keymint" "x,y" "$FORK"; expect_status "fork" error fork
+mk; put "$T/adb/modules/oh_my_keymint" "James Clef" ""; expect_status "no update link" error unverified
+
+# ----- recommended pair
+mfr_expect() { m=$(field MFR_STATE); v=$(field MFR_VERSION); if [ "$m" = "$2" ] && [ "$v" = "$3" ]; then echo "ok   mfr: $1 -> $m $v"; else echo "FAIL mfr $1: got $m $v, wanted $2 $3"; fail=1; fi; }
+mk; mfr_expect "not installed" missing ""
+mk; mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; mfr_expect "installed" installed v0.4.0
+mk; mkdir -p "$T/adb/modules_update/rkp_mfr_auto"; echo "version=v0.5.0" > "$T/adb/modules_update/rkp_mfr_auto/module.prop"; mfr_expect "just installed" pending v0.5.0
+mk; mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; touch "$T/adb/modules/rkp_mfr_auto/remove"; mfr_expect "scheduled for removal" missing ""
 exit $fail
