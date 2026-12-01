@@ -93,6 +93,25 @@ chk "all disabled: still listed, summary inactive" '[ "$(out | grep -c "^PIF_MOD
 new; mod "$T/adb/modules" zygisksu "Zygisk Next" "1.2" 1200 Dr-TSNG ""; mod "$T/adb/modules" zygisk_lsposed "Zygisk - LSPosed" "1" 1 x ""
 chk "Zygisk module found, LSPosed not mistaken for it" '[ "$(get ZYGISK_STATE)" = found ] && [ "$(get ZYGISK_NAME)" = "Zygisk Next" ] && [ "$(get ZYGISK_ENABLED)" = 1 ]'
 touch "$T/adb/modules/zygisksu/disable"
-chk "disabled Zygisk reported" '[ "$(get ZYGISK_ENABLED)" = 0 ]'
+chk "disabled Zygisk reported (installed, off)" '[ "$(get ZYGISK_STATE)" = found ] && [ "$(get ZYGISK_ENABLED)" = 0 ] && [ "$(get ZYGISK_NAME)" = "Zygisk Next" ]'
+
+# a module that only USES Zygisk (ships a zygisk/ folder, like HMA-OSS Zygisk) is not the backend
+new; mod "$T/adb/modules" hma_oss "HMA-OSS Zygisk" "1" 1 x ""; mkdir -p "$T/adb/modules/hma_oss/zygisk"; : > "$T/adb/modules/hma_oss/zygisk/arm64-v8a.so"
+chk "HMA-OSS Zygisk is not taken for the backend" '[ "$(get ZYGISK_STATE)" = missing ] && [ -z "$(get ZYGISK_NAME)" ]'
+# the real one next to it wins
+new; mod "$T/adb/modules" hma_oss "HMA-OSS Zygisk" "1" 1 x ""; mkdir -p "$T/adb/modules/hma_oss/zygisk"
+mod "$T/adb/modules" rezygisk "ReZygisk" "1" 1 PerformanC ""
+chk "ReZygisk found next to HMA-OSS" '[ "$(get ZYGISK_NAME)" = ReZygisk ] && [ "$(get ZYGISK_ENABLED)" = 1 ]'
+# an unknown provider is found by its library
+new; mod "$T/adb/modules" some_provider "Some Provider" "1" 1 x ""; mkdir -p "$T/adb/modules/some_provider/lib64"; : > "$T/adb/modules/some_provider/lib64/libzygisk.so"
+chk "unknown provider found by its libzygisk.so" '[ "$(get ZYGISK_NAME)" = "Some Provider" ]'
+# built-in FolkZygisk (FinaSU)
+new; mkdir -p "$T/adb/ksu"; echo '{"enabled": true}' > "$T/adb/ksu/zygisk.json"
+chk "built-in FolkZygisk found" '[ "$(get ZYGISK_NAME)" = "FolkZygisk (built-in)" ]'
+# name fallback, but never LSPosed / Shamiko
+new; mod "$T/adb/modules" fancy_zygisk "Fancy Zygisk Loader" "1" 1 x ""; mod "$T/adb/modules" shamiko "Shamiko" "1" 1 x ""
+chk "name fallback finds a future provider" '[ "$(get ZYGISK_NAME)" = "Fancy Zygisk Loader" ]'
+new; mod "$T/adb/modules" zygisk_lsposed "Zygisk - LSPosed" "1" 1 x ""
+chk "LSPosed alone is not a backend" '[ "$(get ZYGISK_STATE)" = missing ]'
 
 exit $fail

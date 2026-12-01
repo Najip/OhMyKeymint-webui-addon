@@ -1589,7 +1589,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     try { theme = localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { /* ignore */ }
     applyTheme(theme);
     applyStaticI18n();
-    await loadAll();
+    try { await loadAll(); } finally {
+      // The page opens with a "Loading…" notice (index.html); it goes away as soon as the data is in, or if loading fails.
+      const boot = document.getElementById('boot');
+      if (boot && boot.parentNode) boot.parentNode.removeChild(boot);
+    }
     render();
     refreshManagerStatus();
   })();

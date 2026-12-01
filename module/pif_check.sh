@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Looks for a Play Integrity provider module (PIF Inject / PIF by KOWX712, Play Integrity Fork by osm0sis,
-# or a similar one) and for a Zygisk module, and prints KEY=VALUE lines for the WebUI.
+# or a similar one) and for the Zygisk backend, and prints KEY=VALUE lines for the WebUI.
 #   sh pif_check.sh             print the state
 #   sh pif_check.sh snapshot    remember which of these modules are enabled right now
 #   sh pif_check.sh snapshot ifnew   same, but only when nothing was remembered since this boot
@@ -26,18 +26,13 @@ is_pif() {
   case "$(lower "$1 $2")" in *playintegrity*|*"play integrity"*|*play_integrity*|*play-integrity*) return 0 ;; esac
   return 1
 }
-is_zygisk() {
-  case "$(lower "$1 $2")" in *lsposed*|*shamiko*|*assistant*|*vector*) return 1 ;; *zygisk*) return 0 ;; esac
-  return 1
-}
-
-# Candidate ids: every module folder (live or pending) that looks like a PIF or a Zygisk module.
+# Candidate ids: every module folder (live or pending) that looks like a Play Integrity provider.
 ids() {
   for d in "$MODS"/*/ "$UPD"/*/; do
     [ -f "$d/module.prop" ] || continue
     i=$(basename "$d"); f="$d/module.prop"
     n=$(prop name "$f")
-    if is_pif "$i" "$n"; then echo "pif $i"; elif is_zygisk "$i" "$n"; then echo "zy $i"; fi
+    if is_pif "$i" "$n"; then echo "pif $i"; fi
   done | sort -u
 }
 live_en() { [ -f "$MODS/$1/module.prop" ] && [ ! -f "$MODS/$1/disable" ] && [ ! -f "$MODS/$1/remove" ]; }
@@ -114,9 +109,78 @@ PID=$(pick pif)
 status="missing"; reason=""; name=""; version=""; vcode=""; author=""; variant=""; en=0
 [ -n "$PID" ] && eval_module "$PID"
 
-ZID=$(pick zy); zstate="missing"; zname=""; zen=0
-if [ -n "$ZID" ]; then
-  zstate="found"; zname=$(prop name "$(file_of "$ZID")"); live_en "$ZID" && zen=1
+# Zygisk backend: the same detection as RKP-Mfr-Auto-Match (its post-fs-data.sh). A module that merely uses Zygisk
+# (it ships a zygisk/ folder, like HMA-OSS) is not a backend, and a name containing "zygisk" alone proves nothing.
+mprop_name() { [ -f "$1/module.prop" ] && grep -iE '^name=' "$1/module.prop" 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+ZY_KNOWN="rezygisk zygisksu brezygisk BreZygisk neozygisk nyazygisk yukizygisk nextzygisk NextZygisk"
+zy_label() { case "$1" in rezygisk) echo ReZygisk ;; zygisksu) echo "Zygisk Next" ;; brezygisk|BreZygisk) echo BreZygisk ;; neozygisk) echo NeoZygisk ;; nyazygisk) echo NyaZygisk ;; yukizygisk) echo YukiZygisk ;; *) echo NextZygisk ;; esac; }
+detect_zygisk_backend() {
+  KSUD="$ADB/ksud"; KSUDIR="$ADB/ksu"
+  # 1. Built-in NyaZygisk in SukiSU Nova
+  if [ -x "$KSUD" ] && [ ! -f "$KSUDIR/zygisk.json" ] && [ ! -f "$KSUDIR/bin/folkzygisk" ]; then
+    zs=$("$KSUD" zygisk status 2>/dev/null)
+    if printf '%s\n' "$zs" | grep -qiE '"(enabled|fully_active|zygote_injected)"[[:space:]]*:[[:space:]]*true|^[[:space:]]*(enabled|active)[[:space:]]*:[[:space:]]*(true|yes|on|1)\b'; then
+      echo "NyaZygisk (built-in)"; return
+    fi
+  fi
+  # 2. Known external providers (the name from module.prop, so forks show right)
+  for id in $ZY_KNOWN; do
+    d="$MODS/$id"
+    if [ -d "$d" ] && [ ! -f "$d/disable" ] && [ ! -f "$d/remove" ]; then
+      mn=$(mprop_name "$d"); echo "${mn:-$(zy_label "$id")}"; return
+    fi
+  done
+  # 3. Built-in Magisk Zygisk
+  if command -v magisk >/dev/null 2>&1; then
+    zv=$(magisk --sqlite "SELECT value FROM settings WHERE key='zygisk';" 2>/dev/null | sed 's/.*=//')
+    [ "$zv" = 1 ] && { echo "Magisk Zygisk"; return; }
+  fi
+  # 4. Built-in FolkZygisk in FinaSU
+  if [ -f "$KSUDIR/zygisk.json" ] && grep -qE '"enabled"[[:space:]]*:[[:space:]]*true' "$KSUDIR/zygisk.json" 2>/dev/null; then
+    echo "FolkZygisk (built-in)"; return
+  fi
+  # 5. Built-in YukiZygisk in YukiSU
+  if [ -x "$KSUD" ]; then
+    yz=$("$KSUD" yzctl status --json 2>/dev/null)
+    if printf '%s\n' "$yz" | grep -qiE '"(enabled|feature_enabled|injected)"[[:space:]]*:[[:space:]]*true|"zygote"[[:space:]]*:[[:space:]]*"injected"'; then
+      echo "YukiZygisk (built-in)"; return
+    fi
+  fi
+  if [ -f "$KSUDIR/yukizygisk/yzconfig.json" ] && grep -qE '"enabled"[[:space:]]*:[[:space:]]*true' "$KSUDIR/yukizygisk/yzconfig.json" 2>/dev/null; then
+    echo "YukiZygisk (built-in)"; return
+  fi
+  # 6. Any other enabled module that ships a Zygisk library or daemon (modules with a zygisk/ folder are users, skipped)
+  for d in "$MODS"/*; do
+    [ -d "$d" ] || continue
+    [ -f "$d/disable" ] && continue
+    [ -f "$d/remove" ] && continue
+    [ -d "$d/zygisk" ] && continue
+    bn="${d##*/}"
+    mn=$(mprop_name "$d")
+    for f in "$d"/lib64/libzygisk*.so "$d"/lib/libzygisk*.so "$d"/bin/*zygisk* "$d"/zygiskd; do
+      [ -f "$f" ] && { echo "${mn:-$bn}"; return; }
+    done
+    case "$(lower "$bn $mn")" in
+      *lsposed*|*shamiko*|*assistant*|*vector*) ;;
+      *zygisk*) echo "${mn:-$bn}"; return ;;
+    esac
+  done
+  # 7. A provider daemon running outside the modules folder
+  for proc in zygiskd zygiskd64 zygiskd32 zn-daemon folkzygisk nyazygiskd yukizygiskd; do
+    pidof "$proc" >/dev/null 2>&1 && { echo "Zygisk (active)"; return; }
+  done
+  echo ""
+}
+
+zname=$(detect_zygisk_backend); zstate="missing"; zen=0
+if [ -n "$zname" ]; then zstate="found"; zen=1
+else
+  # Installed but switched off: a known provider that is disabled or being removed.
+  for id in $ZY_KNOWN; do
+    d="$MODS/$id"
+    if [ -d "$d" ]; then mn=$(mprop_name "$d"); zname="${mn:-$(zy_label "$id")}"; break; fi
+  done
+  [ -n "$zname" ] && zstate="found"
 fi
 
 echo "PIF_STATUS=$status"

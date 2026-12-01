@@ -8,6 +8,7 @@
   const I18N = {
     en: {
       'app.title': 'OhMyKeymint-webui-addon',
+      'app.loading': 'Loading…',
       'app.sub': 'WebUI addon for the original Oh My Keymint (qwq233 / James Clef): edit target apps, trust values, device identity, filter and keyboxes.',
 
       'err.waitFirstStart': 'OMK has not created this file yet. Reboot so it starts once, then try again.',
@@ -350,6 +351,7 @@
 
     zh: {
       'app.title': 'OhMyKeymint-webui-addon',
+      'app.loading': '加载中…',
       'app.sub': '原版 Oh My Keymint（qwq233 / James Clef）的 WebUI 附加模块：编辑目标应用、信任值、设备标识、过滤规则和密钥库。',
 
       'err.waitFirstStart': 'OMK 尚未创建此文件。请重启让它启动一次，然后再试。',
@@ -692,6 +694,7 @@
 
     id: {
       'app.title': 'OhMyKeymint-webui-addon',
+      'app.loading': 'Memuat…',
       'app.sub': 'Addon WebUI untuk Oh My Keymint asli (qwq233 / James Clef): atur aplikasi target, nilai trust, identitas perangkat, filter, dan keybox.',
 
       'err.waitFirstStart': 'OMK belum membuat file ini. Reboot agar OMK berjalan sekali, lalu coba lagi.',

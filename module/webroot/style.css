@@ -249,3 +249,9 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .lib-settings { border-bottom: 1px solid var(--border); margin-bottom: 8px; padding-bottom: 4px; }
 .num-input { width: 68px; text-align: center; flex-shrink: 0; align-self: center; }
 .self-log { max-height: 160px; overflow: auto; font-size: 11px; white-space: pre-wrap; margin: 8px 0 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+
+/* "Loading…" shown from the first paint until the first data load is done */
+.boot { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 72px 0; color: var(--text-muted); font-size: 15px; }
+.boot .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent, var(--text)); animation: boot-spin .8s linear infinite; }
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .boot .spinner { animation-duration: 3s; } }
