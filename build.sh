@@ -1,10 +1,10 @@
 #!/bin/sh
-# Local build: ./build.sh  ->  omk-control-<version>.zip (same layout CI builds)
+# Local build: ./build.sh  ->  OhMyKeymint-webui-addon-<version>.zip (same layout CI builds)
 set -e
 cd "$(dirname "$0")"
 node tests/toml.test.js && node tests/i18n.test.js
 ver=$(sed -n 's/^version=//p' module/module.prop)
-out="omk-control-${ver}.zip"
+out="OhMyKeymint-webui-addon-${ver}.zip"
 rm -f "$out"
 chmod 755 module/customize.sh module/uninstall.sh module/META-INF/com/google/android/update-binary
 (cd module && zip -r9 "../$out" . -x '*.DS_Store')

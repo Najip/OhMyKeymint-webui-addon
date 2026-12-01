@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# OMK Control installer, hot install.
+# OhMyKeymint-webui-addon installer, hot install.
 # The module has no native libraries, boot scripts or mounts, so the WebUI is
 # usable right after flashing and an update never needs a reboot.
 # Pattern follows RKP-Mfr-Auto-Match: swap files into the live module directory,
@@ -10,7 +10,7 @@ ADB="${OMK_TEST_ADB:-/data/adb}"
 LIVE_DIR="$ADB/modules/omk_control"
 HOME_DIR="$ADB/omk_control"
 
-ui_print "- Installing OMK Control (WebUI for Oh My Keymint)"
+ui_print "- Installing OhMyKeymint-webui-addon (WebUI for Oh My Keymint)"
 
 # Extract everything ourselves so the order is the same on every manager.
 unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || abort "! Failed to extract module files"

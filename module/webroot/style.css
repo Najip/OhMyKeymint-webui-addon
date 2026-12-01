@@ -1,4 +1,4 @@
-/* OMK Control - styles. Same look as RKP-Mfr-Auto-Match: cards, switches, chips, 4 themes. */
+/* OhMyKeymint-webui-addon - styles. Same look as RKP-Mfr-Auto-Match: cards, switches, chips, 4 themes. */
 :root {
   --bg: #f4f5f7; --surface: #ffffff; --surface-alt: #eef0f4; --border: #dfe3ea;
   --text: #15181e; --text-muted: #5f6876;

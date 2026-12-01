@@ -1,4 +1,4 @@
-/* OMK Control - translations (English default, Chinese, Indonesian). */
+/* OhMyKeymint-webui-addon - translations (English default, Chinese, Indonesian). */
 (function (root) {
   'use strict';
 
@@ -7,8 +7,8 @@
 
   const I18N = {
     en: {
-      'app.title': 'OMK Control',
-      'app.sub': 'Oh My Keymint settings',
+      'app.title': 'OhMyKeymint-webui-addon',
+      'app.sub': 'WebUI addon for Oh My Keymint: edit target apps, trust values, device identity, filter and keyboxes.',
 
       'tab.targets': 'Targets', 'tab.main': 'Main', 'tab.trust': 'Trust', 'tab.device': 'Device',
       'tab.filter': 'Filter', 'tab.keybox': 'Keybox', 'tab.raw': 'Raw', 'tab.tools': 'Tools', 'tab.settings': 'Settings',
@@ -122,8 +122,8 @@
     },
 
     zh: {
-      'app.title': 'OMK 控制台',
-      'app.sub': 'Oh My Keymint 设置',
+      'app.title': 'OhMyKeymint-webui-addon',
+      'app.sub': 'Oh My Keymint 的 WebUI 附加模块：编辑目标应用、信任值、设备标识、过滤规则和密钥库。',
 
       'tab.targets': '目标应用', 'tab.main': '主要', 'tab.trust': '信任', 'tab.device': '设备',
       'tab.filter': '过滤', 'tab.keybox': '密钥库', 'tab.raw': '原始文件', 'tab.tools': '工具', 'tab.settings': '设置',
@@ -237,8 +237,8 @@
     },
 
     id: {
-      'app.title': 'OMK Control',
-      'app.sub': 'Pengaturan Oh My Keymint',
+      'app.title': 'OhMyKeymint-webui-addon',
+      'app.sub': 'Addon WebUI untuk Oh My Keymint: atur aplikasi target, nilai trust, identitas perangkat, filter, dan keybox.',
 
       'tab.targets': 'Target', 'tab.main': 'Utama', 'tab.trust': 'Kepercayaan', 'tab.device': 'Perangkat',
       'tab.filter': 'Filter', 'tab.keybox': 'Keybox', 'tab.raw': 'Mentah', 'tab.tools': 'Alat', 'tab.settings': 'Pengaturan',

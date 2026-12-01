@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/KernelSU-Modules/tools/main/schemas/module.schema.json
 schemaVersion: 1
 id: omk_control
-name: OMK Control
-summary: WebUI addon to configure Oh My Keymint targets, trust values, device identity, filter and keyboxes.
+name: OhMyKeymint-webui-addon
+summary: WebUI addon for Oh My Keymint. Edit the target app list, trust values, device identity, filter, StrongBox/TEE keyboxes, language and theme without touching the config files by hand.
 description: README.md
 homepage: https://github.com/Najip/OhMyKeymint-webui-addon
 support: https://github.com/Najip/OhMyKeymint-webui-addon/issues
@@ -15,4 +15,4 @@ authors:
   - name: Najip
     url: https://github.com/Najip
 release:
-  assetPattern: "omk-control-*.zip"
+  assetPattern: "OhMyKeymint-webui-addon-*.zip"

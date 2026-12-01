@@ -1,4 +1,4 @@
-/* OMK Control - WebUI for Oh My Keymint (config.toml / injector.toml) */
+/* OhMyKeymint-webui-addon - WebUI for Oh My Keymint (config.toml / injector.toml) */
 (function () {
   'use strict';
 

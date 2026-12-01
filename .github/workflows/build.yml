@@ -98,11 +98,11 @@ jobs:
             TAG="${BASE_VER}-canary-${SHORT_SHA}"
           fi
 
-          ARTIFACT_NAME="omk-control-canary-${BASE_VER}-${SHORT_SHA}"
+          ARTIFACT_NAME="OhMyKeymint-webui-addon-canary-${BASE_VER}-${SHORT_SHA}"
           if [[ "$MODE" == "ci" ]]; then
             ZIP_NAME="${ARTIFACT_NAME}.zip"
           else
-            ZIP_NAME="omk-control-${TAG}.zip"
+            ZIP_NAME="OhMyKeymint-webui-addon-${TAG}.zip"
           fi
           echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -147,7 +147,7 @@ jobs:
             gh release create "$TAG" "$ZIP" \
               --prerelease \
               --target "${GITHUB_SHA}" \
-              --title "OMK Control ${TAG}" \
+              --title "OhMyKeymint-webui-addon ${TAG}" \
               --notes-file /tmp/release_notes.md
           fi
 
@@ -167,7 +167,7 @@ jobs:
           else
             gh release create "$TAG" "$ZIP" \
               --target "${GITHUB_SHA}" \
-              --title "OMK Control ${TAG}" \
+              --title "OhMyKeymint-webui-addon ${TAG}" \
               --notes-file /tmp/release_notes.md
           fi
 

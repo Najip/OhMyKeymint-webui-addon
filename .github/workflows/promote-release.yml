@@ -185,7 +185,7 @@ jobs:
             echo "versionCode $VER_CODE is not greater than update.json ($UPDATE_CODE)" >&2
             exit 1
           fi
-          ZIP_NAME="omk-control-${TAG}.zip"
+          ZIP_NAME="OhMyKeymint-webui-addon-${TAG}.zip"
 
           sed -i "s/^version=.*/version=${TAG}/" /tmp/repack/module.prop
           sed -i "s/^versionCode=.*/versionCode=${VER_CODE}/" /tmp/repack/module.prop
@@ -224,7 +224,7 @@ jobs:
             gh release create "$TAG" "$ZIP" \
               --prerelease \
               --target "$TARGET_SHA" \
-              --title "OMK Control ${TAG}" \
+              --title "OhMyKeymint-webui-addon ${TAG}" \
               --notes-file /tmp/release_notes.md
           fi
 
@@ -250,7 +250,7 @@ jobs:
           else
             gh release create "$TAG" "$ZIP" \
               --target "$TARGET_SHA" \
-              --title "OMK Control ${TAG}" \
+              --title "OhMyKeymint-webui-addon ${TAG}" \
               --notes-file /tmp/release_notes.md
           fi
 
