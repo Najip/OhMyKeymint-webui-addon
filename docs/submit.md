@@ -32,7 +32,7 @@ Open a pull request that adds this entry to `modules.json` (open-source modules)
 ```json
 {
   "name": "OhMyKeymint-webui-addon",
-  "description": "WebUI addon for Oh My Keymint: edit target apps, trust values, device identity, filter and TEE/StrongBox keyboxes",
+  "description": "WebUI addon for the original Oh My Keymint by qwq233 (James Clef): edit target apps, trust values, device identity, filter and TEE/StrongBox keyboxes",
   "author": "Najip",
   "repoUrl": "https://github.com/Najip/OhMyKeymint-webui-addon",
   "license": "<your license id, e.g. GPL-3.0>"
@@ -45,4 +45,4 @@ Open a pull request that adds this entry to `modules.json` (open-source modules)
 
 - Keep `id=omk_control` and the zip layout (`module.prop` at the zip root).
 - Keep `versionCode` increasing. It is time based, so this happens by itself.
-- The module needs the original qwq233/OhMyKeymint. Say so in the README, which is what the official list shows as the description (it already does).
+- The module needs the original qwq233/OhMyKeymint (author James Clef). Say so in the README, which is what the official list shows as the description (it already does).

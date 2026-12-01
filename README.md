@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md) | [Bahasa Indonesia](README.id.md)
 
-A small KernelSU WebUI addon for [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK). It is a separate module: it only reads and writes OMK's own config files, shows OMK's status on the first page and in the module manager, and installs hot (no reboot).
+A small KernelSU WebUI addon for the **original** [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK) by qwq233 (module author: James Clef). It is a separate module: it only reads and writes OMK's own config files, shows OMK's status on the first page and in the module manager, and installs hot (no reboot).
 
 Early version, test on a spare setup first.
 
@@ -10,7 +10,7 @@ Early version, test on a spare setup first.
 
 | Module | Why |
 | --- | --- |
-| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) | **Required.** This addon only works with the original OMK. Forks are refused. |
+| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (James Clef) | **Required: the original OMK.** This addon only works with the original. Forks (for example ITxiao6666's) are refused. |
 | [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | The recommended pair. The Main tab shows 🟢 when it is installed and 🟡 with an Install button when it is not. |
 
 ## Docs

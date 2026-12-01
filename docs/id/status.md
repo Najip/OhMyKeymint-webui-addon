@@ -23,7 +23,7 @@ Status yang sama tampil di tiga tempat: saat flash, di kartu besar di atas tab M
 
 Deskripsi modul di KernelSU / Magisk diawali satu baris status, misalnya:
 
-`[✅ Active · OMK v1.2.3 · 🟢 RKP-Mfr-Auto-Match] WebUI addon for Oh My Keymint ...`
+`[✅ Active · OMK v1.2.3 · 🟢 RKP-Mfr-Auto-Match] WebUI for the original OMK by qwq233 (James Clef): ...`
 
 Diperbarui setelah instalasi, tak lama setelah setiap boot (`service.sh`), dan setiap kali Anda membuka WebUI atau menekan Refresh status. Jika ada rilis OMK yang lebih baru, catatan singkat `⬆️ OMK vX available` ditambahkan.
 

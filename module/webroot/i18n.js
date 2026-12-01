@@ -8,7 +8,7 @@
   const I18N = {
     en: {
       'app.title': 'OhMyKeymint-webui-addon',
-      'app.sub': 'WebUI addon for Oh My Keymint: edit target apps, trust values, device identity, filter and keyboxes.',
+      'app.sub': 'WebUI addon for the original Oh My Keymint (qwq233 / James Clef): edit target apps, trust values, device identity, filter and keyboxes.',
 
       'err.waitFirstStart': 'OMK has not created this file yet. Reboot so it starts once, then try again.',
 
@@ -216,8 +216,8 @@
       'omk.d.restart': 'Oh My Keymint {version} was just installed. Reboot so it starts and creates its config. The editing tabs unlock after that.',
       'omk.d.disabled': 'Oh My Keymint {version} is installed but disabled in your manager.',
       'omk.d.stopped': 'Oh My Keymint {version} is installed but its daemon is not running.',
-      'omk.d.missing': 'Oh My Keymint (qwq233/OhMyKeymint) is not installed. Install it first.',
-      'omk.d.fork': 'A fork of Oh My Keymint is installed (author: {author}). Only the original qwq233/OhMyKeymint is supported.',
+      'omk.d.missing': 'The original Oh My Keymint by qwq233 (James Clef) is not installed. Install it first.',
+      'omk.d.fork': 'A fork of Oh My Keymint is installed (author: {author}). Only the original by qwq233 (James Clef) is supported.',
       'omk.d.unverified': 'Could not verify that the installed Oh My Keymint is the original (no update link in its module.prop).',
       'omk.d.noconfig': 'Oh My Keymint is running but config.toml cannot be read.',
       'omk.d.checkfail': 'The status check could not run.',
@@ -270,7 +270,7 @@
 
     zh: {
       'app.title': 'OhMyKeymint-webui-addon',
-      'app.sub': 'Oh My Keymint 的 WebUI 附加模块：编辑目标应用、信任值、设备标识、过滤规则和密钥库。',
+      'app.sub': '原版 Oh My Keymint（qwq233 / James Clef）的 WebUI 附加模块：编辑目标应用、信任值、设备标识、过滤规则和密钥库。',
 
       'err.waitFirstStart': 'OMK 尚未创建此文件。请重启让它启动一次，然后再试。',
 
@@ -478,8 +478,8 @@
       'omk.d.restart': 'Oh My Keymint {version} 刚刚安装完成。请重启，让它启动并生成配置。之后编辑标签页才会解锁。',
       'omk.d.disabled': 'Oh My Keymint {version} 已安装，但在管理器中被禁用。',
       'omk.d.stopped': 'Oh My Keymint {version} 已安装，但其守护进程未运行。',
-      'omk.d.missing': '未安装 Oh My Keymint（qwq233/OhMyKeymint），请先安装。',
-      'omk.d.fork': '检测到已安装 Oh My Keymint 的分支版本（作者：{author}）。仅支持原版 qwq233/OhMyKeymint。',
+      'omk.d.missing': '未安装原版 Oh My Keymint（qwq233 / James Clef），请先安装。',
+      'omk.d.fork': '检测到已安装 Oh My Keymint 的分支版本（作者：{author}）。仅支持 qwq233（James Clef）的原版。',
       'omk.d.unverified': '无法确认已安装的 Oh My Keymint 是原版（其 module.prop 中没有更新链接）。',
       'omk.d.noconfig': 'Oh My Keymint 正在运行，但无法读取 config.toml。',
       'omk.d.checkfail': '状态检查无法运行。',
@@ -532,7 +532,7 @@
 
     id: {
       'app.title': 'OhMyKeymint-webui-addon',
-      'app.sub': 'Addon WebUI untuk Oh My Keymint: atur aplikasi target, nilai trust, identitas perangkat, filter, dan keybox.',
+      'app.sub': 'Addon WebUI untuk Oh My Keymint asli (qwq233 / James Clef): atur aplikasi target, nilai trust, identitas perangkat, filter, dan keybox.',
 
       'err.waitFirstStart': 'OMK belum membuat file ini. Reboot agar OMK berjalan sekali, lalu coba lagi.',
 
@@ -740,8 +740,8 @@
       'omk.d.restart': 'Oh My Keymint {version} baru dipasang. Reboot agar OMK mulai dan membuat konfigurasinya. Tab pengeditan terbuka setelah itu.',
       'omk.d.disabled': 'Oh My Keymint {version} terpasang tetapi dinonaktifkan di manajermu.',
       'omk.d.stopped': 'Oh My Keymint {version} terpasang tetapi daemon-nya tidak berjalan.',
-      'omk.d.missing': 'Oh My Keymint (qwq233/OhMyKeymint) belum terpasang. Pasang dulu.',
-      'omk.d.fork': 'Fork Oh My Keymint terpasang (pembuat: {author}). Hanya versi asli qwq233/OhMyKeymint yang didukung.',
+      'omk.d.missing': 'Oh My Keymint asli oleh qwq233 (James Clef) belum terpasang. Pasang dulu.',
+      'omk.d.fork': 'Fork Oh My Keymint terpasang (pembuat: {author}). Hanya versi asli oleh qwq233 (James Clef) yang didukung.',
       'omk.d.unverified': 'Tidak bisa memastikan Oh My Keymint yang terpasang adalah versi asli (module.prop tidak punya tautan update).',
       'omk.d.noconfig': 'Oh My Keymint berjalan tetapi config.toml tidak bisa dibaca.',
       'omk.d.checkfail': 'Pemeriksaan status tidak bisa dijalankan.',

@@ -23,7 +23,7 @@ The same state is shown in three places: while flashing, in the big card at the 
 
 The module's description in KernelSU / Magisk starts with a one-line status, for example:
 
-`[✅ Active · OMK v1.2.3 · 🟢 RKP-Mfr-Auto-Match] WebUI addon for Oh My Keymint ...`
+`[✅ Active · OMK v1.2.3 · 🟢 RKP-Mfr-Auto-Match] WebUI for the original OMK by qwq233 (James Clef): ...`
 
 It is refreshed after install, shortly after every boot (`service.sh`), and whenever you open the WebUI or press Refresh status. The module manager can rewrite `module.prop` right after an install, so the line is also put back a few seconds later. If it does not show, run `cat /data/adb/omk_control/status.log` (one line about the last run) and `sh /data/adb/modules/omk_control/status.sh`. If a newer OMK release is found, a short `⬆️ OMK vX available` note is added.
 

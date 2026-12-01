@@ -4,7 +4,7 @@
 
 ## Requirement
 
-The original [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) module must be installed first. The installer prints the detected state (see [Status](status.md)) and refuses to install when:
+The original [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) module (GitHub user qwq233, module author James Clef) must be installed first. The installer prints the detected state (see [Status](status.md)) and refuses to install when:
 
 - Oh My Keymint is not installed (or is scheduled for removal).
 - A fork is installed (the author or `updateJson` in its `module.prop` is not the original's).

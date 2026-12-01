@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **Bahasa Indonesia**
 
-Addon WebUI KernelSU untuk [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK). Ini modul terpisah: hanya membaca dan menulis file konfigurasi milik OMK, menampilkan status OMK di halaman pertama dan di manajer modul, dan terpasang langsung (hot install) tanpa reboot.
+Addon WebUI KernelSU untuk [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK) **asli** oleh qwq233 (pembuat modul: James Clef). Ini modul terpisah: hanya membaca dan menulis file konfigurasi milik OMK, menampilkan status OMK di halaman pertama dan di manajer modul, dan terpasang langsung (hot install) tanpa reboot.
 
 Versi awal, coba dulu di perangkat cadangan.
 
@@ -10,7 +10,7 @@ Versi awal, coba dulu di perangkat cadangan.
 
 | Modul | Keterangan |
 | --- | --- |
-| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) | **Wajib.** Addon ini hanya bekerja dengan OMK asli. Fork ditolak. |
+| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (James Clef) | **Wajib: OMK asli.** Addon ini hanya bekerja dengan yang asli. Fork (misalnya milik ITxiao6666) ditolak. |
 | [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | Pasangan yang direkomendasikan. Tab Main menampilkan 🟢 jika terpasang dan 🟡 dengan tombol Install jika belum. |
 
 ## Dokumen

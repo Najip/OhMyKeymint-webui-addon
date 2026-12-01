@@ -3,5 +3,5 @@ name=OhMyKeymint-webui-addon
 version=v0.1.1-pre.1
 versionCode=1
 author=Najip
-description=WebUI addon for Oh My Keymint: edit target apps, trust values, device identity, filter and TEE/StrongBox keyboxes. Separate module, reads and writes OMK's own config. English, Chinese, Indonesian.
+description=WebUI for the original OMK by qwq233 (James Clef): targets, trust, device, filter, keyboxes.
 updateJson=https://raw.githubusercontent.com/Najip/OhMyKeymint-webui-addon/main/update.json

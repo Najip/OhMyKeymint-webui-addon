@@ -4,7 +4,7 @@
 
 ## 要求
 
-必须先安装原版 [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint)。安装程序会显示检测到的状态（见[状态](status.md)），并在以下情况拒绝安装：
+必须先安装原版 [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint)（GitHub 用户 qwq233，模块作者 James Clef）。安装程序会显示检测到的状态（见[状态](status.md)），并在以下情况拒绝安装：
 
 - 未安装 Oh My Keymint（或已被标记为移除）。
 - 安装的是分支版本（其 `module.prop` 中的作者或 `updateJson` 不是原版的）。

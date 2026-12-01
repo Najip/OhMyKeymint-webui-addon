@@ -23,7 +23,7 @@
 
 KernelSU / Magisk 中该模块的描述以一行状态开头，例如：
 
-`[✅ Active · OMK v1.2.3 · 🟢 RKP-Mfr-Auto-Match] WebUI addon for Oh My Keymint ...`
+`[✅ Active · OMK v1.2.3 · 🟢 RKP-Mfr-Auto-Match] WebUI for the original OMK by qwq233 (James Clef): ...`
 
 它会在安装后、每次开机后不久（`service.sh`），以及打开 WebUI 或点击刷新状态时更新。如果发现更新的 OMK 版本，会加上简短的 `⬆️ OMK vX available` 提示。
 

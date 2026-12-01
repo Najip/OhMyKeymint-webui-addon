@@ -4,7 +4,7 @@
 
 ## Persyaratan
 
-Modul asli [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) harus dipasang lebih dulu. Installer menampilkan status yang terdeteksi (lihat [Status](status.md)) dan menolak memasang jika:
+Modul asli [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (pengguna GitHub qwq233, pembuat modul James Clef) harus dipasang lebih dulu. Installer menampilkan status yang terdeteksi (lihat [Status](status.md)) dan menolak memasang jika:
 
 - Oh My Keymint belum terpasang (atau dijadwalkan untuk dihapus).
 - Yang terpasang adalah fork (author atau `updateJson` di `module.prop`-nya bukan milik yang asli).

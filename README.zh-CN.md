@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文** | [Bahasa Indonesia](README.id.md)
 
-[Oh My Keymint](https://github.com/qwq233/OhMyKeymint)（OMK）的 KernelSU WebUI 附加模块。它是独立模块：只读写 OMK 自己的配置文件，在首页和模块管理器中显示 OMK 状态，并支持热安装（无需重启）。
+**原版** [Oh My Keymint](https://github.com/qwq233/OhMyKeymint)（OMK，作者 qwq233，模块作者 James Clef）的 KernelSU WebUI 附加模块。它是独立模块：只读写 OMK 自己的配置文件，在首页和模块管理器中显示 OMK 状态，并支持热安装（无需重启）。
 
 早期版本，请先在备用环境中测试。
 
@@ -10,7 +10,7 @@
 
 | 模块 | 说明 |
 | --- | --- |
-| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) | **必需。** 本附加模块仅支持原版 OMK，分支版本会被拒绝。 |
+| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint)（James Clef） | **必需：原版 OMK。** 本附加模块仅支持原版，分支版本（例如 ITxiao6666 的）会被拒绝。 |
 | [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | 推荐搭配。已安装时主页显示 🟢，未安装时显示 🟡 和安装按钮。 |
 
 ## 文档
