@@ -114,6 +114,7 @@ jobs:
         run: |
           node tests/toml.test.js
           node tests/i18n.test.js
+          node tests/data.test.js
           sh tests/omk_check.test.sh
 
       - name: Stamp module.prop and build flashable ZIP

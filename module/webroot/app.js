@@ -19,7 +19,7 @@
   const UPSTREAM_URL = 'https://github.com/qwq233/OhMyKeymint';
   const USER_URL = 'https://github.com/Najip';
 
-  const state = { cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null };
+  const state = { cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
   const CHECK = '/data/adb/modules/omk_control/omk_check.sh';
 
   // ---------- shell bridge ----------
@@ -115,8 +115,16 @@
       .then((r) => { if (!r.ok) { try { window.open(u, '_blank'); } catch (e) { /* ignore */ } } });
   }
 
+  // System properties shown as "Default: ..." hints (read only).
+  const PROP_NAMES = ['ro.product.brand', 'ro.product.device', 'ro.product.name', 'ro.product.manufacturer', 'ro.product.model',
+    'ro.serialno', 'ro.build.version.release', 'ro.build.version.security_patch', 'ro.vendor.build.security_patch',
+    'ro.vendor.boot_security_patch', 'ro.boot.vbmeta.public_key_digest', 'ro.boot.vbmeta.digest'];
+  const PROPS_CMD = 'for k in ' + PROP_NAMES.join(' ') + '; do printf "%s=%s\\n" "$k" "$(getprop $k)"; done';
+
   async function loadAll() {
-    const [c, i, o] = await Promise.all([readFile(CFG), readFile(INJ), sh('sh ' + q(CHECK))]);
+    const [c, i, o, pr] = await Promise.all([readFile(CFG), readFile(INJ), sh('sh ' + q(CHECK)), sh(PROPS_CMD)]);
+    state.props = {};
+    if (pr.out) pr.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) state.props[l.slice(0, k)] = l.slice(k + 1).trim(); });
     state.cfg = c.text; state.cfgOk = c.ok;
     state.inj = i.text; state.injOk = i.ok;
     state.omk = null;
@@ -137,62 +145,101 @@
   const restartInjectorBtn = () => h('button', { class: 'btn', onclick: () => restart('injector') }, t('btn.restartInjector'));
 
   // ---------- form engine ----------
-  // def: {file:'cfg'|'inj', section, key, type:'str'|'raw'|'bool'|'list', label?, labelKey?, hintKey?, options?, validate?, defaultVal?}
+  // def: {heading?, fold?} starts a group, otherwise
+  //   {file:'cfg'|'inj', section, key, type:'str'|'raw'|'bool'|'list'|'enum'|'pick', labelKey?, hintKey?, defaultVal?, validate?,
+  //    options? (enum), picks? (pick: preset tokens, plus a custom box), numeric? (pick: custom number written unquoted),
+  //    cues? (pick: {token: {key, prop?|fn?}} small "Default: ..." text), prop? (str: system property used when left empty)}
+  function cueFor(d, val) {
+    const c = d.cues && d.cues[val];
+    if (!c) return '';
+    const v = c.fn ? c.fn() : (c.prop ? state.props[c.prop] : '');
+    return t(c.key, { v: v || t('cue.unknown') });
+  }
+
   function buildForm(defs, extraFooter) {
     const box = h('div', { class: 'form' });
     const ctrls = [];
+    let parent = box;
     defs.forEach((d) => {
+      if (d.heading) {
+        const body = h('div', { class: 'grp-body' });
+        box.appendChild(d.fold
+          ? h('details', { class: 'grp' }, h('summary', {}, t(d.heading)), body)
+          : h('div', { class: 'grp' }, h('div', { class: 'grp-title' }, t(d.heading)), body));
+        parent = body;
+        return;
+      }
       const text = d.file === 'cfg' ? state.cfg : state.inj;
       const label = d.labelKey ? t(d.labelKey) : (d.label || d.key);
       const hint = d.hintKey ? t(d.hintKey) : null;
-      let cur, ctrl;
+      let cur, ctrl, getVal, cueEl = null, wrapper = 'label';
       if (d.type === 'bool') {
         cur = T.getBool(text, d.section, d.key);
         ctrl = h('input', { type: 'checkbox' });
         ctrl.checked = cur === null ? !!d.defaultVal : cur;
+        getVal = () => ctrl.checked;
       } else if (d.type === 'list') {
         cur = T.getArray(text, d.section, d.key);
         ctrl = h('textarea', { rows: '3', placeholder: t('form.listPlaceholder'), spellcheck: 'false', autocapitalize: 'off' });
         ctrl.value = (cur || []).join('\n');
+        getVal = () => ctrl.value.split('\n').map((x) => x.trim()).filter(Boolean);
+      } else if (d.type === 'enum') {
+        cur = T.get(text, d.section, d.key);
+        const opts = d.options.slice();
+        if (cur !== null && !opts.includes(cur)) opts.push(cur);
+        ctrl = h('select', {}, ...opts.map((o) => h('option', { value: o }, o)));
+        ctrl.value = cur !== null ? cur : (d.defaultVal !== undefined ? d.defaultVal : opts[0]);
+        getVal = () => ctrl.value;
+      } else if (d.type === 'pick') {
+        cur = T.get(text, d.section, d.key);
+        const sel = h('select', {}, ...d.picks.map((p) => h('option', { value: p }, t('pick.' + p))), h('option', { value: '__custom' }, t('pick.custom')));
+        const inp = h('input', { type: 'text', class: 'pick-input', placeholder: d.placeholder || '', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+        const initial = cur === null ? d.defaultVal : cur;
+        if (d.picks.includes(initial)) sel.value = initial; else { sel.value = '__custom'; inp.value = initial; }
+        cueEl = h('small', { class: 'cue' });
+        const sync = () => { inp.style.display = sel.value === '__custom' ? '' : 'none'; cueEl.textContent = cueFor(d, sel.value); };
+        sel.addEventListener('change', sync);
+        sync();
+        ctrl = h('div', { class: 'pick' }, sel, inp);
+        getVal = () => (sel.value === '__custom' ? inp.value.trim() : sel.value);
+        wrapper = 'div';
       } else {
         cur = T.get(text, d.section, d.key);
         ctrl = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
         ctrl.value = cur === null ? '' : cur;
-        if (d.options) {
-          const id = 'dl_' + d.section + '_' + d.key;
-          ctrl.setAttribute('list', id);
-          box.appendChild(h('datalist', { id }, ...d.options.map((o) => h('option', { value: o }))));
+        if (d.prop !== undefined) {
+          // Empty means "use the system value": show it as the placeholder and as a small Default line.
+          const pv = d.prop ? (state.props[d.prop] || '') : '';
+          ctrl.placeholder = pv;
+          cueEl = h('small', { class: 'cue' }, d.prop ? t('cue.default', { v: pv || t('cue.unknown') }) : t('cue.defaultEmpty'));
         }
+        getVal = () => ctrl.value.trim();
       }
       const missing = cur === null;
       const missingTxt = !missing ? null : h('em', { class: 'dim' },
         d.defaultVal !== undefined ? t('form.notInFileDefault', { d: String(d.defaultVal) }) : t('form.notInFile'));
       if (d.type === 'bool') {
-        box.appendChild(h('div', { class: 'setting-row' },
+        parent.appendChild(h('div', { class: 'setting-row' },
           h('div', { class: 'text' }, h('span', { class: 'lbl' }, label, missingTxt), hint ? h('small', {}, hint) : null),
           h('label', { class: 'switch' }, ctrl, h('span', { class: 'slider' }))));
       } else {
-        box.appendChild(h('label', { class: 'field' }, h('span', { class: 'lbl' }, label, missingTxt), ctrl, hint ? h('small', {}, hint) : null));
+        parent.appendChild(h(wrapper, { class: 'field' }, h('span', { class: 'lbl' }, label, missingTxt), ctrl, cueEl, hint ? h('small', {}, hint) : null));
       }
-      ctrls.push({ d, ctrl, cur, missing, label });
+      ctrls.push({ d, ctrl, cur, missing, label, getVal });
     });
-
-    const value = (c) => {
-      if (c.d.type === 'bool') return c.ctrl.checked;
-      if (c.d.type === 'list') return c.ctrl.value.split('\n').map((s) => s.trim()).filter(Boolean);
-      return c.ctrl.value.trim();
-    };
 
     const save = h('button', { class: 'btn primary' }, t('btn.save'));
     save.addEventListener('click', async () => {
       let cfg = state.cfg, inj = state.inj, changed = 0, needReboot = false;
       for (const c of ctrls) {
-        const v = value(c);
+        let v = c.getVal();
+        // Device identity: empty means "use the system property value". OMK needs these keys present, so write the value.
+        if (c.d.prop && v === '') { v = state.props[c.d.prop] || ''; if (v === '') continue; }
         // OMK: leaving "random" for another value only takes effect after a reboot.
         if ((c.d.key === 'vb_key' || c.d.key === 'vb_hash') && c.cur === 'random' && v !== 'random') needReboot = true;
         const same = c.d.type === 'bool' ? (c.missing ? v === !!c.d.defaultVal : v === c.cur)
           : c.d.type === 'list' ? JSON.stringify(v) === JSON.stringify(c.cur || [])
-          : (c.missing ? v === '' : v === c.cur);
+          : (c.missing ? (c.d.defaultVal !== undefined ? v === c.d.defaultVal : v === '') : v === c.cur);
         if (same) continue;
         if (c.d.type !== 'bool' && c.d.type !== 'list' && v === '' && c.missing) continue;
         if (c.d.validate) {
@@ -204,7 +251,7 @@
         else if (c.d.type === 'list') {
           for (const p of v) if (!T.PKG_RE.test(p)) { toast(t('toast.invalidPkgNamed', { p }), true); return; }
           lit = T.arrayLiteral(v, false);
-        } else if (c.d.type === 'raw') lit = /^-?\d+$|^(true|false)$/.test(v) ? v : T.quote(v);
+        } else if (c.d.type === 'raw' || (c.d.type === 'pick' && c.d.numeric)) lit = /^-?\d+$|^(true|false)$/.test(v) ? v : T.quote(v);
         else lit = T.quote(v);
         if (c.d.file === 'cfg') cfg = T.set(cfg, c.d.section, c.d.key, lit);
         else inj = T.set(inj, c.d.section, c.d.key, lit);
@@ -228,34 +275,65 @@
   }
 
   // ---------- field definitions ----------
-  const patchOk = (v) => /^(auto|latest|\d{4}-\d{2}-\d{2})$/.test(v) ? '' : 'val.patch';
-  const vbOk = (v) => /^(auto|random|[0-9a-fA-F]{64})$/.test(v) ? '' : 'val.vb';
   const LOG_LEVELS = ['off', 'error', 'warn', 'info', 'debug', 'trace'];
+  const logOk = (v) => (LOG_LEVELS.includes(v) || v === 'warning' ? '' : 'val.logLevel');
+  const osOk = (v) => (/^(auto|\d{1,2})$/.test(v) ? '' : 'val.os');
+  const patchOk = (v) => (/^(auto|latest|\d{4}-\d{2}-\d{2})$/.test(v) ? '' : 'val.patch');
+  const bootPatchOk = (v) => (/^(auto|latest|\d{4}-\d{2}-\d{2}|\d{1,10})$/.test(v) ? '' : 'val.bootPatch');
+  const vbOk = (v) => (/^(auto|random|[0-9a-fA-F]{64})$/.test(v) ? '' : 'val.vb');
+  const latestDate = () => { const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-05'; };
+  const osMajor = () => String(state.props['ro.build.version.release'] || '').split('.')[0];
+  const patchCues = (auto) => ({ auto, latest: { key: 'cue.latest', fn: latestDate } });
+  const vbCues = (prop) => ({ auto: { key: 'cue.vbAuto', prop }, random: { key: 'cue.random' } });
+  const cfgDef = (section, key, o) => Object.assign({ file: 'cfg', section, key }, o);
 
   const MAIN = [
-    { file: 'cfg', section: 'main', key: 'log_level', type: 'str', options: LOG_LEVELS, hintKey: 'hint.logLevel',
-      validate: (v) => LOG_LEVELS.includes(v) ? '' : 'val.logLevel' },
-    { file: 'cfg', section: 'main', key: 'retire_stale_keybox_bound_keys', type: 'bool', defaultVal: true, hintKey: 'hint.retire' },
-    { file: 'cfg', section: 'main', key: 'force_skip_system_biometric_hat_verification', type: 'bool', defaultVal: false, hintKey: 'hint.biometric' },
+    cfgDef('main', 'log_level', { type: 'enum', options: LOG_LEVELS, defaultVal: 'debug', labelKey: 'field.keymintLog', hintKey: 'hint.logLevel', validate: logOk }),
+    cfgDef('main', 'retire_stale_keybox_bound_keys', { type: 'bool', defaultVal: true, hintKey: 'hint.retire', labelKey: 'field.retire' }),
+    cfgDef('main', 'force_skip_system_biometric_hat_verification', { type: 'bool', defaultVal: false, hintKey: 'hint.biometric', labelKey: 'field.biometric' }),
   ];
 
+  // Trust, grouped like TEESimulator's profile editor: pick a preset or type a custom value, with the default shown below.
   const TRUST = [
-    { file: 'cfg', section: 'trust', key: 'os_version', type: 'raw' },
-    { file: 'cfg', section: 'trust', key: 'security_patch', type: 'str', options: ['auto', 'latest'], hintKey: 'hint.securityPatch', validate: patchOk },
-    { file: 'cfg', section: 'trust', key: 'vb_key', type: 'str', options: ['auto', 'random'], hintKey: 'hint.vb', validate: vbOk },
-    { file: 'cfg', section: 'trust', key: 'vb_hash', type: 'str', options: ['auto', 'random'], hintKey: 'hint.vb', validate: vbOk },
-    { file: 'cfg', section: 'trust', key: 'verified_boot_state', type: 'bool' },
-    { file: 'cfg', section: 'trust', key: 'device_locked', type: 'bool' },
+    { heading: 'trust.grp.version' },
+    cfgDef('trust', 'os_version', { type: 'pick', picks: ['auto'], numeric: true, defaultVal: 'auto', placeholder: '15', labelKey: 'field.osVersion', hintKey: 'hint.osVersion',
+      validate: osOk, cues: { auto: { key: 'cue.osAuto', fn: osMajor } } }),
+    cfgDef('trust', 'security_patch', { type: 'pick', picks: ['auto', 'latest'], defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.securityPatch', hintKey: 'hint.securityPatch',
+      validate: patchOk, cues: patchCues({ key: 'cue.spAuto', prop: 'ro.build.version.security_patch' }) }),
+    { heading: 'trust.grp.levels', fold: true },
+    cfgDef('trust', 'os_patchlevel', { type: 'pick', picks: ['auto', 'latest'], defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.osPatch', validate: patchOk,
+      cues: patchCues({ key: 'cue.osPatchAuto' }) }),
+    cfgDef('trust', 'vendor_patchlevel', { type: 'pick', picks: ['auto', 'latest'], defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.vendorPatch', validate: patchOk,
+      cues: patchCues({ key: 'cue.vendorAuto', prop: 'ro.vendor.build.security_patch' }) }),
+    cfgDef('trust', 'boot_patchlevel', { type: 'pick', picks: ['auto', 'latest'], defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.bootPatch', validate: bootPatchOk,
+      cues: patchCues({ key: 'cue.bootAuto', prop: 'ro.vendor.boot_security_patch' }) }),
+    { heading: 'trust.grp.boot' },
+    cfgDef('trust', 'vb_key', { type: 'pick', picks: ['auto', 'random'], defaultVal: 'auto', placeholder: '64 hex', labelKey: 'field.vbKey', hintKey: 'hint.vb', validate: vbOk,
+      cues: vbCues('ro.boot.vbmeta.public_key_digest') }),
+    cfgDef('trust', 'vb_hash', { type: 'pick', picks: ['auto', 'random'], defaultVal: 'auto', placeholder: '64 hex', labelKey: 'field.vbHash', hintKey: 'hint.vb', validate: vbOk,
+      cues: vbCues('ro.boot.vbmeta.digest') }),
+    cfgDef('trust', 'verified_boot_state', { type: 'bool', defaultVal: true, labelKey: 'field.verifiedBoot' }),
+    cfgDef('trust', 'device_locked', { type: 'bool', defaultVal: true, labelKey: 'field.deviceLocked' }),
   ];
 
-  const DEVICE = ['brand', 'device', 'product', 'manufacturer', 'model', 'serial']
-    .map((k) => ({ file: 'cfg', section: 'device', key: k, type: 'str' }))
-    .concat([{ file: 'cfg', section: 'device', key: 'overrideTelephonyProperties', type: 'bool' }])
-    .concat(['meid', 'imei', 'imei2'].map((k) => ({ file: 'cfg', section: 'device', key: k, type: 'str' })));
+  // Device identity. Empty = use the system property (OMK requires these keys, so the value is written, never left out).
+  const DEVICE = [{ heading: 'device.grp.identity' },
+    cfgDef('device', 'brand', { type: 'str', prop: 'ro.product.brand', labelKey: 'field.brand' }),
+    cfgDef('device', 'device', { type: 'str', prop: 'ro.product.device', labelKey: 'field.device' }),
+    cfgDef('device', 'product', { type: 'str', prop: 'ro.product.name', labelKey: 'field.product' }),
+    cfgDef('device', 'manufacturer', { type: 'str', prop: 'ro.product.manufacturer', labelKey: 'field.manufacturer' }),
+    cfgDef('device', 'model', { type: 'str', prop: 'ro.product.model', labelKey: 'field.model' }),
+    cfgDef('device', 'serial', { type: 'str', prop: 'ro.serialno', labelKey: 'field.serial' }),
+    { heading: 'device.grp.telephony' },
+    cfgDef('device', 'overrideTelephonyProperties', { type: 'bool', defaultVal: false, labelKey: 'field.overrideTel', hintKey: 'hint.overrideTel' }),
+    cfgDef('device', 'meid', { type: 'str', prop: '', label: 'MEID' }),
+    cfgDef('device', 'imei', { type: 'str', prop: '', label: 'IMEI' }),
+    cfgDef('device', 'imei2', { type: 'str', prop: '', label: 'IMEI2' }),
+  ];
 
   const FILTER = [
     { file: 'inj', section: 'main', key: 'enabled', type: 'bool', labelKey: 'field.injectorEnabled' },
-    { file: 'inj', section: 'main', key: 'log_level', type: 'str', options: LOG_LEVELS, validate: (v) => LOG_LEVELS.includes(v) ? '' : 'val.logLevel' },
+    { file: 'inj', section: 'main', key: 'log_level', type: 'enum', options: LOG_LEVELS, defaultVal: 'debug', labelKey: 'field.injectorLog', hintKey: 'hint.injectorLog', validate: logOk },
     { file: 'inj', section: 'filter', key: 'enabled', type: 'bool', labelKey: 'field.filterEnabled' },
     { file: 'inj', section: 'filter', key: 'deny_packages', type: 'list' },
     { file: 'inj', section: 'filter', key: 'block_android_package', type: 'bool' },
@@ -312,6 +390,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       list.push(p); refreshDirty(); draw();
     };
 
+    let shown = [];
     const draw = () => {
       if (appCache === null) { container.textContent = ''; return; }
       const map = new Map();
@@ -328,6 +407,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         else if (appUi.sortKey === 'name') return a.pkg.localeCompare(b.pkg) * dir;
         return a.pkg.localeCompare(b.pkg);
       });
+      shown = items;
       countEl.textContent = t('targets.count', { n: items.length, e: list.length });
       container.textContent = '';
       if (!items.length) { container.appendChild(h('div', { class: 'setting-desc' }, t('targets.noMatch'))); return; }
@@ -389,8 +469,45 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     });
     dirBtn.addEventListener('click', () => { appUi.asc = !appUi.asc; dirBtn.textContent = appUi.asc ? '↑' : '↓'; draw(); });
 
+
+    // Select all (what is listed right now), deselect unnecessary (root tools, Xposed modules, ...), refresh the app list
+    const selectAll = () => {
+      let n = 0;
+      shown.forEach((a) => { if (!a.missing && !list.includes(a.pkg)) { list.push(a.pkg); n++; } });
+      refreshDirty(); draw();
+      toast(t('targets.selectedN', { n }));
+    };
+    const deselectUnnecessary = async (btn) => {
+      if (!list.length) { toast(t('targets.nothingToDeselect')); return; }
+      btn.disabled = true;
+      const names = list.filter((p) => T.PKG_RE.test(p));
+      // Xposed/LSPosed modules: the APK ships xposed_init or xposed/module.prop (same check as Tricky Addon).
+      const r = await sh('for p in ' + names.join(' ') + '; do a=$(pm path "$p" 2>/dev/null | head -n 1 | cut -d: -f2); ' +
+        '[ -n "$a" ] && unzip -l "$a" 2>/dev/null | grep -qE "xposed_init|xposed/module.prop" && echo "$p"; done');
+      const drop = new Set((window.OMK_EXCLUDE || []).concat(r.out.split('\n').map((x) => x.trim()).filter(Boolean)));
+      const before = list.length;
+      for (let i = list.length - 1; i >= 0; i--) if (drop.has(list[i])) list.splice(i, 1);
+      btn.disabled = false;
+      refreshDirty(); draw();
+      toast(t('targets.deselectedN', { n: before - list.length }));
+    };
+    const refreshApps = async (btn) => {
+      btn.disabled = true;
+      countEl.textContent = t('targets.loading');
+      appCache = null;
+      const apps = await loadApps();
+      btn.disabled = false;
+      if (apps === null) { countEl.textContent = t('targets.couldNotList'); appCache = null; return; }
+      draw();
+      toast(t('targets.refreshed', { n: apps.length }));
+    };
+    const bSel = h('button', { class: 'btn small', onclick: selectAll }, t('targets.selectAll'));
+    const bUnn = h('button', { class: 'btn small', onclick: () => deselectUnnecessary(bUnn) }, t('targets.deselectUnnecessary'));
+    const bRef = h('button', { class: 'btn small', onclick: () => refreshApps(bRef) }, t('targets.refresh'));
+
     wrap.appendChild(h('div', { class: 'card' },
       h('div', { class: 'card-title' }, t('targets.listTitle')),
+      h('div', { class: 'presets list-actions' }, bSel, bUnn, bRef),
       search,
       h('div', { class: 'filter-row' }, countEl, h('label', {}, h('span', {}, t('targets.showSystem')), sys)),
       h('div', { class: 'sort-row' }, sortSel, dirBtn),
@@ -420,34 +537,199 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'card' }, adv));
   }
 
-  // Keybox: OMK reads keybox.xml (TEE) and the optional keybox_strongbox.xml.
-  // StrongBox follows the TEE keybox while that file is absent.
+  // ---------- keybox ----------
+  // OMK reads keybox.xml (TEE) and the optional keybox_strongbox.xml; StrongBox follows TEE while that file is absent.
+  // Sources, as in Tricky Addon: AOSP, a public keybox repository (embedded page), custom URL sources, a local file.
+  const KB_SLOTS = [
+    { id: 'tee', path: KB_TEE, titleKey: 'keybox.tee' },
+    { id: 'sb', path: KB_SB, titleKey: 'keybox.sb' },
+  ];
+  const REPO_KB_URL = 'https://keybox.kowx712.cc';
+  const KB_SRC_KEY = 'omk_control_kb_sources';
+  const KB_DEFAULT_SOURCES = [{ name: 'Addon', url: 'https://raw.githubusercontent.com/KOWX712/Tricky-Addon-Update-Target-List/keybox/.extra', decode: 'hexb64' }];
+  const kbUi = { target: 'tee' }; // tee | sb | both
+
+  function kbSources() {
+    try {
+      const v = JSON.parse(localStorage.getItem(KB_SRC_KEY) || 'null');
+      if (Array.isArray(v)) return v.filter((e) => e && e.name && /^https:\/\//i.test(e.url || ''));
+    } catch (e) { /* use defaults */ }
+    return KB_DEFAULT_SOURCES.slice();
+  }
+  function kbSaveSources(list) { try { localStorage.setItem(KB_SRC_KEY, JSON.stringify(list)); } catch (e) { /* ignore */ } }
+
+  const utf8 = (bin) => { try { return decodeURIComponent(escape(bin)); } catch (e) { return bin; } };
+  function kbDecode(text, mode) {
+    const clean = text.replace(/\s+/g, '');
+    if (mode === 'base64') return utf8(atob(clean));
+    if (mode === 'hexb64') {
+      if (!/^([0-9a-fA-F]{2})+$/.test(clean)) throw new Error('hex');
+      let b = '';
+      for (let i = 0; i < clean.length; i += 2) b += String.fromCharCode(parseInt(clean.substr(i, 2), 16));
+      return utf8(atob(b.replace(/\s+/g, '')));
+    }
+    return text;
+  }
+
+  // Parse, require the keybox structure, drop comments and re-serialize. Throws when it is not a keybox.
+  function kbNormalize(text) {
+    const doc = new DOMParser().parseFromString(text.trim(), 'text/xml');
+    if (doc.querySelector('parsererror') || !doc.documentElement || doc.documentElement.nodeName !== 'AndroidAttestation' || !doc.querySelector('Keybox')) throw new Error(t('keybox.badXml'));
+    const walker = doc.createTreeWalker(doc, NodeFilter.SHOW_COMMENT);
+    const comments = [];
+    while (walker.nextNode()) comments.push(walker.currentNode);
+    comments.forEach((n) => n.parentNode.removeChild(n));
+    return '<?xml version="1.0"?>\n' + new XMLSerializer().serializeToString(doc.documentElement) + '\n';
+  }
+
+  async function kbFetch(url) {
+    if (!/^https:\/\//i.test(url)) throw new Error(t('keybox.httpsOnly'));
+    try {
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.text();
+    } catch (e) {
+      const r = await sh('curl -fsSL --connect-timeout 10 ' + q(url));
+      if (r.ok && r.out.trim()) return r.out;
+      throw new Error(t('keybox.fetchFailed', { err: String(e && e.message || e) }));
+    }
+  }
+
   function tabKeybox() {
     const wrap = h('div');
+    const statusEls = {};
+    const refreshStatus = () => KB_SLOTS.forEach(async (slot) => {
+      const r = await sh('stat -c "%s bytes, modified %y" ' + q(slot.path));
+      statusEls[slot.id].textContent = r.ok
+        ? t('keybox.present', { info: r.out.trim().split('.')[0] })
+        : t(slot.id === 'sb' ? 'keybox.sbNone' : 'keybox.teeNone');
+    });
+    const targets = () => (kbUi.target === 'both' ? KB_SLOTS : KB_SLOTS.filter((x) => x.id === kbUi.target));
+
+    // Writes the normalized keybox to the chosen slot(s).
+    async function applyKeybox(rawText, slots) {
+      let xml;
+      try { xml = kbNormalize(rawText); } catch (e) { toast(e.message || t('keybox.badXml'), true); return false; }
+      for (const slot of slots) {
+        const r = await atomicReplace(slot.path, "echo '" + b64(xml) + "' | base64 -d");
+        if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return false; }
+      }
+      toast(t('keybox.installed'));
+      refreshStatus();
+      return true;
+    }
+    async function applyFromUrl(url, decode) {
+      toast(t('keybox.fetching'));
+      try { await applyKeybox(kbDecode(await kbFetch(url), decode || 'none'), targets()); }
+      catch (e) { toast(t('keybox.fetchFailed', { err: String(e && e.message || e) }), true); }
+    }
+
+    // ---- intro
     wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
       h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
 
-    const slots = [
-      { id: 'tee', title: t('keybox.tee'), path: KB_TEE },
-      { id: 'sb', title: t('keybox.sb'), path: KB_SB },
-    ];
-    slots.forEach((slot) => {
+    // ---- choose where to apply
+    const segBtns = {};
+    const seg = h('div', { class: 'presets seg' });
+    [['tee', 'keybox.applyTee'], ['sb', 'keybox.applySb'], ['both', 'keybox.applyBoth']].forEach((o) => {
+      segBtns[o[0]] = h('button', { class: 'btn small' + (kbUi.target === o[0] ? ' primary' : ''), onclick: () => {
+        kbUi.target = o[0];
+        Object.keys(segBtns).forEach((k) => { segBtns[k].className = 'btn small' + (k === kbUi.target ? ' primary' : ''); });
+      } }, t(o[1]));
+      seg.appendChild(segBtns[o[0]]);
+    });
+
+    // ---- sources
+    const srcBox = h('div', { class: 'src-list' });
+    const editor = h('div', { class: 'src-editor' });
+    const drawSources = () => {
+      srcBox.textContent = '';
+      srcBox.appendChild(h('button', { class: 'btn', onclick: async () => {
+        let text;
+        try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
+        if (!text) { toast(t('keybox.badXml'), true); return; }
+        if (await applyKeybox(text, targets())) toast(t('keybox.aospSet'));
+      } }, t('keybox.srcAosp')));
+      srcBox.appendChild(h('button', { class: 'btn', onclick: () => openRepo() }, t('keybox.srcRepo')));
+      kbSources().forEach((e, i) => srcBox.appendChild(h('span', { class: 'src-item' },
+        h('button', { class: 'btn', onclick: () => applyFromUrl(e.url, e.decode) }, e.name),
+        h('button', { class: 'btn small', 'aria-label': t('keybox.srcEdit'), onclick: () => openEditor(i) }, '✎'))));
+      const file = h('input', { type: 'file', accept: '.xml,text/xml,application/xml', style: 'display:none' });
+      file.addEventListener('change', async () => {
+        const f = file.files && file.files[0];
+        if (!f) return;
+        try { await applyKeybox(await f.text(), targets()); } catch (e) { toast(t('keybox.badXml'), true); }
+        file.value = '';
+      });
+      srcBox.appendChild(h('button', { class: 'btn', onclick: () => file.click() }, t('keybox.srcFile')));
+      srcBox.appendChild(file);
+      srcBox.appendChild(h('button', { class: 'btn', onclick: () => openEditor(-1) }, t('keybox.srcAdd')));
+    };
+    function openEditor(idx) {
+      const all = kbSources();
+      const cur = idx >= 0 ? all[idx] : { name: '', url: '', decode: 'none' };
+      const name = h('input', { type: 'text', placeholder: t('keybox.srcName'), autocapitalize: 'off', spellcheck: 'false' });
+      const url = h('input', { type: 'url', placeholder: 'https://raw.githubusercontent.com/...', autocapitalize: 'off', spellcheck: 'false' });
+      const dec = h('select', {}, h('option', { value: 'none' }, t('keybox.decNone')), h('option', { value: 'base64' }, 'base64'), h('option', { value: 'hexb64' }, t('keybox.decHexB64')));
+      name.value = cur.name; url.value = cur.url; dec.value = cur.decode || 'none';
+      editor.textContent = '';
+      const close = () => { editor.textContent = ''; };
+      editor.appendChild(h('div', { class: 'card-title' }, t(idx >= 0 ? 'keybox.srcEdit' : 'keybox.srcAdd')));
+      editor.appendChild(h('div', { class: 'field' }, name, url, dec));
+      const actions = h('div', { class: 'actions' },
+        h('button', { class: 'btn primary', onclick: () => {
+          const nm = name.value.trim(), u = url.value.trim();
+          if (!nm || !/^https:\/\//i.test(u)) { toast(t('keybox.srcInvalid'), true); return; }
+          const next = all.slice();
+          const e = { name: nm, url: u, decode: dec.value };
+          if (idx >= 0) next[idx] = e; else next.push(e);
+          kbSaveSources(next); close(); drawSources();
+        } }, t('btn.save')),
+        h('button', { class: 'btn', onclick: close }, t('btn.cancel')));
+      if (idx >= 0) actions.appendChild(h('button', { class: 'btn', onclick: () => { kbSaveSources(all.filter((_, j) => j !== idx)); close(); drawSources(); } }, t('keybox.srcRemove')));
+      editor.appendChild(actions);
+    }
+
+    // ---- public repository page (embedded, same handshake protocol as Tricky Addon)
+    function openRepo() {
+      const chosen = targets();
+      const overlay = h('div', { class: 'repo-overlay' });
+      const iframe = h('iframe', { class: 'repo-frame', src: REPO_KB_URL, allow: 'clipboard-read *; clipboard-write *' });
+      let timer = null;
+      const stop = () => { if (timer) { clearInterval(timer); timer = null; } window.removeEventListener('message', onMsg); overlay.remove(); };
+      const ping = () => { try { iframe.contentWindow.postMessage({ type: 'handshake' }, REPO_KB_URL); } catch (e) { /* not loaded yet */ } };
+      function onMsg(ev) {
+        if (ev.origin !== REPO_KB_URL || ev.source !== iframe.contentWindow || !ev.data) return;
+        if (ev.data.type === 'handshake_ack') { if (timer) { clearInterval(timer); timer = null; } return; }
+        if (ev.data.type === 'error') { stop(); toast(t('keybox.repoError'), true); return; }
+        if (ev.data.type === 'download' && typeof ev.data.url === 'string') {
+          stop();
+          toast(t('keybox.fetching'));
+          kbFetch(ev.data.url).then((txt) => applyKeybox(txt, chosen)).catch((e) => toast(String(e && e.message || e), true));
+        }
+      }
+      window.addEventListener('message', onMsg);
+      iframe.addEventListener('load', () => { ping(); if (!timer) timer = setInterval(ping, 500); });
+      overlay.appendChild(h('button', { class: 'repo-close', 'aria-label': t('btn.close'), onclick: stop }, '✕'));
+      overlay.appendChild(iframe);
+      document.body.appendChild(overlay);
+    }
+
+    wrap.appendChild(h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, t('keybox.chooseTitle')),
+      h('p', { class: 'note' }, t('keybox.chooseNote')),
+      h('div', { class: 'dim small-label' }, t('keybox.applyTo')), seg,
+      h('div', { class: 'dim small-label' }, t('keybox.sources')), srcBox, editor,
+      h('p', { class: 'note warn' }, t('keybox.srcWarn'))));
+    drawSources();
+
+    // ---- the two slots: status, paste, remove
+    KB_SLOTS.forEach((slot) => {
       const status = h('small', { class: 'dim' }, t('keybox.checking'));
-      const xml = h('textarea', { rows: '5', placeholder: t('keybox.paste'), spellcheck: 'false', autocapitalize: 'off', class: 'mono' });
-      const refresh = async () => {
-        const r = await sh('stat -c "%s bytes, modified %y" ' + q(slot.path));
-        status.textContent = r.ok
-          ? t('keybox.present', { info: r.out.trim().split('.')[0] })
-          : t(slot.id === 'sb' ? 'keybox.sbNone' : 'keybox.teeNone');
-      };
+      statusEls[slot.id] = status;
+      const xml = h('textarea', { rows: '4', placeholder: t('keybox.paste'), spellcheck: 'false', autocapitalize: 'off', class: 'mono' });
       const install = confirmBtn(t('btn.install'), 'btn primary', async () => {
-        const x = xml.value.trim();
-        if (!/<AndroidAttestation[\s>]/.test(x) || !/<Keybox[\s>]/.test(x)) { toast(t('keybox.badXml'), true); return; }
-        const r = await atomicReplace(slot.path, "echo '" + b64(x + '\n') + "' | base64 -d");
-        if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
-        xml.value = '';
-        toast(t('keybox.installed'));
-        refresh();
+        if (await applyKeybox(xml.value, [slot])) xml.value = '';
       });
       const actions = h('div', { class: 'actions' }, install);
       if (slot.id === 'sb') {
@@ -455,12 +737,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           const r = await sh('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; [ -f ' + q(KB_SB) + ' ] || exit 3; cp ' + q(KB_SB) + ' ' + q(BK + '/keybox_strongbox.xml.' + stamp()) + ' && rm -f ' + q(KB_SB));
           if (!r.ok) { toast(t('keybox.removeFailed'), true); return; }
           toast(t('keybox.removed'));
-          refresh();
+          refreshStatus();
         }));
       }
-      wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, slot.title), h('div', { class: 'mono dim' }, slot.path), status, h('div', { style: 'height:8px' }), xml, actions));
-      refresh();
+      wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t(slot.titleKey)), h('div', { class: 'mono dim' }, slot.path), status,
+        h('details', { class: 'grp' }, h('summary', {}, t('keybox.pasteTitle')), xml, actions)));
     });
+    refreshStatus();
     return wrap;
   }
 

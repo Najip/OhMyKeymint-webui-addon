@@ -13,15 +13,17 @@ Komentar dan kunci yang tidak dikenal UI tetap dipertahankan. Setiap penyimpanan
 
 | Tab | Fungsi |
 | --- | --- |
-| Target | Edit daftar `scoop` lewat daftar aplikasi terpasang (cari, tampilkan aplikasi sistem, urut berdasarkan terpilih / nama / waktu pasang / terakhir dipakai) atau lewat nama paket |
-| Utama | `log_level`, `retire_stale_keybox_bound_keys`, `force_skip_system_biometric_hat_verification` |
-| Kepercayaan | `security_patch`, `vb_key`, `vb_hash`, `verified_boot_state`, `device_locked`, `os_version` |
-| Perangkat | Nilai identitas `[device]` |
-| Filter | `[main]`, `[filter]`, `[intercept]` milik injector |
-| Keybox | Pasang `keybox.xml` TEE dan `keybox_strongbox.xml` terpisah (opsional), atau hapus yang StrongBox agar mengikuti TEE |
+| Target | Ubah daftar `scoop` lewat daftar aplikasi terpasang (cari, tampilkan aplikasi sistem, urutkan berdasarkan terpilih / nama / waktu instal / terakhir dipakai, **Pilih semua**, **Batalkan yang tidak perlu** untuk alat root dan modul Xposed, **Segarkan daftar**) atau lewat nama paket |
+| Utama | `log_level` keymint (dropdown), `retire_stale_keybox_bound_keys`, `force_skip_system_biometric_hat_verification` |
+| Kepercayaan | Pemilih ala TEESimulator (Otomatis / Terbaru / Acak / Kustom) dengan teks kecil "Bawaan" untuk `os_version`, `security_patch`, level patch OS / vendor / boot, `vb_key`, `vb_hash`, serta `verified_boot_state` dan `device_locked` |
+| Perangkat | Identitas `[device]`. Kosongkan kolom untuk memakai properti sistem yang tertulis sebagai "Bawaan" (OMK membutuhkan kunci ini, jadi nilainya ditulis ke file) |
+| Filter | `[main]` injector (level log injector sendiri, terpisah dari level log keymint di Utama), `[filter]`, `[intercept]` |
+| Keybox | Terapkan keybox ke TEE, StrongBox atau keduanya dari sebuah sumber: AOSP, repositori keybox publik (KOWX712), sumber https kustom, file lokal, atau tempel manual. Hapus yang StrongBox agar mengikuti TEE |
 | Mentah | Edit salah satu file sebagai teks |
 | Alat | Restart keymint / injector, pulihkan cadangan |
 | Pengaturan | Bahasa (Sistem, English, 简体中文, Bahasa Indonesia), tema warna (Sistem, Terang, Gelap, AMOLED), tautan |
+
+Sumber keybox bekerja seperti Tricky Addon. Kunci AOSP adalah kunci uji software yang publik (bukan rantai hardware Google). Keybox dari repositori publik dibagikan orang lain dan bisa dicabut kapan saja. Daftar pengecualian aplikasi diadaptasi dari [KOWX712/Tricky-Addon-Update-Target-List](https://github.com/KOWX712/Tricky-Addon-Update-Target-List) (Apache-2.0).
 
 ## Persyaratan
 
@@ -50,7 +52,7 @@ WebUI mengikuti bahasa sistem secara bawaan: English, Mandarin (简体中文) at
 - Dengan `retire_stale_keybox_bound_keys` aktif (bawaan OMK), mengganti keybox yang berlaku menghapus kunci yang diatestasi dengan identitas lama, sehingga aplikasi mungkin perlu mendaftar ulang. Tab Keybox menampilkan pengaturan saat ini.
 - `root_kek_seed` dan `kak_seed` sengaja tidak ditampilkan di formulir.
 - Restart keymint/injector memakai properti `persist.sys.omk.restart.*` sesuai dokumentasi OMK, dengan file penanda `/data/adb/omk/restart.*` sebagai cadangan.
-- Jalankan tes helper dengan `node tests/toml.test.js && node tests/i18n.test.js && sh tests/omk_check.test.sh` (CI juga menjalankannya).
+- Jalankan tes helper dengan `node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js && sh tests/omk_check.test.sh` (CI juga menjalankannya).
 
 Versi awal, coba dulu di perangkat cadangan.
 

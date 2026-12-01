@@ -13,15 +13,17 @@ Comments and any keys the UI does not know about are preserved. Every save makes
 
 | Tab | What it does |
 | --- | --- |
-| Targets | Edit the `scoop` list with an installed-app list (search, show system apps, sort by selected / name / install time / last used) or by package name |
-| Main | `log_level`, `retire_stale_keybox_bound_keys`, `force_skip_system_biometric_hat_verification` |
-| Trust | `security_patch`, `vb_key`, `vb_hash`, `verified_boot_state`, `device_locked`, `os_version` |
-| Device | `[device]` identity values |
-| Filter | injector `[main]`, `[filter]`, `[intercept]` |
-| Keybox | Install the TEE `keybox.xml` and an optional separate `keybox_strongbox.xml`, or remove the StrongBox one so it follows TEE |
+| Targets | Edit the `scoop` list with an installed-app list (search, show system apps, sort by selected / name / install time / last used, **Select all**, **Deselect unnecessary** for root tools and Xposed modules, **Refresh list**) or by package name |
+| Main | Keymint `log_level` (dropdown), `retire_stale_keybox_bound_keys`, `force_skip_system_biometric_hat_verification` |
+| Trust | TEESimulator-style pickers (Auto / Latest / Random / Custom) with a small "Default" line for `os_version`, `security_patch`, the OS / vendor / boot patch levels, `vb_key`, `vb_hash`, plus `verified_boot_state` and `device_locked` |
+| Device | `[device]` identity. Leave a field empty to use the system property shown as "Default" (OMK requires these keys, so the value is written to the file) |
+| Filter | injector `[main]` (the injector's own log level, separate from the keymint one in Main), `[filter]`, `[intercept]` |
+| Keybox | Apply a keybox to TEE, StrongBox or both from a source: AOSP, the public keybox repository (KOWX712), custom https sources, a local file, or paste. Remove the StrongBox one so it follows TEE |
 | Raw | Edit either file as text |
 | Tools | Restart keymint / injector, restore backups |
 | Settings | Language (System, English, 简体中文, Bahasa Indonesia), color theme (System, Light, Dark, AMOLED), links |
+
+Keybox sources work like Tricky Addon's. The AOSP key is the public software test key (not a Google hardware chain). Keyboxes from public repositories are shared by others and can be revoked at any time. The app exclude list is adapted from [KOWX712/Tricky-Addon-Update-Target-List](https://github.com/KOWX712/Tricky-Addon-Update-Target-List) (Apache-2.0).
 
 ## Requirement
 
@@ -50,7 +52,7 @@ The WebUI follows the system language by default: English, Chinese (简体中文
 - With `retire_stale_keybox_bound_keys` on (OMK default), changing the effective keybox deletes keys attested under the old identity, so apps may need to re-register. The Keybox tab shows the current setting.
 - `root_kek_seed` and `kak_seed` are deliberately not exposed in the forms.
 - Restart keymint/injector uses OMK's documented `persist.sys.omk.restart.*` properties, with the `/data/adb/omk/restart.*` marker files as fallback.
-- Run the helper tests with `node tests/toml.test.js && node tests/i18n.test.js && sh tests/omk_check.test.sh` (CI runs them too).
+- Run the helper tests with `node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js && sh tests/omk_check.test.sh` (CI runs them too).
 
 Early version, test on a spare setup first.
 

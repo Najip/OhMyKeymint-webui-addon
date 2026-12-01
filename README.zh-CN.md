@@ -13,15 +13,17 @@
 
 | 标签页 | 功能 |
 | --- | --- |
-| 目标应用 | 通过已安装应用列表（搜索、显示系统应用、按已选择 / 名称 / 安装时间 / 最近使用排序）或直接输入包名来编辑 `scoop` 列表 |
-| 主要 | `log_level`、`retire_stale_keybox_bound_keys`、`force_skip_system_biometric_hat_verification` |
-| 信任 | `security_patch`、`vb_key`、`vb_hash`、`verified_boot_state`、`device_locked`、`os_version` |
-| 设备 | `[device]` 设备标识 |
-| 过滤 | injector 的 `[main]`、`[filter]`、`[intercept]` |
-| 密钥库 | 安装 TEE 的 `keybox.xml` 和可选的独立 `keybox_strongbox.xml`，或移除 StrongBox 密钥库使其沿用 TEE |
+| 目标应用 | 通过已安装应用列表（搜索、显示系统应用、按已选 / 名称 / 安装时间 / 最近使用排序，**全选**、**取消不必要的应用**（root 工具和 Xposed 模块）、**刷新列表**）或包名编辑 `scoop` 列表 |
+| 主要 | Keymint 的 `log_level`（下拉选择）、`retire_stale_keybox_bound_keys`、`force_skip_system_biometric_hat_verification` |
+| 信任 | TEESimulator 风格的选择器（自动 / 最新 / 随机 / 自定义），并带有小字「默认」提示：`os_version`、`security_patch`、系统 / 厂商 / 启动补丁级别、`vb_key`、`vb_hash`，以及 `verified_boot_state` 和 `device_locked` |
+| 设备 | `[device]` 标识。留空即使用小字「默认」所示的系统属性（OMK 需要这些键，所以该值会写入文件） |
+| 过滤 | injector 的 `[main]`（injector 自己的日志级别，与「主要」中的 keymint 日志级别相互独立）、`[filter]`、`[intercept]` |
+| 密钥库 | 从来源为 TEE、StrongBox 或两者应用 keybox：AOSP、公开 keybox 仓库（KOWX712）、自定义 https 来源、本地文件，或手动粘贴。可删除 StrongBox 的那个，使其跟随 TEE |
 | 原始文件 | 以文本方式编辑任一文件 |
 | 工具 | 重启 keymint / injector，恢复备份 |
 | 设置 | 语言（跟随系统、English、简体中文、Bahasa Indonesia）、颜色主题（跟随系统、浅色、深色、AMOLED）、链接 |
+
+Keybox 来源的做法与 Tricky Addon 类似。AOSP 密钥是公开的软件测试密钥（不是 Google 硬件证书链）。公开仓库中的 keybox 由他人分享，随时可能被吊销。应用排除列表改编自 [KOWX712/Tricky-Addon-Update-Target-List](https://github.com/KOWX712/Tricky-Addon-Update-Target-List)（Apache-2.0）。
 
 ## 前置条件
 
@@ -50,7 +52,7 @@ WebUI 默认跟随系统语言：English、简体中文或 Bahasa Indonesia。�
 - 开启 `retire_stale_keybox_bound_keys`（OMK 默认）时，更换生效的密钥库会删除在旧身份下认证的密钥，应用可能需要重新注册。“密钥库”标签页会显示当前设置。
 - `root_kek_seed` 和 `kak_seed` 刻意不在表单中提供。
 - 重启 keymint / injector 使用 OMK 文档中的 `persist.sys.omk.restart.*` 属性，并以 `/data/adb/omk/restart.*` 标记文件作为后备。
-- 使用 `node tests/toml.test.js && node tests/i18n.test.js && sh tests/omk_check.test.sh` 运行辅助测试（CI 中也会运行）。
+- 使用 `node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js && sh tests/omk_check.test.sh` 运行辅助测试（CI 中也会运行）。
 
 早期版本，请先在备用环境中测试。
 

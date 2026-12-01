@@ -22,6 +22,7 @@ for (const m of src.matchAll(/data-i18n="([^"]+)"/g)) used.add(m[1]);
 for (const m of src.matchAll(/'(val\.[a-zA-Z]+)'/g)) used.add(m[1]);
 for (const k of used) assert(k in en, 'missing English key: ' + k);
 for (const k of ['selected', 'name', 'install', 'used']) assert('targets.sort.' + k in en);
+for (const k of ['auto', 'latest', 'random', 'custom']) assert('pick.' + k in en);
 for (const k of ['system', 'en', 'zh', 'id']) assert('lang.' + k in en);
 for (const k of ['system', 'light', 'dark', 'amoled']) assert('theme.' + k in en);
 for (const k of ['targets', 'main', 'trust', 'device', 'filter', 'keybox', 'raw', 'tools', 'settings']) assert('tab.' + k in en);
