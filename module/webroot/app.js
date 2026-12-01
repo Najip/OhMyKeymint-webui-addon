@@ -1237,9 +1237,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const line = h('div', { class: 'in-use' }, h('div', { class: 'lbl' }, t(slot.titleKey)));
         const where = h('small', { class: 'dim mono path' }, slot.path);
         if (!hash) line.appendChild(h('small', { class: 'dim' }, t(slot.id === 'sb' ? 'keybox.sbNone' : 'keybox.teeNone')));
-        else if (match) line.appendChild(h('small', {}, t('keybox.inUse', { name: match.name })));
-        else {
+        else if (match) {
+          line.appendChild(h('small', {}, t('keybox.inUse', { name: match.name })));
+          line.appendChild(verdictPill(match.info));
+        } else {
           line.appendChild(h('small', {}, t('keybox.inUseCustom')));
+          // not in the library: read the file in use and show its validity too
+          const holder = h('span', { class: 'badges' });
+          line.appendChild(holder);
+          sh('cat ' + q(slot.path)).then((r) => {
+            if (!r.ok) return;
+            try { holder.appendChild(verdictPill(kbInspect(r.out))); } catch (e) { /* no pill when it cannot be read */ }
+          });
           line.appendChild(h('button', { class: 'btn small', onclick: async () => {
             const r = await sh('cat ' + q(slot.path));
             if (r.ok && await addToLibrary(r.out, slot.id + '-current', slot.id)) toast(t('keybox.added', { name: slot.id + '-current.xml' }));
