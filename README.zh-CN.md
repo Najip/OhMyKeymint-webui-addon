@@ -28,6 +28,7 @@
 
 ## 致谢
 
+- [Oh My Keymint](https://github.com/qwq233/OhMyKeymint)，作者 qwq233（James Clef）：本附加模块服务的对象。本项目与 OMK 作者无隶属或背书关系，OMK 本身的全部工作归其作者所有。
 - Keybox 来源、应用排除列表和 Xposed 检测参考 [KOWX712/Tricky-Addon-Update-Target-List](https://github.com/KOWX712/Tricky-Addon-Update-Target-List)（Apache-2.0）。
 - 带「默认值」提示的信任 / 设备选择器以及 keybox 库参考 [TEESimulator](https://github.com/JingMatrix/TEESimulator) 的思路。
 - 首页状态卡片的布局（带色调的大卡片和大号状态图标，下方是名称 / 值卡片）参考 [ITxiao6666/OhMyKeymint](https://github.com/ITxiao6666/OhMyKeymint) 的 WebUI（Apache-2.0）。本项目中的代码为自行编写。

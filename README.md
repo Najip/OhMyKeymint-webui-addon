@@ -29,6 +29,7 @@ Also available in [简体中文](docs/zh-CN/install.md) and [Bahasa Indonesia](d
 
 ## Credits
 
+- [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) by qwq233 (James Clef): the module this addon is built for. It is not affiliated with or endorsed by the OMK author, and all of OMK's own work is theirs.
 - Keybox sources, the app exclude list and the Xposed detection follow [KOWX712/Tricky-Addon-Update-Target-List](https://github.com/KOWX712/Tricky-Addon-Update-Target-List) (Apache-2.0).
 - The Trust and Device pickers with a "Default" cue and the keybox library follow the ideas of [TEESimulator](https://github.com/JingMatrix/TEESimulator).
 - The first-page status card layout (tinted hero card with a large state glyph, then a label/value card) follows the WebUI of [ITxiao6666/OhMyKeymint](https://github.com/ITxiao6666/OhMyKeymint) (Apache-2.0). The code here is our own.

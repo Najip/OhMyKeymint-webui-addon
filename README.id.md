@@ -28,6 +28,7 @@ Tersedia juga dalam [English](docs/install.md) dan [简体中文](docs/zh-CN/ins
 
 ## Kredit
 
+- [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) oleh qwq233 (James Clef): modul yang menjadi tujuan addon ini. Addon ini tidak berafiliasi dengan atau didukung oleh pembuat OMK, dan seluruh karya OMK adalah milik mereka.
 - Sumber keybox, daftar pengecualian aplikasi, dan deteksi Xposed mengikuti [KOWX712/Tricky-Addon-Update-Target-List](https://github.com/KOWX712/Tricky-Addon-Update-Target-List) (Apache-2.0).
 - Pemilih Trust dan Device dengan petunjuk "Default" serta pustaka keybox mengikuti ide [TEESimulator](https://github.com/JingMatrix/TEESimulator).
 - Tata letak kartu status di halaman pertama (kartu besar berwarna dengan ikon status besar, lalu kartu label/nilai) mengikuti WebUI [ITxiao6666/OhMyKeymint](https://github.com/ITxiao6666/OhMyKeymint) (Apache-2.0). Kode di sini ditulis sendiri.
