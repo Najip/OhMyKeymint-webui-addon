@@ -109,6 +109,11 @@ if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ]; then
     rm -rf "$MODPATH"
     sleep 1
     rm -f "$LIVE_DIR/update"
+    # The manager may rewrite module.prop once the installer is done; put the status line back.
+    sleep 3
+    sh "$LIVE_DIR/status.sh"
+    sleep 12
+    sh "$LIVE_DIR/status.sh"
   ) >/dev/null 2>&1 &
 fi
 

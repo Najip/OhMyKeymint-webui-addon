@@ -25,4 +25,5 @@ echo "⬆️ OMK v1.3.0 available" > "$T/adb/omk_control/update.note"; run; chec
 rm "$T/adb/omk_control/update.note"; run; case "$(desc)" in *available*) echo "FAIL note not cleared"; fail=1;; *) echo "ok   note cleared";; esac
 setup; omk; run; check "inactive" "💤 Inactive"
 [ "$(grep -c '^description=' "$T/adb/modules/omk_control/module.prop")" = 1 ] && echo "ok   single description line" || { echo FAIL; fail=1; }
+[ -f "$T/adb/omk_control/status.log" ] && grep -q "unchanged\|written" "$T/adb/omk_control/status.log" && echo "ok   status.log written" || { echo "FAIL status.log"; fail=1; }
 exit $fail

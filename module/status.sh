@@ -31,7 +31,17 @@ note=$(head -n 1 "$ADB/omk_control/update.note" 2>/dev/null | tr -d '\r')
 
 # Keep the original description: drop a previous "[...] " prefix.
 base=$(sed -n 's/^description=//p' "$PROP" | head -n 1 | sed 's/^\[[^]]*\] //')
-tmp="$PROP.status.tmp"
-grep -v '^description=' "$PROP" > "$tmp" && printf 'description=[%s] %s\n' "$tag" "$base" >> "$tmp" && cat "$tmp" > "$PROP"
-rm -f "$tmp"
+tmp="$PROP.status.$$.tmp"
+LOG="$ADB/omk_control/status.log"
+mkdir -p "$ADB/omk_control" 2>/dev/null
+result="written"
+if grep -v '^description=' "$PROP" > "$tmp" 2>/dev/null && printf 'description=[%s] %s\n' "$tag" "$base" >> "$tmp"; then
+  # Replace the file in one step (same folder), like the module manager expects.
+  cmp -s "$tmp" "$PROP" && result="unchanged" || mv -f "$tmp" "$PROP" 2>/dev/null || result="FAILED to replace module.prop"
+else
+  result="FAILED to build the new module.prop"
+fi
+rm -f "$tmp" 2>/dev/null
+# One line about the last run, so a missing status can be diagnosed: cat /data/adb/omk_control/status.log
+printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$result" "$tag" > "$LOG" 2>/dev/null
 exit 0
