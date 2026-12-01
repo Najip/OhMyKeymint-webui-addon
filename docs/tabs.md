@@ -6,7 +6,7 @@ The addon edits `/data/misc/keystore/omk/config.toml` (trust, device identity) a
 
 | Tab | What it does |
 | --- | --- |
-| Main (first) | OMK status card, **Play Integrity provider** card (which of PIF Inject / Play Integrity Fix / Play Integrity Fork is installed and switched on, whether a restart is still needed, Zygisk), **WebUI on the Oh My Keymint card** and **This module** (update to the newest full release, or uninstall; see [Notes](notes.md)), recommended modules, then Keymint `log_level` (dropdown), `retire_stale_keybox_bound_keys`, `force_skip_system_biometric_hat_verification` |
+| Main (first) | OMK status card, **Play Integrity provider** card (which of PIF Inject / Play Integrity Fix / Play Integrity Fork is installed and switched on, whether a restart is still needed, Zygisk), **WebUI on the Oh My Keymint card**, recommended modules, then Keymint `log_level` (dropdown), `retire_stale_keybox_bound_keys`, `force_skip_system_biometric_hat_verification` |
 | Keybox (second) | The keybox in use, a collapsed TEE library, imports that replace the TEE keybox, and a separate StrongBox section with its own library and import, see [Keybox](keybox.md) |
 | Play Integrity (third) | Not built yet: a greyed-out preview behind a big "Coming soon" of what is planned (the options of PIF Inject and Play Integrity Fork: fingerprint, spoofBuild / spoofProps / spoofProvider / spoofSignature / spoofVendingFinger / spoofVendingSdk, logs). Only the top line works: the built-in switch is off and cannot be changed, and it says which installed provider is doing the job, for example "Disabled, using PIF Inject (KOWX712) instead". |
 | Targets | Edit the `scoop` list with an installed-app list (search, show system apps, sort by selected / name / install time / last used, **Select all**, **Deselect unnecessary** for root tools and Xposed modules, **Refresh list**) or by package name. Each app shows its icon (taken from the module manager; a letter is shown if your manager cannot provide icons). A switch at the top, on by default, adds newly installed apps automatically (see [Notes](notes.md)) |
@@ -15,7 +15,7 @@ The addon edits `/data/misc/keystore/omk/config.toml` (trust, device identity) a
 | Filter | injector `[main]` (the injector's own log level, separate from the keymint one in Main), `[filter]`, `[intercept]` |
 | Raw | Edit either file as text |
 | Tools | Restart keymint / injector, restore backups |
-| Settings | Language (System, English, 简体中文, Bahasa Indonesia), color theme (System, Light, Dark, AMOLED), links |
+| Settings | Language (System, English, 简体中文, Bahasa Indonesia), color theme (System, Light, Dark, AMOLED), **Updates** (channel Release / Pre-release / Canary (CI), check for updates, update; see [Notes](notes.md)), links |
 
 The two log levels are different settings (`config.toml [main]` for the keymint daemon, `injector.toml [main]` for the injector), so both are kept.
 

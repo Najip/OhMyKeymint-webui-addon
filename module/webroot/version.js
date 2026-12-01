@@ -1,5 +1,8 @@
-/* Version helpers for the update checks. Full releases only: drafts, pre-releases and tags with a
-   "-" suffix (v1.2.3-pre.1) are never offered as an update. Works in the WebUI and in node tests. */
+/* Version helpers for the update checks. Three channels:
+   release     the highest full release (drafts, pre-releases and tags with a "-" suffix are never offered here)
+   pre-release the highest published release or pre-release (v1.2.3-pre.1 counts), never the rolling canary
+   canary      the rolling CI build that the workflow keeps under the release tag "canary" (see canaryInfo)
+   Works in the WebUI and in node tests. */
 (function (root) {
   'use strict';
 
@@ -48,6 +51,46 @@
     return best || first;
   }
 
+  // The rolling canary release is not a normal pre-release.
+  function isCanary(rel) {
+    var tag = String((rel && rel.tag_name) || '');
+    return tag === 'canary' || /-canary-/.test(tag);
+  }
+
+  // From the same list: the highest published release or pre-release, a pre-release sorting below its full release.
+  function pickLatestPre(list) {
+    var best = null, bestV = null, first = null;
+    (list || []).forEach(function (rel) {
+      if (!rel || rel.draft || isCanary(rel)) return;
+      if (!first) first = rel;
+      var v = parse(rel.tag_name);
+      if (v && (!bestV || cmp(v, bestV) > 0)) { best = rel; bestV = v; }
+    });
+    return best || first;
+  }
+
+  // The canary release (GET releases/tags/canary): the CI workflow uploads one zip named
+  // OhMyKeymint-webui-addon-canary-<vX.Y.Z>-<sha>.zip and writes "versionCode: N" into the release notes.
+  // Returns { tag, sha, code, asset } or null. tag is what module.prop says after installing it (vX.Y.Z-canary-<sha>).
+  function canaryInfo(rel) {
+    if (!rel || rel.draft) return null;
+    var asset = null, m = null;
+    (rel.assets || []).forEach(function (a) {
+      var mm = /^OhMyKeymint-webui-addon-canary-(v\d+\.\d+\.\d+)-([0-9a-f]{7,40})\.zip$/.exec(String((a && a.name) || ''));
+      if (mm && !asset) { asset = a; m = mm; }
+    });
+    if (!asset) return null;
+    var c = /^versionCode:\s*(\d+)\s*$/m.exec(String(rel.body || ''));
+    return { tag: m[1] + '-canary-' + m[2], sha: m[2], code: c ? +c[1] : 0, asset: asset };
+  }
+
+  // Canary builds are compared by versionCode (a time stamp that only grows); unknown (null) when either side is missing.
+  function canaryNewer(installedCode, info) {
+    var a = parseInt(installedCode, 10);
+    if (!info || !info.code || !(a > 0)) return null;
+    return a < info.code;
+  }
+
   // true / false when both sides are versions, null when they cannot be compared.
   // ignorePre: the installed side may carry a build suffix that is not a real pre-release (e.g. git describe).
   function isNewer(current, latest, ignorePre) {
@@ -55,7 +98,7 @@
     return a && b ? cmp(a, b, ignorePre) < 0 : null;
   }
 
-  var api = { parse: parse, cmp: cmp, isFull: isFull, pickLatestFull: pickLatestFull, isNewer: isNewer };
+  var api = { parse: parse, cmp: cmp, isFull: isFull, pickLatestFull: pickLatestFull, isCanary: isCanary, pickLatestPre: pickLatestPre, canaryInfo: canaryInfo, canaryNewer: canaryNewer, isNewer: isNewer };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OMKVer = api;
 })(typeof window !== 'undefined' ? window : this);

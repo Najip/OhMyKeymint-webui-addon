@@ -247,7 +247,15 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .lib-card > summary { margin: 0; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--text); }
 .lib-card[open] > summary { margin-bottom: 8px; }
 .lib-settings { border-bottom: 1px solid var(--border); margin-bottom: 8px; padding-bottom: 4px; }
-.num-input { width: 68px; text-align: center; flex-shrink: 0; align-self: center; }
+/* themed number stepper: [ - | 5 | + ], as wide as its number */
+.stepper { display: inline-flex; align-items: stretch; flex-shrink: 0; align-self: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt); overflow: hidden; }
+.stepper:focus-within { border-color: var(--accent); }
+.stepper.disabled { opacity: .45; }
+.step-btn { -webkit-appearance: none; appearance: none; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 18px; font-weight: 600; line-height: 1; width: 34px; padding: 0; cursor: pointer; }
+.step-btn:active { background: var(--accent-soft); }
+.step-btn:disabled { opacity: .4; cursor: default; }
+.stepper .step-val { width: 3ch; min-width: 0; border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--text); text-align: center; font: inherit; font-weight: 600; padding: 7px 6px; outline: none; }
+.stepper .step-val:focus { border-color: var(--border); }
 .self-log { max-height: 160px; overflow: auto; font-size: 11px; white-space: pre-wrap; margin: 8px 0 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
 
 /* "Loading…" shown from the first paint until the first data load is done */
@@ -263,5 +271,6 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .soon-label { position: sticky; top: 38vh; margin-top: 22vh; text-align: center; padding: 0 16px; }
 .soon-big { font-size: 38px; font-weight: 800; letter-spacing: -0.5px; color: var(--text); opacity: 0.8; text-shadow: 0 0 18px var(--bg), 0 0 6px var(--bg); }
 .soon-sub { margin-top: 6px; font-size: 13px; color: var(--text-muted); text-shadow: 0 0 10px var(--bg); }
-.switch.off-locked { opacity: 0.45; filter: grayscale(1); pointer-events: none; }
+.switch.off-locked { opacity: 0.3; filter: grayscale(1); pointer-events: none; }
+.greyed-text { opacity: 0.45; }
 .switch input:disabled + .slider { cursor: default; }

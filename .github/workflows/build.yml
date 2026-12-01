@@ -142,6 +142,42 @@ jobs:
           path: module/
           include-hidden-files: true
 
+      # CI artifacts need a GitHub login to download, so the WebUI's Canary channel could not reach them. Every CI build on main
+      # is also attached to ONE rolling public pre-release with the tag "canary" (the old zip is removed, the tag moves).
+      - name: Publish Canary (rolling)
+        if: steps.meta.outputs.mode == 'ci' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ZIP="${{ steps.meta.outputs.zip_name }}"
+          TAG="${{ steps.meta.outputs.tag }}"
+          {
+            echo "Rolling CI build of the main branch. It may be broken; use it only to test."
+            echo "Installed from the WebUI (Settings > Updates > Canary), or flash the zip below."
+            echo ""
+            echo "version: ${TAG}"
+            echo "versionCode: ${{ steps.meta.outputs.version_code }}"
+            echo "commit: ${GITHUB_SHA}"
+          } > /tmp/canary_notes.md
+
+          git tag -f canary "${GITHUB_SHA}"
+          git push -f origin refs/tags/canary
+
+          if gh release view canary >/dev/null 2>&1; then
+            for a in $(gh release view canary --json assets --jq '.assets[].name'); do
+              gh release delete-asset canary "$a" --yes
+            done
+            gh release upload canary "$ZIP" --clobber
+            gh release edit canary --prerelease --latest=false --target "${GITHUB_SHA}" \
+              --title "OhMyKeymint-webui-addon canary (rolling CI build)" --notes-file /tmp/canary_notes.md
+          else
+            gh release create canary "$ZIP" \
+              --prerelease --latest=false \
+              --target "${GITHUB_SHA}" \
+              --title "OhMyKeymint-webui-addon canary (rolling CI build)" \
+              --notes-file /tmp/canary_notes.md
+          fi
+
       - name: Publish Pre-Release
         if: steps.meta.outputs.mode == 'pre'
         env:

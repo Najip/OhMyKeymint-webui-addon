@@ -18,6 +18,7 @@
   const AUTO_SH = '/data/adb/modules/omk_control/autotarget.sh';
 
   const THEME_KEY = 'omk_control_theme';
+  const UPD_KEY = 'omk_control_update_channel';
   const REPO_URL = 'https://github.com/Najip/OhMyKeymint-webui-addon';
   const UPSTREAM_URL = 'https://github.com/qwq233/OhMyKeymint';
   const USER_URL = 'https://github.com/Najip';
@@ -138,6 +139,8 @@
     if (pr.out) pr.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) state.props[l.slice(0, k)] = l.slice(k + 1).trim(); });
     const sv = await sh("sed -n 's/^version=//p' /data/adb/modules/omk_control/module.prop | head -n 1");
     state.selfVersion = (sv.ok && sv.out.trim()) || '?';
+    const sc = await sh("sed -n 's/^versionCode=//p' /data/adb/modules/omk_control/module.prop | head -n 1");
+    state.selfCode = (sc.ok && sc.out.trim()) || '';
     state.cfg = c.text; state.cfgOk = c.ok;
     state.inj = i.text; state.injOk = i.ok;
     state.omk = { status: 'error', reason: 'checkfail', version: '?', author: '?', running: false, config: false, disabled: false, mfr: 'missing', mfrVersion: '' };
@@ -718,19 +721,56 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     toast(newer ? t('omk.update.newer', { tag: rel.tag }) : state.latest.comparable ? t('omk.update.current') : t('omk.update.unknown', { tag: rel.tag }));
   }
 
-  // This addon's own update check (Settings). Same rule: full releases only.
+  // This addon's own update check (Settings). Three channels, all looked up in one press (two GitHub requests, no login):
+  //   release      newest full release
+  //   pre          newest release or pre-release (never the rolling canary)
+  //   canary (CI)  the rolling build that the CI workflow publishes under the release tag "canary". CI artifacts themselves
+  //                need a GitHub login to download, so the workflow also attaches each CI build to that public release.
+  // The dropdown picks which channel the Update button and the line in the module description follow.
+  const UPD_CHANNELS = ['canary', 'pre', 'release'];
+  function updChannel() {
+    let c = 'release';
+    try { c = localStorage.getItem(UPD_KEY) || 'release'; } catch (e) { /* ignore */ }
+    return UPD_CHANNELS.includes(c) ? c : 'release';
+  }
+  async function ghJson(url) {
+    const r = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error('http ' + r.status);
+    return r.json();
+  }
+  async function writeSelfNote() {
+    const sl = state.selfLatest && state.selfLatest[updChannel()];
+    const snote = sl && sl.newer ? '⬆️ WebUI ' + sl.tag + ' available' : '';
+    await sh('N=/data/adb/omk_control/self_update.note; ' + (snote ? "printf '%s\\n' " + q(snote) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
+  }
   async function checkSelfUpdate() {
     toast(t('omk.checking'));
-    let rel;
-    try { rel = await latestFullRelease(REPO_URL.replace('https://github.com/', '')); } catch (e) { toast(t('omk.checkFailed'), true); return; }
-    if (!rel) { state.selfLatest = { none: true }; render(); toast(t('upd.noFull'), true); return; }
-    const cmp = window.OMKVer.isNewer(state.selfVersion, rel.tag, false);
-    state.selfLatest = { tag: rel.tag, url: rel.url, zip: rel.zip, newer: cmp === true, comparable: cmp !== null };
-    // one line for the module manager's description (this card and the OMK card), like the OMK update note
-    const snote = cmp === true ? '⬆️ WebUI ' + rel.tag + ' available' : '';
-    await sh('N=/data/adb/omk_control/self_update.note; ' + (snote ? "printf '%s\\n' " + q(snote) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
+    const repo = REPO_URL.replace('https://github.com/', '');
+    const V = window.OMKVer;
+    let list;
+    try { list = await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=30'); } catch (e) { toast(t('omk.checkFailed'), true); return; }
+    let cj = null;
+    try { cj = await ghJson('https://api.github.com/repos/' + repo + '/releases/tags/canary'); } catch (e) { cj = null; }
+    const dl = 'https://github.com/' + repo + '/releases/download/';
+    const zipOf = (rel) => { const a = (rel.assets || []).find((x) => /\.zip$/i.test(x.name || '') && String(x.browser_download_url || '').startsWith(dl)); return a ? a.browser_download_url : ''; };
+    const mk = (rel) => {
+      if (!rel) return { none: true };
+      const cmp = V.isNewer(state.selfVersion, rel.tag_name, false);
+      return { tag: String(rel.tag_name), url: rel.html_url || (REPO_URL + '/releases'), zip: zipOf(rel), newer: cmp === true, comparable: cmp !== null };
+    };
+    let canary = { none: true };
+    const ci = V.canaryInfo(cj);
+    if (ci) {
+      const n = V.canaryNewer(state.selfCode, ci);
+      const zip = String(ci.asset.browser_download_url || '').startsWith(dl) ? ci.asset.browser_download_url : '';
+      canary = { tag: ci.tag, url: cj.html_url || (REPO_URL + '/releases/tag/canary'), zip, newer: n === null ? ci.tag !== state.selfVersion : n, comparable: n !== null };
+    }
+    state.selfLatest = { release: mk(V.pickLatestFull(list)), pre: mk(V.pickLatestPre(list)), canary };
+    await writeSelfNote();
     render();
-    toast(cmp === true ? t('omk.update.newer', { tag: rel.tag }) : cmp === false ? t('upd.selfCurrent') : t('omk.update.unknown', { tag: rel.tag }));
+    const sl = state.selfLatest[updChannel()];
+    if (sl.none) toast(t('upd.none.' + updChannel()), true);
+    else toast(sl.newer ? t('omk.update.newer', { tag: sl.tag }) : sl.comparable ? t('upd.current.' + updChannel()) : t('omk.update.unknown', { tag: sl.tag }));
   }
 
   // Recommended pair: RKP-Mfr-Auto-Match, green when installed, yellow when not.
@@ -825,8 +865,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'actions' }, ...actions));
   }
 
-  // ---- This module: update to the newest full release, or uninstall. The same card whether the WebUI is opened from this
-  // module's own card or from the Oh My Keymint card.
+  // ---- Updates (Settings): the same whether the WebUI is opened from this module's own card or from the Oh My Keymint card.
   const selfUi = { busy: false, log: '', updated: '' };
   const selfResult = (out) => ((out || '').match(/^UPD_RESULT=(.*)$/m) || [])[1] || '';
   async function installSelfUpdate(sl) {
@@ -848,12 +887,22 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       toast(t('self.done', { tag: sl.tag }));
     } finally { selfUi.busy = false; render(); }
   }
-  function selfCard() {
+  function updateCard() {
     const removing = !!(state.link && state.link.selfRemoving);
-    const sl = state.selfLatest;
+    const ch = updChannel();
+    const all = state.selfLatest;
+    const sl = all && all[ch];
+    const label = (c) => t('upd.ch.' + c) + (all && all[c] && all[c].newer ? ' · ' + t('upd.avail') : '');
+    const sel = h('select', { 'aria-label': t('upd.channel') }, ...UPD_CHANNELS.map((c) => h('option', { value: c }, label(c))));
+    sel.value = ch;
+    sel.addEventListener('change', async () => {
+      try { localStorage.setItem(UPD_KEY, sel.value); } catch (e) { /* ignore */ }
+      await writeSelfNote();
+      render();
+    });
     const rows = [h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('upd.installed')), h('span', { class: 'info-v' }, state.selfVersion || '?'))];
     if (sl && sl.tag) rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, sl.tag)));
-    if (sl && sl.none) rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, t('upd.noFullShort'))));
+    if (sl && sl.none) rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, t('upd.noneShort'))));
     const actions = [];
     const notes = [];
     if (selfUi.updated) {
@@ -864,18 +913,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.push(h('button', { class: 'btn', onclick: async () => { await sh('sh ' + q(SELFUPD) + ' keep'); toast(t('self.kept')); await loadAll(); render(); } }, t('self.undo')));
       actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
     } else {
+      if (ch !== 'release') notes.push(h('p', { class: 'note warn' }, t('upd.warn.' + ch)));
       if (sl && sl.newer && sl.zip) actions.push(confirmBtn(t('self.update', { tag: sl.tag }), 'btn primary', () => installSelfUpdate(sl)));
       else if (sl && sl.newer) actions.push(h('button', { class: 'btn primary', onclick: () => openExternal(sl.url) }, t('omk.update')));
       actions.push(h('button', { class: 'btn', disabled: selfUi.busy ? 'disabled' : null, onclick: checkSelfUpdate }, t('omk.checkUpdate')));
-      actions.push(confirmBtn(t('self.uninstall'), 'btn', async () => {
-        const r = await sh('sh ' + q(SELFUPD) + ' remove');
-        if (selfResult(r.out) !== 'ok') { toast(t('self.failed', { why: r.err || '?' }), true); return; }
-        toast(t('self.marked')); await loadAll(); render();
-      }));
     }
     return h('div', { class: 'card keep-active' },
-      h('div', { class: 'card-title' }, t('self.title')),
-      h('p', { class: 'note' }, t('self.desc')),
+      h('div', { class: 'card-title' }, t('upd.title')),
+      h('div', { class: 'setting-desc' }, t('upd.desc')),
+      h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
       h('div', { class: 'info-list' }, ...rows),
       selfUi.busy ? h('p', { class: 'note' }, t('self.working')) : null,
       ...notes,
@@ -884,7 +930,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   function tabMain() {
-    return h('div', {}, omkCard(), pifCard(), linkCard(), selfCard(), recommendedCard(),
+    return h('div', {}, omkCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {
@@ -1099,25 +1145,37 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const setUIs = [];
     const sums = {};
     function syncSettings() {
-      setUIs.forEach((u) => { u.cb.checked = kset.auto; u.num.value = String(kset.limit); u.num.disabled = !kset.auto; });
+      setUIs.forEach((u) => {
+        u.cb.checked = kset.auto; u.num.value = String(kset.limit);
+        u.num.style.width = (String(kset.limit).length + 1.2) + 'ch'; // just wide enough for the number
+        u.num.disabled = !kset.auto; u.minus.disabled = !kset.auto || kset.limit <= 1; u.plus.disabled = !kset.auto || kset.limit >= 50;
+        u.wrap.classList.toggle('disabled', !kset.auto);
+      });
     }
     function settingsBlock() {
       const cb = h('input', { type: 'checkbox' });
-      const num = h('input', { type: 'number', class: 'num-input', min: '1', max: '50', step: '1', inputmode: 'numeric' });
-      cb.addEventListener('change', () => { kset.auto = cb.checked; saveSettings(); });
-      num.addEventListener('change', () => {
-        const n = Math.round(Number(num.value));
+      // - [ 5 ] +  : themed stepper, only as wide as its number
+      const num = h('input', { type: 'text', class: 'step-val', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '2', 'aria-label': t('keybox.limitTitle') });
+      const minus = h('button', { type: 'button', class: 'step-btn', 'aria-label': '-' }, '\u2212');
+      const plus = h('button', { type: 'button', class: 'step-btn', 'aria-label': '+' }, '+');
+      const wrap = h('div', { class: 'stepper' }, minus, num, plus);
+      const setLimit = (v) => {
+        const n = Math.round(Number(v));
         kset.limit = Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : kset.limit;
-        saveSettings();
-      });
-      setUIs.push({ cb, num });
+        syncSettings(); saveSettings();
+      };
+      cb.addEventListener('change', () => { kset.auto = cb.checked; syncSettings(); saveSettings(); });
+      num.addEventListener('change', () => setLimit(num.value));
+      minus.addEventListener('click', () => setLimit(kset.limit - 1));
+      plus.addEventListener('click', () => setLimit(kset.limit + 1));
+      setUIs.push({ cb, num, minus, plus, wrap });
       return h('div', { class: 'lib-settings' },
         h('div', { class: 'setting-row' },
           h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('keybox.cleanTitle')), h('small', {}, t('keybox.cleanDesc', { days: KB_MAX_AGE_DAYS }))),
           h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }))),
         h('div', { class: 'setting-row' },
           h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('keybox.limitTitle')), h('small', {}, t('keybox.limitDesc'))),
-          num));
+          wrap));
     }
     function libDetails(slotId, box) {
       const sum = h('summary', {}, t('keybox.libShort', { n: 0, max: kset.limit }));
@@ -1518,16 +1576,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.themeCard')),
       h('div', { class: 'setting-desc' }, t('settings.themeDesc')), themeGrid));
 
-    const sl = state.selfLatest;
-    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('upd.title')),
-      h('div', { class: 'setting-desc' }, t('upd.desc')),
-      h('div', { class: 'info-list' },
-        h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('upd.installed')), h('span', { class: 'info-v' }, state.selfVersion || '?')),
-        sl && sl.tag ? h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, sl.tag)) : null,
-        sl && sl.none ? h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, t('upd.noFullShort'))) : null),
-      h('div', { class: 'actions' },
-        sl && sl.newer ? (sl.zip ? confirmBtn(t('self.update', { tag: sl.tag }), 'btn primary', () => installSelfUpdate(sl)) : h('button', { class: 'btn primary', onclick: () => openExternal(sl.url) }, t('omk.update'))) : null,
-        h('button', { class: 'btn', onclick: checkSelfUpdate }, t('omk.checkUpdate')))));
+    wrap.appendChild(updateCard());
 
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.linksCard')),
       h('div', { class: 'setting-desc' }, t('settings.linksDesc')),
@@ -1553,7 +1602,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const sw = h('input', { type: 'checkbox', disabled: 'disabled' });
     const top = h('div', { class: 'card keep-active' },
       h('div', { class: 'setting-row' },
-        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('pi.engine')), h('small', {}, status)),
+        h('div', { class: 'text' }, h('div', { class: 'setting-title greyed-text' }, t('pi.engine')), h('small', {}, status)),
         h('label', { class: 'switch off-locked' }, sw, h('span', { class: 'slider' }))));
 
     const toggle = (name, descKey, on) => {
