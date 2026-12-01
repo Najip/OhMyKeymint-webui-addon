@@ -19,7 +19,8 @@
   const UPSTREAM_URL = 'https://github.com/qwq233/OhMyKeymint';
   const USER_URL = 'https://github.com/Najip';
 
-  const state = { cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false };
+  const state = { cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null };
+  const CHECK = '/data/adb/modules/omk_control/omk_check.sh';
 
   // ---------- shell bridge ----------
   function sh(cmd) {
@@ -47,6 +48,8 @@
   }
 
   async function writeFile(path, text) {
+    // OMK generates its secrets when it first creates these files; never create them from here.
+    if ((path === CFG && !state.cfgOk) || (path === INJ && !state.injOk)) return { ok: false, out: '', err: t('err.waitFirstStart') };
     const base = path.split('/').pop();
     return sh(
       'mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
@@ -113,9 +116,16 @@
   }
 
   async function loadAll() {
-    const [c, i] = await Promise.all([readFile(CFG), readFile(INJ)]);
+    const [c, i, o] = await Promise.all([readFile(CFG), readFile(INJ), sh('sh ' + q(CHECK))]);
     state.cfg = c.text; state.cfgOk = c.ok;
     state.inj = i.text; state.injOk = i.ok;
+    state.omk = null;
+    if (o.ok && /^OMK_STATE=/m.test(o.out)) {
+      const m = {};
+      o.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) m[l.slice(0, k)] = l.slice(k + 1).trim(); });
+      state.omk = { state: m.OMK_STATE, source: m.OMK_SOURCE, version: m.OMK_VERSION || '?', author: m.OMK_AUTHOR || '?',
+        disabled: m.OMK_DISABLED === '1', running: m.OMK_RUNNING === '1' };
+    }
   }
 
   async function restart(which) {
@@ -570,12 +580,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   ];
   let active = 'targets';
 
+  function renderOmk() {
+    const box = document.getElementById('omk');
+    box.textContent = '';
+    const o = state.omk;
+    if (!o) return;
+    let kind = 'warn', text;
+    if (o.state === 'ok') {
+      kind = o.source === 'pending' ? 'info' : 'ok';
+      text = t('omk.ok', { version: o.version }) + ' ' + (o.source === 'pending' ? t('omk.pending') : t(o.running ? 'omk.running' : 'omk.notRunning'));
+      if (o.disabled) text += ' ' + t('omk.disabled');
+    } else if (o.state === 'fork') text = t('omk.fork', { author: o.author });
+    else if (o.state === 'unverified') text = t('omk.unverified');
+    else text = t('omk.missing');
+    box.appendChild(h('div', { class: 'status ' + kind }, text));
+  }
+
   function render() {
     const nav = document.getElementById('nav');
     const main = document.getElementById('main');
     nav.textContent = '';
     TABS.forEach(([id]) => nav.appendChild(h('button', { class: id === active ? 'on' : '', onclick: () => { active = id; render(); } }, t('tab.' + id))));
     main.textContent = '';
+    renderOmk();
     const banner = document.getElementById('banner');
     banner.textContent = '';
     banner.className = '';

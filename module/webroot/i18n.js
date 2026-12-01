@@ -10,11 +10,21 @@
       'app.title': 'OhMyKeymint-webui-addon',
       'app.sub': 'WebUI addon for Oh My Keymint: edit target apps, trust values, device identity, filter and keyboxes.',
 
+      'omk.ok': 'Oh My Keymint {version} detected.',
+      'omk.running': 'Running.',
+      'omk.notRunning': 'Not running right now.',
+      'omk.pending': 'Just installed. It starts and creates its config after the next reboot.',
+      'omk.disabled': 'The OMK module is disabled in your manager.',
+      'omk.missing': 'Oh My Keymint (qwq233/OhMyKeymint) is not installed. Install it first.',
+      'omk.fork': 'A fork of Oh My Keymint is installed (author: {author}). Only the original qwq233/OhMyKeymint is supported.',
+      'omk.unverified': 'Could not verify that the installed Oh My Keymint is the original (no update link in its module.prop).',
+      'err.waitFirstStart': 'OMK has not created this file yet. Reboot so it starts once, then try again.',
+
       'tab.targets': 'Targets', 'tab.main': 'Main', 'tab.trust': 'Trust', 'tab.device': 'Device',
       'tab.filter': 'Filter', 'tab.keybox': 'Keybox', 'tab.raw': 'Raw', 'tab.tools': 'Tools', 'tab.settings': 'Settings',
 
       'err.noBridge': 'No KernelSU WebUI bridge (open this from KernelSU or WebUI X)',
-      'banner.cannotRead': 'Cannot read {files} in {dir}. Is Oh My Keymint installed and booted once? Missing files are created on save.',
+      'banner.cannotRead': 'Cannot read {files} in {dir}. OMK creates them on its first start, so reboot once if you just installed it. Saving is disabled until then.',
       'banner.reboot': 'A reboot is needed for your last change to fully apply.',
 
       'btn.save': 'Save', 'btn.saveFile': 'Save file', 'btn.add': 'Add', 'btn.install': 'Install', 'btn.restore': 'Restore',
@@ -125,11 +135,21 @@
       'app.title': 'OhMyKeymint-webui-addon',
       'app.sub': 'Oh My Keymint 的 WebUI 附加模块：编辑目标应用、信任值、设备标识、过滤规则和密钥库。',
 
+      'omk.ok': '已检测到 Oh My Keymint {version}。',
+      'omk.running': '正在运行。',
+      'omk.notRunning': '当前未运行。',
+      'omk.pending': '刚刚安装完成，重启后才会启动并生成配置。',
+      'omk.disabled': 'OMK 模块在你的管理器中已被禁用。',
+      'omk.missing': '未安装 Oh My Keymint（qwq233/OhMyKeymint），请先安装。',
+      'omk.fork': '检测到已安装 Oh My Keymint 的分支版本（作者：{author}）。仅支持原版 qwq233/OhMyKeymint。',
+      'omk.unverified': '无法确认已安装的 Oh My Keymint 是原版（其 module.prop 中没有更新链接）。',
+      'err.waitFirstStart': 'OMK 尚未创建此文件。请重启让它启动一次，然后再试。',
+
       'tab.targets': '目标应用', 'tab.main': '主要', 'tab.trust': '信任', 'tab.device': '设备',
       'tab.filter': '过滤', 'tab.keybox': '密钥库', 'tab.raw': '原始文件', 'tab.tools': '工具', 'tab.settings': '设置',
 
       'err.noBridge': '未检测到 KernelSU WebUI 接口（请在 KernelSU 或 WebUI X 中打开）',
-      'banner.cannotRead': '无法读取 {dir} 中的 {files}。是否已安装 Oh My Keymint 并至少重启过一次？保存时会自动创建缺失的文件。',
+      'banner.cannotRead': '无法读取 {dir} 中的 {files}。OMK 首次启动时才会创建它们，刚安装的话请先重启一次。在此之前无法保存。',
       'banner.reboot': '你上一次的更改需要重启后才能完全生效。',
 
       'btn.save': '保存', 'btn.saveFile': '保存文件', 'btn.add': '添加', 'btn.install': '安装', 'btn.restore': '恢复',
@@ -240,11 +260,21 @@
       'app.title': 'OhMyKeymint-webui-addon',
       'app.sub': 'Addon WebUI untuk Oh My Keymint: atur aplikasi target, nilai trust, identitas perangkat, filter, dan keybox.',
 
+      'omk.ok': 'Oh My Keymint {version} terdeteksi.',
+      'omk.running': 'Sedang berjalan.',
+      'omk.notRunning': 'Saat ini tidak berjalan.',
+      'omk.pending': 'Baru dipasang. OMK mulai dan membuat konfigurasinya setelah reboot berikutnya.',
+      'omk.disabled': 'Modul OMK dinonaktifkan di manajermu.',
+      'omk.missing': 'Oh My Keymint (qwq233/OhMyKeymint) belum terpasang. Pasang dulu.',
+      'omk.fork': 'Fork Oh My Keymint terpasang (pembuat: {author}). Hanya versi asli qwq233/OhMyKeymint yang didukung.',
+      'omk.unverified': 'Tidak bisa memastikan Oh My Keymint yang terpasang adalah versi asli (module.prop tidak punya tautan update).',
+      'err.waitFirstStart': 'OMK belum membuat file ini. Reboot agar OMK berjalan sekali, lalu coba lagi.',
+
       'tab.targets': 'Target', 'tab.main': 'Utama', 'tab.trust': 'Kepercayaan', 'tab.device': 'Perangkat',
       'tab.filter': 'Filter', 'tab.keybox': 'Keybox', 'tab.raw': 'Mentah', 'tab.tools': 'Alat', 'tab.settings': 'Pengaturan',
 
       'err.noBridge': 'Jembatan WebUI KernelSU tidak ditemukan (buka dari KernelSU atau WebUI X)',
-      'banner.cannotRead': 'Tidak bisa membaca {files} di {dir}. Apakah Oh My Keymint sudah terpasang dan di-boot sekali? File yang hilang dibuat saat disimpan.',
+      'banner.cannotRead': 'Tidak bisa membaca {files} di {dir}. OMK membuatnya saat pertama kali berjalan, jadi reboot sekali jika baru dipasang. Penyimpanan dinonaktifkan sampai saat itu.',
       'banner.reboot': 'Perubahan terakhirmu perlu reboot agar berlaku sepenuhnya.',
 
       'btn.save': 'Simpan', 'btn.saveFile': 'Simpan file', 'btn.add': 'Tambah', 'btn.install': 'Pasang', 'btn.restore': 'Pulihkan',

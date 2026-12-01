@@ -23,6 +23,16 @@
 | 工具 | 重启 keymint / injector，恢复备份 |
 | 设置 | 语言（跟随系统、English、简体中文、Bahasa Indonesia）、颜色主题（跟随系统、浅色、深色、AMOLED）、链接 |
 
+## 前置条件
+
+必须先安装原版 [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint)。安装程序会检查，并在以下情况拒绝安装：
+
+- 未安装 Oh My Keymint（或已被标记为待删除）。
+- 安装的是分支版本（其 `module.prop` 中的作者或 `updateJson` 不是原版的）。
+- 无法确认为原版（`module.prop` 中没有更新链接）。
+
+在同一次会话中刚安装的 OMK 也算数，即使尚未重启：安装程序也会检查管理器的待更新目录。这种情况下 WebUI 立即可用，但 OMK 只在首次启动时才会创建 `config.toml` 和 `injector.toml`，因此重启一次之前无法保存。WebUI 顶部的状态行会显示检测结果（版本、运行中 / 重启后启动、已禁用）。该检查只读取 `module.prop`，因此无法识别复制了原版作者和更新链接的分支。
+
 ## 安装
 
 1. 从 GitHub Actions 或 Release 获取 zip（见“构建与发布”），或在本地运行 `./build.sh`。
@@ -40,7 +50,7 @@ WebUI 默认跟随系统语言：English、简体中文或 Bahasa Indonesia。�
 - 开启 `retire_stale_keybox_bound_keys`（OMK 默认）时，更换生效的密钥库会删除在旧身份下认证的密钥，应用可能需要重新注册。“密钥库”标签页会显示当前设置。
 - `root_kek_seed` 和 `kak_seed` 刻意不在表单中提供。
 - 重启 keymint / injector 使用 OMK 文档中的 `persist.sys.omk.restart.*` 属性，并以 `/data/adb/omk/restart.*` 标记文件作为后备。
-- 使用 `node tests/toml.test.js && node tests/i18n.test.js` 运行辅助测试（CI 中也会运行）。
+- 使用 `node tests/toml.test.js && node tests/i18n.test.js && sh tests/omk_check.test.sh` 运行辅助测试（CI 中也会运行）。
 
 早期版本，请先在备用环境中测试。
 

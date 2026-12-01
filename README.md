@@ -23,6 +23,16 @@ Comments and any keys the UI does not know about are preserved. Every save makes
 | Tools | Restart keymint / injector, restore backups |
 | Settings | Language (System, English, 简体中文, Bahasa Indonesia), color theme (System, Light, Dark, AMOLED), links |
 
+## Requirement
+
+The original [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) module must be installed first. The installer checks it and refuses to install when:
+
+- Oh My Keymint is not installed (or is scheduled for removal).
+- A fork is installed (the author or `updateJson` in its `module.prop` is not the original's).
+- It cannot be verified as the original (no update link in its `module.prop`).
+
+OMK installed in the same session still counts, even before the reboot: the installer also looks at the manager's pending-update folder. In that case the WebUI is ready right away, but OMK only creates `config.toml` and `injector.toml` on its first start, so saving is disabled until you reboot once. A status line at the top of the WebUI shows what was detected (version, running / starts after reboot, disabled). The check only reads `module.prop`, so a fork that copies the original's author and update link cannot be told apart.
+
 ## Install
 
 1. Get a zip from GitHub Actions or a release (see Build and release), or run `./build.sh` locally.
@@ -40,7 +50,7 @@ The WebUI follows the system language by default: English, Chinese (简体中文
 - With `retire_stale_keybox_bound_keys` on (OMK default), changing the effective keybox deletes keys attested under the old identity, so apps may need to re-register. The Keybox tab shows the current setting.
 - `root_kek_seed` and `kak_seed` are deliberately not exposed in the forms.
 - Restart keymint/injector uses OMK's documented `persist.sys.omk.restart.*` properties, with the `/data/adb/omk/restart.*` marker files as fallback.
-- Run the helper tests with `node tests/toml.test.js && node tests/i18n.test.js` (CI runs them too).
+- Run the helper tests with `node tests/toml.test.js && node tests/i18n.test.js && sh tests/omk_check.test.sh` (CI runs them too).
 
 Early version, test on a spare setup first.
 

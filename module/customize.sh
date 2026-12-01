@@ -12,14 +12,52 @@ HOME_DIR="$ADB/omk_control"
 
 ui_print "- Installing OhMyKeymint-webui-addon (WebUI for Oh My Keymint)"
 
+# Require the original Oh My Keymint (qwq233/OhMyKeymint) before touching anything.
+# A copy installed a moment ago, even before the reboot, counts as installed.
+OMK_TMP="${TMPDIR:-/data/local/tmp}"
+unzip -o "$ZIPFILE" omk_check.sh -d "$OMK_TMP" >&2 || abort "! Failed to read the package"
+OMK_INFO=$(sh "$OMK_TMP/omk_check.sh")
+omk() { printf '%s\n' "$OMK_INFO" | sed -n "s/^OMK_$1=//p" | head -n 1; }
+rm -f "$OMK_TMP/omk_check.sh"
+
+case "$(omk STATE)" in
+  ok)
+    ui_print "- Oh My Keymint $(omk VERSION) found"
+    if [ "$(omk SOURCE)" = "pending" ]; then
+      ui_print "- It was just installed and starts after the next reboot; the WebUI is ready now and can save once OMK has created its config"
+    fi
+    [ "$(omk DISABLED)" = "1" ] && ui_print "! The Oh My Keymint module is disabled in your manager"
+    ;;
+  fork)
+    ui_print "*********************************************************"
+    ui_print "! A fork of Oh My Keymint is installed (author: $(omk AUTHOR))"
+    ui_print "! Only the original is supported:"
+    ui_print "! https://github.com/qwq233/OhMyKeymint"
+    abort    "*********************************************************"
+    ;;
+  unverified)
+    ui_print "*********************************************************"
+    ui_print "! Could not verify the installed Oh My Keymint is the original"
+    ui_print "! (its module.prop has no update link). Install the release from"
+    ui_print "! https://github.com/qwq233/OhMyKeymint"
+    abort    "*********************************************************"
+    ;;
+  *)
+    ui_print "*********************************************************"
+    ui_print "! Oh My Keymint is not installed"
+    ui_print "! Install it first, then flash this module:"
+    ui_print "! https://github.com/qwq233/OhMyKeymint"
+    abort    "*********************************************************"
+    ;;
+esac
+
 # Extract everything ourselves so the order is the same on every manager.
 unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || abort "! Failed to extract module files"
 [ -f "$MODPATH/webroot/index.html" ] || abort "! webroot missing from the package"
 touch "$MODPATH/skip_mount"
 
-if [ ! -d /data/misc/keystore/omk ] && [ -z "$OMK_TEST_ADB" ]; then
-  ui_print "! OMK config folder not found yet."
-  ui_print "! Install Oh My Keymint and reboot once, then open this WebUI."
+if [ "$(omk CONFIG)" != "1" ]; then
+  ui_print "- OMK has not created its config folder yet; it appears after OMK's first start"
 fi
 
 mkdir -p "$HOME_DIR/backup"
@@ -32,6 +70,7 @@ if [ "$MODPATH" = "$LIVE_DIR" ]; then
 else
   mkdir -p "$LIVE_DIR"
   [ -f "$MODPATH/uninstall.sh" ] && cp -f "$MODPATH/uninstall.sh" "$LIVE_DIR/uninstall.sh"
+  cp -f "$MODPATH/omk_check.sh" "$LIVE_DIR/omk_check.sh"
   touch "$LIVE_DIR/skip_mount"
 
   # Swap the WebUI through a staging directory. If staging or the final rename

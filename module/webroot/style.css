@@ -85,6 +85,13 @@ nav button.on { background: var(--accent-soft); border-color: transparent; color
 #banner.show { display: block; }
 #banner .actions { margin-top: 6px; align-items: center; }
 
+/* OMK availability */
+#omk .status { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.4; }
+#omk .status.ok { background: var(--ok-soft); color: var(--text); }
+#omk .status.info { background: var(--accent-soft); color: var(--text); }
+#omk .status.warn { background: var(--warn-soft); color: var(--text); }
+#omk .status b { font-weight: 700; }
+
 /* form rows */
 .form { display: flex; flex-direction: column; gap: 14px; }
 .field { display: flex; flex-direction: column; gap: 5px; }

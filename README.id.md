@@ -23,6 +23,16 @@ Komentar dan kunci yang tidak dikenal UI tetap dipertahankan. Setiap penyimpanan
 | Alat | Restart keymint / injector, pulihkan cadangan |
 | Pengaturan | Bahasa (Sistem, English, 简体中文, Bahasa Indonesia), tema warna (Sistem, Terang, Gelap, AMOLED), tautan |
 
+## Persyaratan
+
+Modul asli [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) harus dipasang lebih dulu. Installer memeriksanya dan menolak memasang jika:
+
+- Oh My Keymint belum terpasang (atau dijadwalkan untuk dihapus).
+- Yang terpasang adalah fork (pembuat atau `updateJson` di `module.prop`-nya bukan milik versi asli).
+- Tidak bisa dipastikan sebagai versi asli (`module.prop` tidak punya tautan update).
+
+OMK yang baru dipasang di sesi yang sama tetap dihitung, bahkan sebelum reboot: installer juga memeriksa folder pembaruan tertunda milik manajer. Dalam kasus itu WebUI langsung siap, tetapi OMK baru membuat `config.toml` dan `injector.toml` saat pertama kali berjalan, jadi penyimpanan dinonaktifkan sampai kamu reboot sekali. Baris status di bagian atas WebUI menunjukkan hasil deteksi (versi, berjalan / mulai setelah reboot, dinonaktifkan). Pemeriksaan ini hanya membaca `module.prop`, jadi fork yang menyalin pembuat dan tautan update versi asli tidak bisa dibedakan.
+
 ## Pemasangan
 
 1. Ambil zip dari GitHub Actions atau rilis (lihat Build dan rilis), atau jalankan `./build.sh` secara lokal.
@@ -40,7 +50,7 @@ WebUI mengikuti bahasa sistem secara bawaan: English, Mandarin (简体中文) at
 - Dengan `retire_stale_keybox_bound_keys` aktif (bawaan OMK), mengganti keybox yang berlaku menghapus kunci yang diatestasi dengan identitas lama, sehingga aplikasi mungkin perlu mendaftar ulang. Tab Keybox menampilkan pengaturan saat ini.
 - `root_kek_seed` dan `kak_seed` sengaja tidak ditampilkan di formulir.
 - Restart keymint/injector memakai properti `persist.sys.omk.restart.*` sesuai dokumentasi OMK, dengan file penanda `/data/adb/omk/restart.*` sebagai cadangan.
-- Jalankan tes helper dengan `node tests/toml.test.js && node tests/i18n.test.js` (CI juga menjalankannya).
+- Jalankan tes helper dengan `node tests/toml.test.js && node tests/i18n.test.js && sh tests/omk_check.test.sh` (CI juga menjalankannya).
 
 Versi awal, coba dulu di perangkat cadangan.
 
