@@ -1,0 +1,287 @@
+name: Promote Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Promote to"
+        type: choice
+        default: "pre"
+        options:
+          - pre
+          - release
+      source:
+        description: "Reuse artifact from"
+        type: choice
+        default: "latest-ci"
+        options:
+          - latest-ci
+          - selected-ci
+          - latest-pre
+      run_id:
+        description: "Required for selected-ci: run number (#42), run ID, or Actions URL"
+        type: string
+        required: false
+        default: ""
+      tag:
+        description: "Target tag (e.g. v0.4.0-pre.6 or v0.4.0; leave blank to auto-generate)"
+        type: string
+        required: false
+        default: ""
+      changelog_notes:
+        description: "Optional release notes (leave blank to auto-generate)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Test download and repack without publishing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fetch existing artifact from CI run or Pre-release
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/src_zip /tmp/repack
+          SOURCE="${{ inputs.source }}"
+
+          if [[ "$SOURCE" == "latest-pre" ]]; then
+            PRE_TAG=$(gh release list --limit 30 --json tagName,isPrerelease \
+              --jq '[.[] | select(.isPrerelease == true)][0].tagName')
+            if [[ -z "$PRE_TAG" || "$PRE_TAG" == "null" ]]; then
+              echo "No pre-release found to promote." >&2
+              exit 1
+            fi
+            echo "Promoting from pre-release: ${PRE_TAG}"
+            gh release download "$PRE_TAG" --pattern "*.zip" --dir /tmp/src_zip
+            SRC_FILE=$(ls /tmp/src_zip/*.zip | head -n 1)
+            if [[ -z "$SRC_FILE" ]]; then
+              echo "No ZIP found in pre-release ${PRE_TAG}." >&2
+              exit 1
+            fi
+            unzip -q "$SRC_FILE" -d /tmp/repack
+            TARGET_SHA=$(git rev-list -n 1 "$PRE_TAG" 2>/dev/null || git rev-parse HEAD)
+            echo "source_ref=${PRE_TAG}" >> "$GITHUB_OUTPUT"
+            echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+          else
+            RUN_ID=""
+            if [[ "$SOURCE" == "selected-ci" ]]; then
+              RAW_RUN="$(echo "${{ inputs.run_id }}" | xargs)"
+              if [[ -z "$RAW_RUN" ]]; then
+                echo "source=selected-ci requires run_id (run number, run ID, or Actions URL)." >&2
+                exit 1
+              fi
+              if [[ "$RAW_RUN" =~ /actions/runs/([0-9]+) ]]; then
+                RUN_ID="${BASH_REMATCH[1]}"
+              else
+                CLEAN_NUM="${RAW_RUN#\#}"
+                if [[ "$CLEAN_NUM" =~ ^[0-9]+$ ]]; then
+                  if gh run view "$CLEAN_NUM" --json databaseId >/dev/null 2>&1; then
+                    RUN_ID="$CLEAN_NUM"
+                  else
+                    RUN_ID=$(gh run list --workflow "build.yml" --limit 100 \
+                      --json databaseId,number \
+                      --jq ".[] | select(.number == ${CLEAN_NUM}) | .databaseId" | head -n 1)
+                  fi
+                else
+                  echo "Could not parse CI run input: ${RAW_RUN}" >&2
+                  exit 1
+                fi
+              fi
+              if [[ -z "$RUN_ID" || "$RUN_ID" == "null" ]]; then
+                echo "Could not find Build & Deploy run matching: ${RAW_RUN}" >&2
+                exit 1
+              fi
+            else
+              RUN_ID=$(gh run list --workflow "build.yml" --status success --limit 20 \
+                --json databaseId --jq '.[0].databaseId')
+            fi
+            if [[ -z "$RUN_ID" || "$RUN_ID" == "null" ]]; then
+              echo "No successful CI run found." >&2
+              exit 1
+            fi
+            TARGET_SHA=$(gh run view "$RUN_ID" --json headSha --jq '.headSha')
+            ART_NAME=$(gh api "/repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts" \
+              --jq '.artifacts[0].name')
+            if [[ -z "$ART_NAME" || "$ART_NAME" == "null" ]]; then
+              echo "No artifact found in CI run ${RUN_ID}." >&2
+              exit 1
+            fi
+            echo "Promoting from CI run ${RUN_ID} (artifact: ${ART_NAME}, sha: ${TARGET_SHA})"
+            gh run download "$RUN_ID" --name "$ART_NAME" --dir /tmp/repack
+
+            # Backward compatibility if an older CI run uploaded a zip-inside-zip
+            if [[ ! -f /tmp/repack/module.prop ]]; then
+              LEGACY_ZIP=$(ls /tmp/repack/*.zip 2>/dev/null | head -n 1 || true)
+              if [[ -n "$LEGACY_ZIP" ]]; then
+                mv "$LEGACY_ZIP" /tmp/src_zip/legacy.zip
+                rm -rf /tmp/repack/*
+                unzip -q /tmp/src_zip/legacy.zip -d /tmp/repack
+              fi
+            fi
+
+            echo "source_ref=CI run ${RUN_ID}" >> "$GITHUB_OUTPUT"
+            echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [[ ! -f /tmp/repack/module.prop ]]; then
+            echo "module.prop not found in fetched artifact." >&2
+            ls -la /tmp/repack >&2
+            exit 1
+          fi
+
+      - name: Determine target tag and repack ZIP
+        id: pack
+        run: |
+          TARGET="${{ inputs.target }}"
+          TAG="${{ inputs.tag }}"
+
+          if [[ -z "$TAG" ]]; then
+            SRC_REF="${{ steps.fetch.outputs.source_ref }}"
+            if [[ "$SRC_REF" == v* ]]; then
+              BASE_VER="${SRC_REF%%-*}"
+            else
+              PROP_VER="$(grep -E '^version=' module/module.prop | head -n1 | cut -d= -f2-)"
+              BASE_VER="${PROP_VER%%-*}"
+              [[ "$BASE_VER" == v* ]] || BASE_VER="v${BASE_VER:-0.1.0}"
+            fi
+
+            while git rev-parse -q --verify "refs/tags/${BASE_VER}" >/dev/null 2>&1; do
+              IFS='.' read -r MAJ MIN PAT <<< "${BASE_VER#v}"
+              BASE_VER="v${MAJ}.${MIN}.$(( ${PAT:-0} + 1 ))"
+            done
+
+            if [[ "$TARGET" == "pre" ]]; then
+              max_n=0
+              for t in $(git tag -l "${BASE_VER}-pre.*"); do
+                n="${t##*-pre.}"
+                if [[ "$n" =~ ^[0-9]+$ ]] && (( n > max_n )); then
+                  max_n="$n"
+                fi
+              done
+              TAG="${BASE_VER}-pre.$((max_n + 1))"
+            else
+              TAG="${BASE_VER}"
+            fi
+          fi
+
+          VER_CODE="$(bash .github/scripts/version_code.sh)"
+          UPDATE_CODE="$(jq -r '.versionCode // 0' update.json 2>/dev/null || echo 0)"
+          if [ "$VER_CODE" -le "$UPDATE_CODE" ]; then
+            echo "versionCode $VER_CODE is not greater than update.json ($UPDATE_CODE)" >&2
+            exit 1
+          fi
+          ZIP_NAME="omk-control-${TAG}.zip"
+
+          sed -i "s/^version=.*/version=${TAG}/" /tmp/repack/module.prop
+          sed -i "s/^versionCode=.*/versionCode=${VER_CODE}/" /tmp/repack/module.prop
+          chmod 755 /tmp/repack/customize.sh /tmp/repack/META-INF/com/google/android/update-binary 2>/dev/null || true
+          [ -f /tmp/repack/uninstall.sh ] && chmod 755 /tmp/repack/uninstall.sh
+          (cd /tmp/repack && zip -r9 "${GITHUB_WORKSPACE}/${ZIP_NAME}" .)
+
+          echo "Repacked ${ZIP_NAME}:"
+          cat /tmp/repack/module.prop
+          unzip -l "${GITHUB_WORKSPACE}/${ZIP_NAME}"
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Pre-Release
+        if: ${{ !inputs.dry_run && inputs.target == 'pre' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.pack.outputs.tag }}"
+          ZIP="${{ steps.pack.outputs.zip_name }}"
+          TARGET_SHA="${{ steps.fetch.outputs.target_sha }}"
+          NOTES="${{ inputs.changelog_notes }}"
+
+          if [[ -n "$NOTES" ]]; then
+            printf '%s\n' "$NOTES" > /tmp/release_notes.md
+          else
+            bash .github/scripts/gen_changelog.sh pre "$TAG" "$TARGET_SHA" > /tmp/release_notes.md
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+            gh release edit "$TAG" --prerelease --notes-file /tmp/release_notes.md
+          else
+            gh release create "$TAG" "$ZIP" \
+              --prerelease \
+              --target "$TARGET_SHA" \
+              --title "OMK Control ${TAG}" \
+              --notes-file /tmp/release_notes.md
+          fi
+
+      - name: Publish Full Release
+        if: ${{ !inputs.dry_run && inputs.target == 'release' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.pack.outputs.tag }}"
+          ZIP="${{ steps.pack.outputs.zip_name }}"
+          TARGET_SHA="${{ steps.fetch.outputs.target_sha }}"
+          NOTES="${{ inputs.changelog_notes }}"
+
+          if [[ -n "$NOTES" ]]; then
+            printf '%s\n' "$NOTES" > /tmp/release_notes.md
+          else
+            bash .github/scripts/gen_changelog.sh release "$TAG" "$TARGET_SHA" > /tmp/release_notes.md
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+            gh release edit "$TAG" --prerelease=false --notes-file /tmp/release_notes.md
+          else
+            gh release create "$TAG" "$ZIP" \
+              --target "$TARGET_SHA" \
+              --title "OMK Control ${TAG}" \
+              --notes-file /tmp/release_notes.md
+          fi
+
+      - name: Update update.json and changelog.md (Release only)
+        if: ${{ !inputs.dry_run && inputs.target == 'release' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.pack.outputs.tag }}"
+          VER_CODE="${{ steps.pack.outputs.version_code }}"
+          ZIP="${{ steps.pack.outputs.zip_name }}"
+          REPO="${GITHUB_REPOSITORY}"
+
+          cat > update.json <<EOF
+          {
+            "version": "${TAG}",
+            "versionCode": ${VER_CODE},
+            "zipUrl": "https://github.com/${REPO}/releases/download/${TAG}/${ZIP}",
+            "changelog": "https://raw.githubusercontent.com/${REPO}/main/changelog.md"
+          }
+          EOF
+
+          NOTES=$(gh release view "$TAG" --json body --jq '.body')
+          {
+            echo "# ${TAG}"
+            echo ""
+            echo "${NOTES}"
+          } > changelog.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add update.json changelog.md
+          git diff --cached --quiet || git commit -m "update.json: ${TAG} [skip ci]"
+          git push origin main

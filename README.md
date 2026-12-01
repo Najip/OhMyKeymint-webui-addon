@@ -21,8 +21,8 @@ Comments and any keys the UI does not know about are preserved. Every save makes
 
 ## Install
 
-1. `./build.sh` creates `omk-control-<version>.zip`.
-2. Flash the zip in KernelSU (or Magisk with a WebUI host such as WebUI X). It installs hot: the WebUI works right away, no reboot.
+1. Get a zip from GitHub Actions or a release (see Build and release), or run `./build.sh` locally.
+2. Flash the zip in KernelSU (or Magisk with a WebUI host such as WebUI X). It installs hot: the WebUI works right away, no reboot, on first install and on updates.
 3. Open the module's WebUI from the module list.
 
 ## Notes
@@ -30,10 +30,30 @@ Comments and any keys the UI does not know about are preserved. Every save makes
 - The keybox tab does not assume where OMK reads its keyboxes. You set the destination path per slot yourself, based on OMK's own docs for your version. Keybox content is never displayed back.
 - `root_kek_seed` and `kak_seed` are deliberately not exposed in the forms.
 - Restart keymint/injector uses OMK's documented `persist.sys.omk.restart.*` properties, with the `/data/adb/omk/restart.*` marker files as fallback.
-- Run the helper tests with `node tests/toml.test.js`.
+- Run the helper tests with `node tests/toml.test.js` (CI runs them too).
 
 Early version, test on a spare setup first.
 
 ## Reboots
 
 Nothing in this module needs a reboot to install or to use. Config changes apply with the restart buttons. The only case that needs a reboot is switching `vb_key` or `vb_hash` away from `random`; the UI shows a Reboot banner after saving that.
+
+## Hot install
+
+The module has no native libraries, boot scripts or mounts. `customize.sh` swaps the WebUI into `/data/adb/modules/omk_control` through a staging folder (the old WebUI stays if the swap fails), writes `module.prop` last, then clears the manager's pending-update marker. If the live copy fails it says so and asks for a reboot instead. Same approach as RKP-Mfr-Auto-Match.
+
+## Build and release
+
+Layout: the flashable module lives in `module/`, CI scripts in `.github/`.
+
+| Trigger | Result |
+| --- | --- |
+| Push to `main` or a pull request | Canary build, uploaded as a workflow artifact only |
+| Actions > Build & Deploy > Run, mode `pre` | Pre-release `vX.Y.Z-pre.N` with the zip attached |
+| Actions > Build & Deploy > Run, mode `release` | Full release, then `update.json` and `changelog.md` are updated on `main` |
+| Push a `v*` tag | Pre-release if the tag has a `-`, otherwise a full release |
+| Actions > Promote Build | Re-publishes an existing CI artifact or pre-release as `pre` or `release` without rebuilding (has a dry run) |
+
+`versionCode` is time based (`.github/scripts/version_code.sh`), and a build is refused if it would not be higher than the one in `update.json`. Release notes come from commit subjects since the previous tag.
+
+`module.prop` has an `updateJson` link, which only works for devices once the repo is public (raw links of private repos are not reachable). `module.yaml` has no license yet, add the one you want.

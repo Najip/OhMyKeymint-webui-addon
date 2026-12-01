@@ -1,4 +1,4 @@
-const T = require('../webroot/toml.js');
+const T = require('../module/webroot/toml.js');
 const assert = require('assert');
 let inj = `# Only packages listed in \`scoop\` are intercepted.
 scoop = [

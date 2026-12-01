@@ -1,9 +1,11 @@
 #!/bin/sh
-# Builds a flashable zip: ./build.sh  ->  omk-control-<version>.zip
+# Local build: ./build.sh  ->  omk-control-<version>.zip (same layout CI builds)
 set -e
 cd "$(dirname "$0")"
-ver=$(sed -n 's/^version=//p' module.prop)
+node tests/toml.test.js
+ver=$(sed -n 's/^version=//p' module/module.prop)
 out="omk-control-${ver}.zip"
 rm -f "$out"
-zip -r9 "$out" module.prop customize.sh uninstall.sh webroot -x '*.DS_Store'
+chmod 755 module/customize.sh module/uninstall.sh module/META-INF/com/google/android/update-binary
+(cd module && zip -r9 "../$out" . -x '*.DS_Store')
 echo "Built $out"
