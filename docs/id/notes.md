@@ -12,7 +12,19 @@ Tidak ada yang di modul ini membutuhkan reboot untuk dipasang atau dipakai. Peru
 
 ## Apa yang berjalan saat boot
 
-Modul ini tidak punya pustaka native dan tidak ada mount. Satu-satunya skrip boot, `service.sh`, menunggu boot selesai lalu memperbarui baris status di deskripsi modul (`status.sh`). Ia tidak menyentuh OMK atau konfigurasinya. `status.sh` hanya menulis ulang baris `description=` di `module.prop` milik modul ini sendiri.
+Modul ini tidak punya pustaka native dan tidak ada mount. Skrip boot `service.sh` melakukan dua hal: menunggu boot selesai lalu memperbarui baris status di deskripsi modul (`status.sh`, yang hanya menulis ulang baris `description=` di `module.prop` milik modul ini sendiri), dan menjalankan monitor kecil di latar belakang, `autotarget.sh`, untuk sakelar **Tambah aplikasi baru otomatis** (lihat di bawah). Tidak ada yang lain yang berjalan, dan OMK sendiri tidak disentuh.
+
+## Tambah aplikasi baru otomatis
+
+Sakelar di tab Targets **aktif secara bawaan**. Selama aktif, `autotarget.sh` memeriksa daftar aplikasi terpasang setiap kali Android mengubah `/data/system/packages.list` (waktu berkas itu dilihat tiap 20 detik, hampir tanpa beban) dan menambahkan setiap aplikasi yang baru dipasang ke daftar `scoop` di `injector.toml`. OMK memuat ulang berkas itu sendiri, jadi tidak perlu restart.
+
+- Jalan pertama hanya mencatat aplikasi yang sudah terpasang. Aplikasi yang sudah ada tidak pernah ditambahkan, begitu juga aplikasi yang Anda pasang saat sakelar mati.
+- Dilewati: aplikasi dalam daftar pengecualian bawaan (`exclude.list`, daftar yang sama dengan tombol **Batalkan yang tidak perlu**) dan modul Xposed/LSPosed.
+- Tidak melakukan apa pun sebelum OMK membuat `injector.toml`, dan berhenti sendiri saat modul dinonaktifkan atau dihapus.
+- Setiap perubahan didahului salinan berkas ke `/data/adb/omk_control/backup/injector.toml.auto.<waktu>` (20 terbaru disimpan), dan hasilnya diperiksa sebelum menggantikan berkas lama. Jika array `scoop` tidak bisa dibaca dengan aman, berkas dibiarkan.
+- Aplikasi yang ditambahkannya tercatat di `/data/adb/omk_control/auto_target.log` dan tampil di bawah sakelar. Sakelarnya sendiri adalah berkas `/data/adb/omk_control/auto_target` (`0` = mati).
+- Jika Anda menyimpan daftar target saat monitor menambahkan sesuatu, penyimpanan tetap mempertahankan yang ditambahkan monitor.
+- Aplikasi yang Anda copot tetap ada di daftar. Memasang ulang aplikasi yang tadi Anda matikan akan menambahkannya lagi, karena Android menganggapnya baru.
 
 ## Menyimpan sebelum start pertama
 

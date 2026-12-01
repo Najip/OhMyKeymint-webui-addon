@@ -117,6 +117,7 @@ jobs:
           node tests/data.test.js
           node tests/version.test.js
           node tests/submit.test.js
+          node tests/autotarget.test.js
           sh tests/omk_check.test.sh
           sh tests/uninstall.test.sh
           sh tests/status.test.sh

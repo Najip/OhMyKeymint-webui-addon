@@ -74,6 +74,8 @@ else
   cp -f "$MODPATH/omk_check.sh" "$LIVE_DIR/omk_check.sh"
   cp -f "$MODPATH/status.sh" "$LIVE_DIR/status.sh"
   cp -f "$MODPATH/service.sh" "$LIVE_DIR/service.sh"
+  cp -f "$MODPATH/autotarget.sh" "$LIVE_DIR/autotarget.sh"
+  cp -f "$MODPATH/exclude.list" "$LIVE_DIR/exclude.list"
   touch "$LIVE_DIR/skip_mount"
 
   # Swap the WebUI through a staging directory. If staging or the final rename
@@ -116,6 +118,9 @@ if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ]; then
     sh "$LIVE_DIR/status.sh"
   ) >/dev/null 2>&1 &
 fi
+
+# (Re)start the new-app monitor so the fresh version runs without a reboot.
+[ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/autotarget.sh" ] && sh "$LIVE_DIR/autotarget.sh" restart >/dev/null 2>&1
 
 # Show the status in the module manager right away.
 [ "$HOT_OK" = "1" ] && sh "$LIVE_DIR/status.sh"

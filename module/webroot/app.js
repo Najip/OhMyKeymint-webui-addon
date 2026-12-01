@@ -13,6 +13,9 @@
   const KB_SB = OMK + '/keybox_strongbox.xml';
   const HOME = '/data/adb/omk_control';
   const BK = HOME + '/backup';
+  const AUTO_FLAG = HOME + '/auto_target';
+  const AUTO_LOG = HOME + '/auto_target.log';
+  const AUTO_SH = '/data/adb/modules/omk_control/autotarget.sh';
 
   const THEME_KEY = 'omk_control_theme';
   const REPO_URL = 'https://github.com/Najip/OhMyKeymint-webui-addon';
@@ -379,6 +382,26 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   const appUi = { search: '', showSystem: false, sortKey: 'selected', asc: true };
 
+  // App icons come from the manager (ksu://icon/<package>). A letter stands in until one loads,
+  // and for good when the manager has no icon support (after three misses and no hit).
+  const iconStat = { ok: 0, bad: 0, failed: new Set() };
+  function iconLetter(pkg) {
+    const generic = ['app', 'apps', 'android', 'mobile', 'free', 'lite', 'pro', 'beta', 'client'];
+    const parts = pkg.split('.').filter(Boolean);
+    for (let i = parts.length - 1; i >= 1; i--) if (!generic.includes(parts[i].toLowerCase())) return parts[i].charAt(0).toUpperCase();
+    return (parts[parts.length - 1] || '?').charAt(0).toUpperCase();
+  }
+  function appIcon(a) {
+    const box = h('span', { class: 'app-icon', 'aria-hidden': 'true' }, h('span', { class: 'ph' }, iconLetter(a.pkg)));
+    if (a.missing || iconStat.failed.has(a.pkg) || (iconStat.ok === 0 && iconStat.bad >= 3)) return box;
+    const img = h('img', { alt: '', loading: 'lazy', decoding: 'async', width: '40', height: '40' });
+    img.addEventListener('load', () => { iconStat.ok++; box.classList.add('has-img'); });
+    img.addEventListener('error', () => { iconStat.bad++; iconStat.failed.add(a.pkg); img.remove(); });
+    img.src = 'ksu://icon/' + a.pkg;
+    box.appendChild(img);
+    return box;
+  }
+
   // ---------- tabs ----------
   function tabTargets() {
     const wrap = h('div');
@@ -435,6 +458,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (a.type === 'sys') badges.push(h('span', { class: 'pill info' }, t('targets.system')));
         if (a.missing) badges.push(h('span', { class: 'pill warn' }, t('targets.notInstalled')));
         container.appendChild(h('div', { class: 'app-item' },
+          appIcon(a),
           h('div', { class: 'info' }, h('div', { class: 'app-pkg' }, a.pkg), badges.length ? h('div', { class: 'badges' }, ...badges) : null),
           h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }))));
       });
@@ -442,13 +466,24 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     // card 1: note, manual add, quick add, actions
     const save = h('button', { class: 'btn primary', onclick: async () => {
-      const next = T.set(state.inj, '', 'scoop', T.arrayLiteral(list, true));
+      // The new-app monitor may have added apps since this tab was opened: read the file again and
+      // keep what it added (anything in the file now that was not there when we loaded it).
+      let base = state.inj;
+      const fresh = await readFile(INJ);
+      let extra = 0;
+      if (fresh.ok) {
+        base = fresh.text;
+        const was = JSON.parse(baseline);
+        (T.getArray(fresh.text, '', 'scoop') || []).forEach((p) => { if (!was.includes(p) && !list.includes(p)) { list.push(p); extra++; } });
+      }
+      const next = T.set(base, '', 'scoop', T.arrayLiteral(list, true));
       const r = await writeFile(INJ, next);
       if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); return; }
       state.inj = next;
       baseline = JSON.stringify(list);
       refreshDirty();
-      toast(t('toast.targetsSaved'));
+      if (extra) draw();
+      toast(t('toast.targetsSaved') + (extra ? ' ' + t('targets.keptAuto', { n: extra }) : ''));
     } }, t('targets.save'));
 
     wrap.appendChild(h('div', { class: 'card' },
@@ -459,6 +494,40 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         ...['com.google.android.gms', 'com.google.android.gsf', 'com.android.vending', 'io.github.vvb2060.keyattestation']
           .map((p) => h('button', { class: 'btn small', onclick: () => add(p) }, p.split('.').pop()))),
       h('div', { class: 'actions' }, save, restartInjectorBtn(), unsaved)));
+
+    // card: add new apps automatically (on by default; the monitor is autotarget.sh)
+    const autoCb = h('input', { type: 'checkbox' });
+    autoCb.checked = true; autoCb.disabled = true;
+    const autoInfo = h('div', { class: 'setting-desc auto-info' });
+    const loadAuto = async () => {
+      const [fl, st, lg] = await Promise.all([
+        sh('cat ' + q(AUTO_FLAG) + ' 2>/dev/null'), sh('sh ' + q(AUTO_SH) + ' status 2>/dev/null'), sh('tail -n 20 ' + q(AUTO_LOG) + ' 2>/dev/null')]);
+      autoCb.checked = fl.out.trim() !== '0';
+      autoCb.disabled = false;
+      const running = /running/.test(st.out);
+      const added = [];
+      lg.out.split('\n').reverse().forEach((l) => {
+        const m = /^\d+ ([A-Za-z0-9_.]+)$/.exec(l.trim());
+        if (m && !added.includes(m[1]) && added.length < 5) added.push(m[1]);
+      });
+      autoInfo.textContent = '';
+      autoInfo.appendChild(h('span', { class: 'pill ' + (running ? 'ok' : 'warn') }, t(running ? 'targets.auto.running' : 'targets.auto.stopped')));
+      if (added.length) autoInfo.appendChild(h('div', { class: 'auto-recent' }, t('targets.auto.recent', { list: added.join(', ') })));
+    };
+    autoCb.addEventListener('change', async () => {
+      autoCb.disabled = true;
+      const on = autoCb.checked;
+      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + (on ? '1' : '0') + ' > ' + q(AUTO_FLAG) + (on ? '; sh ' + q(AUTO_SH) + ' start' : ''));
+      if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); autoCb.checked = !on; }
+      else toast(t(on ? 'targets.auto.onToast' : 'targets.auto.offToast'));
+      await loadAuto();
+    });
+    loadAuto();
+    wrap.appendChild(h('div', { class: 'card' },
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('targets.auto.title')), h('small', {}, t('targets.auto.desc'))),
+        h('label', { class: 'switch' }, autoCb, h('span', { class: 'slider' }))),
+      autoInfo));
 
     // card 2: app list
     const search = h('input', { type: 'search', class: 'search-input', placeholder: t('targets.search'), autocapitalize: 'off', spellcheck: 'false' });
@@ -525,6 +594,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     loadApps().then((apps) => {
       if (apps === null) { countEl.textContent = t('targets.couldNotList'); appCache = null; return; }
+      draw();
+    });
+    // The monitor may have changed the file since the WebUI started: pick that up unless there are unsaved edits.
+    readFile(INJ).then((r) => {
+      if (!r.ok || r.text === state.inj || JSON.stringify(list) !== baseline) return;
+      state.inj = r.text;
+      const fresh = T.getArray(r.text, '', 'scoop') || [];
+      list.length = 0; fresh.forEach((p) => list.push(p));
+      baseline = JSON.stringify(list);
       draw();
     });
     return wrap;

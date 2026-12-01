@@ -12,7 +12,19 @@
 
 ## 开机时运行的内容
 
-本模块没有原生库，也没有挂载。唯一的开机脚本 `service.sh` 会等待开机完成，然后刷新模块描述中的状态行（`status.sh`）。它不会触碰 OMK 或其配置。`status.sh` 只改写本模块自己 `module.prop` 中的 `description=` 一行。
+本模块没有原生库，也没有挂载。开机脚本 `service.sh` 做两件事：等待开机完成后刷新模块描述中的状态行（`status.sh`，它只改写本模块自己 `module.prop` 中的 `description=` 一行）；并启动一个小型后台监控 `autotarget.sh`，用于“自动添加新应用”开关（见下文）。除此之外不运行任何东西，也不会触碰 OMK 本身。
+
+## 自动添加新应用
+
+“目标”页中的开关**默认开启**。开启时，只要 Android 修改了 `/data/system/packages.list`（`autotarget.sh` 每 20 秒查看一次该文件的时间，开销几乎为零），它就会检查已安装应用，并把新安装的应用添加到 `injector.toml` 的 `scoop` 列表中。OMK 会自行重新加载该文件，无需重启。
+
+- 第一次运行只记录已安装的应用。已有的应用不会被添加，开关关闭期间安装的应用也不会被添加。
+- 会跳过：内置排除列表（`exclude.list`，与**取消不必要项**按钮使用的列表相同）中的应用，以及 Xposed/LSPosed 模块。
+- OMK 创建 `injector.toml` 之前它什么都不做；模块被停用或移除时它会自行退出。
+- 每次修改前都会先把文件复制到 `/data/adb/omk_control/backup/injector.toml.auto.<时间>`（保留最新 20 份），并在替换旧文件之前检查新文件。如果无法安全读取 `scoop` 数组，则不改动该文件。
+- 自动添加的应用记录在 `/data/adb/omk_control/auto_target.log`，并显示在开关下方。开关本身对应文件 `/data/adb/omk_control/auto_target`（`0` 表示关闭）。
+- 如果在监控添加应用的同时保存目标列表，保存时会保留监控添加的内容。
+- 卸载的应用仍留在列表中。重新安装你关闭过的应用会再次被添加，因为 Android 视其为新应用。
 
 ## 首次启动前的保存
 
