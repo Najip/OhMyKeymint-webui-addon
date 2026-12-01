@@ -1,0 +1,21 @@
+# 标签页
+
+[README](../../README.zh-CN.md) · [English](../tabs.md) · **简体中文** · [Bahasa Indonesia](../id/tabs.md)
+
+本附加模块编辑 `/data/misc/keystore/omk/config.toml`（信任、设备身份）和 `/data/misc/keystore/omk/injector.toml`（scoop 目标列表、过滤、拦截）。注释和界面不认识的键会被保留。每次保存都会在 `/data/adb/omk_control/backup` 中生成带时间戳的备份。
+
+| 标签页 | 功能 |
+| --- | --- |
+| 主页（第一个） | OMK 状态卡片、推荐模块，然后是 Keymint `log_level`（下拉）、`retire_stale_keybox_bound_keys`、`force_skip_system_biometric_hat_verification` |
+| 目标 | 通过已安装应用列表（搜索、显示系统应用、按已选 / 名称 / 安装时间 / 最近使用排序、**全选**、针对 root 工具和 Xposed 模块的**取消不必要项**、**刷新列表**）或包名编辑 `scoop` 列表 |
+| 信任 | 选择器（自动 / 最新 / 随机 / 自定义），带小号「默认值」提示：`os_version`、`security_patch`、系统 / 厂商 / boot 补丁级别、`vb_key`、`vb_hash`，以及 `verified_boot_state` 和 `device_locked` |
+| 设备 | `[device]` 身份。字段留空则使用显示为「默认值」的系统属性。OMK 要求这些键必须存在，所以属性值会写入文件 |
+| 过滤 | injector 的 `[main]`（injector 自己的日志级别，与主页的 keymint 日志级别不同）、`[filter]`、`[intercept]` |
+| Keybox | Keybox 库并应用到 TEE / StrongBox，见 [Keybox](keybox.md) |
+| 原始 | 以文本方式编辑任一文件 |
+| 工具 | 重启 keymint / injector，恢复备份 |
+| 设置 | 语言（跟随系统、English、简体中文、Bahasa Indonesia）、颜色主题（跟随系统、浅色、深色、AMOLED）、链接 |
+
+两个日志级别是不同的设置（keymint 守护进程用 `config.toml [main]`，injector 用 `injector.toml [main]`），所以都保留。
+
+`root_kek_seed` 和 `kak_seed` 有意不在表单中显示。

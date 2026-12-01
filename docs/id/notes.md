@@ -1,0 +1,30 @@
+# Catatan
+
+[README](../../README.id.md) · [English](../notes.md) · [简体中文](../zh-CN/notes.md) · **Bahasa Indonesia**
+
+## Reboot
+
+Tidak ada yang di modul ini membutuhkan reboot untuk dipasang atau dipakai. Perubahan konfigurasi berlaku lewat tombol restart (properti `persist.sys.omk.restart.*` yang didokumentasikan OMK, dengan file penanda `/data/adb/omk/restart.*` sebagai cadangan). Satu-satunya kasus yang butuh reboot adalah mengembalikan `vb_key` atau `vb_hash` dari `random` ke `auto`; UI menampilkan banner Reboot setelah menyimpannya.
+
+## Hot install
+
+`customize.sh` menukar WebUI ke `/data/adb/modules/omk_control` lewat folder staging (WebUI lama tetap ada jika penukaran gagal), menulis `module.prop` terakhir, lalu menghapus penanda update tertunda milik manajer. Jika penyalinan langsung gagal, ia memberi tahu dan meminta reboot. Pendekatannya sama dengan RKP-Mfr-Auto-Match.
+
+## Apa yang berjalan saat boot
+
+Modul ini tidak punya pustaka native dan tidak ada mount. Satu-satunya skrip boot, `service.sh`, menunggu boot selesai lalu memperbarui baris status di deskripsi modul (`status.sh`). Ia tidak menyentuh OMK atau konfigurasinya. `status.sh` hanya menulis ulang baris `description=` di `module.prop` milik modul ini sendiri.
+
+## Menyimpan sebelum start pertama
+
+OMK membuat `config.toml` dan `injector.toml` sendiri saat pertama kali berjalan dan menaruh rahasia yang dihasilkan di dalamnya, jadi addon ini tidak pernah membuatnya. Sampai file itu ada, menyimpan dinonaktifkan dan UI menjelaskan alasannya.
+
+## Tes
+
+Jalankan tes bantu dengan `./build.sh` (menjalankannya sebelum membuat zip) atau manual:
+
+```
+node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js
+sh tests/omk_check.test.sh && sh tests/uninstall.test.sh && sh tests/status.test.sh
+```
+
+CI juga menjalankannya. Belum diuji di setiap perangkat atau versi OMK: coba dulu di perangkat cadangan.
