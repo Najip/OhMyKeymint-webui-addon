@@ -1,0 +1,69 @@
+# OMK Control
+
+[English](README.md) | **简体中文** | [Bahasa Indonesia](README.id.md)
+
+一个为 [Oh My Keymint](https://github.com/qwq233/OhMyKeymint)（OMK）准备的小型 KernelSU WebUI 附加模块。它是独立模块，只读写 OMK 自己的配置文件：
+
+- `/data/misc/keystore/omk/config.toml`（信任值、设备标识）
+- `/data/misc/keystore/omk/injector.toml`（scoop 目标列表、过滤、拦截）
+
+保存时会保留注释和界面不认识的键，并在 `/data/adb/omk_control/backup` 中生成带时间戳的备份。
+
+## 标签页
+
+| 标签页 | 功能 |
+| --- | --- |
+| 目标应用 | 通过已安装应用列表（搜索、显示系统应用、按已选择 / 名称 / 安装时间 / 最近使用排序）或直接输入包名来编辑 `scoop` 列表 |
+| 主要 | `log_level`、`retire_stale_keybox_bound_keys`、`force_skip_system_biometric_hat_verification` |
+| 信任 | `security_patch`、`vb_key`、`vb_hash`、`verified_boot_state`、`device_locked`、`os_version` |
+| 设备 | `[device]` 设备标识 |
+| 过滤 | injector 的 `[main]`、`[filter]`、`[intercept]` |
+| 密钥库 | 安装 TEE 的 `keybox.xml` 和可选的独立 `keybox_strongbox.xml`，或移除 StrongBox 密钥库使其沿用 TEE |
+| 原始文件 | 以文本方式编辑任一文件 |
+| 工具 | 重启 keymint / injector，恢复备份 |
+| 设置 | 语言（跟随系统、English、简体中文、Bahasa Indonesia）、颜色主题（跟随系统、浅色、深色、AMOLED）、链接 |
+
+## 安装
+
+1. 从 GitHub Actions 或 Release 获取 zip（见“构建与发布”），或在本地运行 `./build.sh`。
+2. 在 KernelSU 中刷入 zip（或在 Magisk 中配合 WebUI X 等 WebUI 宿主使用）。支持热安装：首次安装后无需重启即可打开 WebUI，更新也会即时生效。
+3. 在模块列表中打开该模块的 WebUI。
+
+## 语言
+
+WebUI 默认跟随系统语言：English、简体中文或 Bahasa Indonesia。可在“设置”中手动选择。回退语言为英文。
+
+## 说明
+
+- 密钥库路径使用 OMK 自己的路径：`/data/misc/keystore/omk/keybox.xml`（TEE）和 `/data/misc/keystore/omk/keybox_strongbox.xml`（StrongBox，可选，由上游 qwq233/OhMyKeymint@24f0c8c “allow to set separate strongbox keybox” 引入）。没有 StrongBox 文件时，StrongBox 沿用 TEE 密钥库。OMK 会监视两个文件并在变化时重新加载。
+- 密钥库以原子方式替换（在同一目录写临时文件再一次性重命名），旧文件会先备份。内容不会回显。备份含有私钥，因此备份目录权限为 700。
+- 开启 `retire_stale_keybox_bound_keys`（OMK 默认）时，更换生效的密钥库会删除在旧身份下认证的密钥，应用可能需要重新注册。“密钥库”标签页会显示当前设置。
+- `root_kek_seed` 和 `kak_seed` 刻意不在表单中提供。
+- 重启 keymint / injector 使用 OMK 文档中的 `persist.sys.omk.restart.*` 属性，并以 `/data/adb/omk/restart.*` 标记文件作为后备。
+- 使用 `node tests/toml.test.js && node tests/i18n.test.js` 运行辅助测试（CI 中也会运行）。
+
+早期版本，请先在备用环境中测试。
+
+## 重启
+
+本模块的安装和使用都不需要重启。配置更改通过各处的重启按钮生效。唯一需要重启设备的情况是把 `vb_key` 或 `vb_hash` 从 `random` 改成其他值；保存后界面会显示重启提示。
+
+## 热安装
+
+模块不含原生库、启动脚本或挂载。`customize.sh` 通过临时目录把 WebUI 换入 `/data/adb/modules/omk_control`（替换失败时保留旧 WebUI），最后写入 `module.prop`，再清除管理器的待更新标记。如果实时复制失败，会提示并要求重启。做法与 RKP-Mfr-Auto-Match 相同。
+
+## 构建与发布
+
+目录结构：可刷入的模块位于 `module/`，CI 脚本位于 `.github/`。
+
+| 触发方式 | 结果 |
+| --- | --- |
+| 推送到 `main` 或提交 PR | 金丝雀构建，仅作为工作流产物上传 |
+| Actions > Build & Deploy > Run，模式 `pre` | 发布预发布版 `vX.Y.Z-pre.N` 并附带 zip |
+| Actions > Build & Deploy > Run，模式 `release` | 发布正式版，并在 `main` 上更新 `update.json` 和 `changelog.md` |
+| 推送 `v*` 标签 | 标签含 `-` 则为预发布，否则为正式版 |
+| Actions > Promote Build | 不重新构建，把已有的 CI 产物或预发布版重新发布为 `pre` 或 `release`（支持试运行） |
+
+`versionCode` 基于时间（`.github/scripts/version_code.sh`），如果构建的值不大于 `update.json` 中的值则拒绝构建。发布说明来自上一个标签以来的提交标题。
+
+`module.prop` 中的 `updateJson` 链接只有在仓库公开后设备才能访问（私有仓库的 raw 链接无法访问）。`module.yaml` 暂未设置许可证，请自行添加。

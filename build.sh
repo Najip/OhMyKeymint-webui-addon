@@ -2,7 +2,7 @@
 # Local build: ./build.sh  ->  omk-control-<version>.zip (same layout CI builds)
 set -e
 cd "$(dirname "$0")"
-node tests/toml.test.js
+node tests/toml.test.js && node tests/i18n.test.js
 ver=$(sed -n 's/^version=//p' module/module.prop)
 out="omk-control-${ver}.zip"
 rm -f "$out"

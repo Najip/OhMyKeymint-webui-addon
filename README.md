@@ -1,5 +1,7 @@
 # OMK Control
 
+**English** | [简体中文](README.zh-CN.md) | [Bahasa Indonesia](README.id.md)
+
 A small KernelSU WebUI addon for [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK). It is a separate module and only reads and writes OMK's own config files:
 
 - `/data/misc/keystore/omk/config.toml` (trust, device identity)
@@ -11,7 +13,7 @@ Comments and any keys the UI does not know about are preserved. Every save makes
 
 | Tab | What it does |
 | --- | --- |
-| Targets | Edit the `scoop` list (add by name, quick presets, pick from installed apps) |
+| Targets | Edit the `scoop` list with an installed-app list (search, show system apps, sort by selected / name / install time / last used) or by package name |
 | Main | `log_level`, `retire_stale_keybox_bound_keys`, `force_skip_system_biometric_hat_verification` |
 | Trust | `security_patch`, `vb_key`, `vb_hash`, `verified_boot_state`, `device_locked`, `os_version` |
 | Device | `[device]` identity values |
@@ -19,12 +21,17 @@ Comments and any keys the UI does not know about are preserved. Every save makes
 | Keybox | Install the TEE `keybox.xml` and an optional separate `keybox_strongbox.xml`, or remove the StrongBox one so it follows TEE |
 | Raw | Edit either file as text |
 | Tools | Restart keymint / injector, restore backups |
+| Settings | Language (System, English, 简体中文, Bahasa Indonesia), color theme (System, Light, Dark, AMOLED), links |
 
 ## Install
 
 1. Get a zip from GitHub Actions or a release (see Build and release), or run `./build.sh` locally.
-2. Flash the zip in KernelSU (or Magisk with a WebUI host such as WebUI X). It installs hot: the WebUI works right away, no reboot, on first install and on updates.
+2. Flash the zip in KernelSU (or Magisk with a WebUI host such as WebUI X). It installs hot: the WebUI is available right after the first install, with no reboot, and updates apply live too.
 3. Open the module's WebUI from the module list.
+
+## Languages
+
+The WebUI follows the system language by default: English, Chinese (简体中文) or Indonesian (Bahasa Indonesia). Pick one manually under Settings. English is the fallback.
 
 ## Notes
 
@@ -33,7 +40,7 @@ Comments and any keys the UI does not know about are preserved. Every save makes
 - With `retire_stale_keybox_bound_keys` on (OMK default), changing the effective keybox deletes keys attested under the old identity, so apps may need to re-register. The Keybox tab shows the current setting.
 - `root_kek_seed` and `kak_seed` are deliberately not exposed in the forms.
 - Restart keymint/injector uses OMK's documented `persist.sys.omk.restart.*` properties, with the `/data/adb/omk/restart.*` marker files as fallback.
-- Run the helper tests with `node tests/toml.test.js` (CI runs them too).
+- Run the helper tests with `node tests/toml.test.js && node tests/i18n.test.js` (CI runs them too).
 
 Early version, test on a spare setup first.
 

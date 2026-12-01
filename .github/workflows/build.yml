@@ -111,7 +111,9 @@ jobs:
           echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
 
       - name: Run helper tests
-        run: node tests/toml.test.js
+        run: |
+          node tests/toml.test.js
+          node tests/i18n.test.js
 
       - name: Stamp module.prop and build flashable ZIP
         run: |

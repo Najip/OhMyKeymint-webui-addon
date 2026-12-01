@@ -2,28 +2,36 @@
 (function () {
   'use strict';
 
+  const T = window.Toml;
+  const I = window.I18n;
+  const t = I.t;
+
   const OMK = '/data/misc/keystore/omk';
   const CFG = OMK + '/config.toml';
   const INJ = OMK + '/injector.toml';
-  const HOME = '/data/adb/omk_control';
-  const BK = HOME + '/backup';
   const KB_TEE = OMK + '/keybox.xml';
   const KB_SB = OMK + '/keybox_strongbox.xml';
-  const T = window.Toml;
+  const HOME = '/data/adb/omk_control';
+  const BK = HOME + '/backup';
 
-  const state = { cfg: '', inj: '', cfgOk: false, injOk: false };
+  const THEME_KEY = 'omk_control_theme';
+  const REPO_URL = 'https://github.com/Najip/OhMyKeymint-webui-addon';
+  const UPSTREAM_URL = 'https://github.com/qwq233/OhMyKeymint';
+  const USER_URL = 'https://github.com/Najip';
+
+  const state = { cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false };
 
   // ---------- shell bridge ----------
   function sh(cmd) {
     return new Promise((resolve) => {
       if (typeof ksu === 'undefined' || !ksu.exec) {
-        resolve({ ok: false, out: '', err: 'No KernelSU WebUI bridge (open from KernelSU / WebUI X)' });
+        resolve({ ok: false, out: '', err: t('err.noBridge') });
         return;
       }
       const cb = 'cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
       window[cb] = (errno, stdout, stderr) => {
         delete window[cb];
-        resolve({ ok: errno === 0, out: stdout || '', err: stderr || '' });
+        resolve({ ok: Number(errno) === 0, out: stdout || '', err: stderr || '' });
       };
       try { ksu.exec(cmd, '{}', cb); } catch (e) { delete window[cb]; resolve({ ok: false, out: '', err: String(e) }); }
     });
@@ -31,35 +39,30 @@
 
   const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
   const q = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
+  const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
 
   async function readFile(path) {
     const r = await sh('cat ' + q(path));
     return r.ok ? { ok: true, text: r.out } : { ok: false, text: '', err: r.err };
   }
 
-  async function writeFile(path, text, opts) {
-    opts = opts || {};
+  async function writeFile(path, text) {
     const base = path.split('/').pop();
-    const ts = new Date().toISOString().replace(/[:.]/g, '-');
-    const cmd =
+    return sh(
       'mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
-      '[ -f ' + q(path) + ' ] && cp ' + q(path) + ' ' + q(BK + '/' + base + '.' + ts) + '; ' +
+      '[ -f ' + q(path) + ' ] && cp ' + q(path) + ' ' + q(BK + '/' + base + '.' + stamp()) + '; ' +
       "echo '" + b64(text) + "' | base64 -d > " + q(path + '.new') + ' && ' +
-      'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + '; ' +
-      (opts.mode ? 'chmod ' + opts.mode + ' ' + q(path) + '; ' : '') + 'exit $rc';
-    return sh(cmd);
+      'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + '; exit $rc');
   }
 
   // Atomic replace in the same folder (temp name, then one rename), as OMK's FAQ recommends
   // for keyboxes. Keeps owner/SELinux label of the old file and backs it up first.
   function atomicReplace(dest, fillCmd) {
-    const tmp = dest + '.incoming.tmp';
     const name = dest.split('/').pop();
-    const ts = new Date().toISOString().replace(/[:.]/g, '-');
     return sh(
-      'T=' + q(tmp) + '; D=' + q(dest) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
+      'T=' + q(dest + '.incoming.tmp') + '; D=' + q(dest) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
       '( ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
-      'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + ts) + '; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
+      'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + '; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
       'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"; exit $rc');
   }
 
@@ -73,7 +76,7 @@
     }
     for (let i = 2; i < arguments.length; i++) {
       const c = arguments[i];
-      if (c === null || c === undefined) continue;
+      if (c === null || c === undefined || c === false) continue;
       el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
     }
     return el;
@@ -81,11 +84,11 @@
 
   let toastTimer;
   function toast(msg, bad) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.className = 'show' + (bad ? ' bad' : '');
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = 'show' + (bad ? ' bad' : '');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.className = ''; }, 3200);
+    toastTimer = setTimeout(() => { el.className = ''; }, 3200);
   }
 
   // Button that needs a second tap within 3s.
@@ -94,7 +97,7 @@
     const b = h('button', { class: cls || 'btn' }, label);
     b.addEventListener('click', () => {
       if (!armed) {
-        armed = true; b.textContent = 'Tap again to confirm';
+        armed = true; b.textContent = t('btn.confirm');
         timer = setTimeout(() => { armed = false; b.textContent = label; }, 3000);
         return;
       }
@@ -103,19 +106,35 @@
     return b;
   }
 
+  function openExternal(url) {
+    const u = String(url).replace(/'/g, '%27');
+    return sh("am start -a android.intent.action.VIEW -d '" + u + "' >/dev/null 2>&1 || /system/bin/am start -a android.intent.action.VIEW -d '" + u + "' >/dev/null 2>&1")
+      .then((r) => { if (!r.ok) { try { window.open(u, '_blank'); } catch (e) { /* ignore */ } } });
+  }
+
   async function loadAll() {
     const [c, i] = await Promise.all([readFile(CFG), readFile(INJ)]);
     state.cfg = c.text; state.cfgOk = c.ok;
     state.inj = i.text; state.injOk = i.ok;
   }
 
+  async function restart(which) {
+    const r = await sh('resetprop persist.sys.omk.restart.' + which + ' 1 || touch /data/adb/omk/restart.' + which);
+    toast(r.ok ? t('toast.restartRequested', { which }) : t('toast.restartFailed', { err: r.err }), !r.ok);
+  }
+
+  const restartKeymintBtn = () => h('button', { class: 'btn', onclick: () => restart('keymint') }, t('btn.restartKeymint'));
+  const restartInjectorBtn = () => h('button', { class: 'btn', onclick: () => restart('injector') }, t('btn.restartInjector'));
+
   // ---------- form engine ----------
-  // def: {file:'cfg'|'inj', section, key, label, type:'str'|'raw'|'bool'|'list', hint, options, validate}
+  // def: {file:'cfg'|'inj', section, key, type:'str'|'raw'|'bool'|'list', label?, labelKey?, hintKey?, options?, validate?, defaultVal?}
   function buildForm(defs, extraFooter) {
     const box = h('div', { class: 'form' });
     const ctrls = [];
     defs.forEach((d) => {
       const text = d.file === 'cfg' ? state.cfg : state.inj;
+      const label = d.labelKey ? t(d.labelKey) : (d.label || d.key);
+      const hint = d.hintKey ? t(d.hintKey) : null;
       let cur, ctrl;
       if (d.type === 'bool') {
         cur = T.getBool(text, d.section, d.key);
@@ -123,7 +142,7 @@
         ctrl.checked = cur === null ? !!d.defaultVal : cur;
       } else if (d.type === 'list') {
         cur = T.getArray(text, d.section, d.key);
-        ctrl = h('textarea', { rows: '3', placeholder: 'one package per line' });
+        ctrl = h('textarea', { rows: '3', placeholder: t('form.listPlaceholder'), spellcheck: 'false', autocapitalize: 'off' });
         ctrl.value = (cur || []).join('\n');
       } else {
         cur = T.get(text, d.section, d.key);
@@ -136,21 +155,25 @@
         }
       }
       const missing = cur === null;
-      const row = h('label', { class: 'row' + (d.type === 'bool' ? ' inline' : '') },
-        h('span', { class: 'lbl' }, d.label || d.key, missing ? h('em', { class: 'dim' }, d.defaultVal !== undefined ? ' (not in file, default ' + d.defaultVal + ')' : ' (not in file)') : null),
-        ctrl,
-        d.hint ? h('small', {}, d.hint) : null);
-      box.appendChild(row);
-      ctrls.push({ d, ctrl, cur, missing });
+      const missingTxt = !missing ? null : h('em', { class: 'dim' },
+        d.defaultVal !== undefined ? t('form.notInFileDefault', { d: String(d.defaultVal) }) : t('form.notInFile'));
+      if (d.type === 'bool') {
+        box.appendChild(h('div', { class: 'setting-row' },
+          h('div', { class: 'text' }, h('span', { class: 'lbl' }, label, missingTxt), hint ? h('small', {}, hint) : null),
+          h('label', { class: 'switch' }, ctrl, h('span', { class: 'slider' }))));
+      } else {
+        box.appendChild(h('label', { class: 'field' }, h('span', { class: 'lbl' }, label, missingTxt), ctrl, hint ? h('small', {}, hint) : null));
+      }
+      ctrls.push({ d, ctrl, cur, missing, label });
     });
 
-    function value(c) {
+    const value = (c) => {
       if (c.d.type === 'bool') return c.ctrl.checked;
       if (c.d.type === 'list') return c.ctrl.value.split('\n').map((s) => s.trim()).filter(Boolean);
       return c.ctrl.value.trim();
-    }
+    };
 
-    const save = h('button', { class: 'btn primary' }, 'Save');
+    const save = h('button', { class: 'btn primary' }, t('btn.save'));
     save.addEventListener('click', async () => {
       let cfg = state.cfg, inj = state.inj, changed = 0, needReboot = false;
       for (const c of ctrls) {
@@ -161,17 +184,15 @@
           : c.d.type === 'list' ? JSON.stringify(v) === JSON.stringify(c.cur || [])
           : (c.missing ? v === '' : v === c.cur);
         if (same) continue;
-        if (c.d.type !== 'bool' && c.d.type !== 'list' && v === '' ) {
-          if (c.missing) continue;
-        }
+        if (c.d.type !== 'bool' && c.d.type !== 'list' && v === '' && c.missing) continue;
         if (c.d.validate) {
-          const err = c.d.validate(v);
-          if (err) { toast((c.d.label || c.d.key) + ': ' + err, true); return; }
+          const errKey = c.d.validate(v);
+          if (errKey) { toast(t('form.fieldError', { label: c.label, err: t(errKey) }), true); return; }
         }
         let lit;
         if (c.d.type === 'bool') lit = v ? 'true' : 'false';
         else if (c.d.type === 'list') {
-          for (const p of v) if (!T.PKG_RE.test(p)) { toast('Invalid package name: ' + p, true); return; }
+          for (const p of v) if (!T.PKG_RE.test(p)) { toast(t('toast.invalidPkgNamed', { p }), true); return; }
           lit = T.arrayLiteral(v, false);
         } else if (c.d.type === 'raw') lit = /^-?\d+$|^(true|false)$/.test(v) ? v : T.quote(v);
         else lit = T.quote(v);
@@ -179,17 +200,17 @@
         else inj = T.set(inj, c.d.section, c.d.key, lit);
         changed++;
       }
-      if (!changed) { toast('Nothing changed'); return; }
+      if (!changed) { toast(t('toast.nothingChanged')); return; }
       const jobs = [];
       if (cfg !== state.cfg) jobs.push(['cfg', CFG, cfg]);
       if (inj !== state.inj) jobs.push(['inj', INJ, inj]);
       for (const j of jobs) {
         const r = await writeFile(j[1], j[2]);
-        if (!r.ok) { toast('Write failed: ' + r.err, true); return; }
+        if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); return; }
         state[j[0]] = j[2];
       }
       if (needReboot) state.needReboot = true;
-      toast('Saved ' + changed + ' change(s). Backup kept.' + (needReboot ? ' Reboot required.' : ''));
+      toast(t(needReboot ? 'toast.savedReboot' : 'toast.saved', { n: changed }));
       render();
     });
     box.appendChild(h('div', { class: 'actions' }, save, extraFooter || null));
@@ -197,253 +218,355 @@
   }
 
   // ---------- field definitions ----------
+  const patchOk = (v) => /^(auto|latest|\d{4}-\d{2}-\d{2})$/.test(v) ? '' : 'val.patch';
+  const vbOk = (v) => /^(auto|random|[0-9a-fA-F]{64})$/.test(v) ? '' : 'val.vb';
+  const LOG_LEVELS = ['off', 'error', 'warn', 'info', 'debug', 'trace'];
+
   const MAIN = [
-    { file: 'cfg', section: 'main', key: 'log_level', type: 'str', label: 'log_level', options: ['off', 'error', 'warn', 'info', 'debug', 'trace'],
-      hint: 'keymint log verbosity. debug is the default and best for bug reports. Needs a keymint restart.',
-      validate: (v) => ['off', 'error', 'warn', 'info', 'debug', 'trace'].includes(v) ? '' : 'use off, error, warn, info, debug or trace' },
-    { file: 'cfg', section: 'main', key: 'retire_stale_keybox_bound_keys', type: 'bool', defaultVal: true, label: 'retire_stale_keybox_bound_keys',
-      hint: 'On: changing the effective TEE or StrongBox keybox deletes client keys attested under the old identity (apps may need to re-register). Off: keep those keys. Applies on the next keybox reload.' },
-    { file: 'cfg', section: 'main', key: 'force_skip_system_biometric_hat_verification', type: 'bool', defaultVal: false, label: 'force_skip_system_biometric_hat_verification',
-      hint: 'Insecure compatibility switch. Keep off unless diagnosing a confirmed device-specific biometric problem. Applies without a restart.' },
+    { file: 'cfg', section: 'main', key: 'log_level', type: 'str', options: LOG_LEVELS, hintKey: 'hint.logLevel',
+      validate: (v) => LOG_LEVELS.includes(v) ? '' : 'val.logLevel' },
+    { file: 'cfg', section: 'main', key: 'retire_stale_keybox_bound_keys', type: 'bool', defaultVal: true, hintKey: 'hint.retire' },
+    { file: 'cfg', section: 'main', key: 'force_skip_system_biometric_hat_verification', type: 'bool', defaultVal: false, hintKey: 'hint.biometric' },
   ];
 
   const TRUST = [
-    { file: 'cfg', section: 'trust', key: 'os_version', type: 'raw', label: 'os_version' },
-    { file: 'cfg', section: 'trust', key: 'security_patch', type: 'str', label: 'security_patch',
-      options: ['auto', 'latest'], hint: 'auto = keep build.prop, latest = 5th of this month, or YYYY-MM-DD. Hot-applied, no restart.',
-      validate: (v) => /^(auto|latest|\d{4}-\d{2}-\d{2})$/.test(v) ? '' : 'use auto, latest or YYYY-MM-DD' },
-    { file: 'cfg', section: 'trust', key: 'vb_key', type: 'str', label: 'vb_key', options: ['auto', 'random'],
-      hint: 'auto, random or 64 hex chars. Going random -> auto needs a reboot.',
-      validate: (v) => /^(auto|random|[0-9a-fA-F]{64})$/.test(v) ? '' : 'use auto, random or 64 hex chars' },
-    { file: 'cfg', section: 'trust', key: 'vb_hash', type: 'str', label: 'vb_hash', options: ['auto', 'random'],
-      hint: 'auto, random or 64 hex chars. Going random -> auto needs a reboot.',
-      validate: (v) => /^(auto|random|[0-9a-fA-F]{64})$/.test(v) ? '' : 'use auto, random or 64 hex chars' },
-    { file: 'cfg', section: 'trust', key: 'verified_boot_state', type: 'bool', label: 'verified_boot_state' },
-    { file: 'cfg', section: 'trust', key: 'device_locked', type: 'bool', label: 'device_locked' },
+    { file: 'cfg', section: 'trust', key: 'os_version', type: 'raw' },
+    { file: 'cfg', section: 'trust', key: 'security_patch', type: 'str', options: ['auto', 'latest'], hintKey: 'hint.securityPatch', validate: patchOk },
+    { file: 'cfg', section: 'trust', key: 'vb_key', type: 'str', options: ['auto', 'random'], hintKey: 'hint.vb', validate: vbOk },
+    { file: 'cfg', section: 'trust', key: 'vb_hash', type: 'str', options: ['auto', 'random'], hintKey: 'hint.vb', validate: vbOk },
+    { file: 'cfg', section: 'trust', key: 'verified_boot_state', type: 'bool' },
+    { file: 'cfg', section: 'trust', key: 'device_locked', type: 'bool' },
   ];
 
-  const DEVICE = ['brand', 'device', 'product', 'manufacturer', 'model', 'serial'].map((k) =>
-    ({ file: 'cfg', section: 'device', key: k, type: 'str', label: k }))
-    .concat([{ file: 'cfg', section: 'device', key: 'overrideTelephonyProperties', type: 'bool', label: 'overrideTelephonyProperties' }])
-    .concat(['meid', 'imei', 'imei2'].map((k) => ({ file: 'cfg', section: 'device', key: k, type: 'str', label: k })));
+  const DEVICE = ['brand', 'device', 'product', 'manufacturer', 'model', 'serial']
+    .map((k) => ({ file: 'cfg', section: 'device', key: k, type: 'str' }))
+    .concat([{ file: 'cfg', section: 'device', key: 'overrideTelephonyProperties', type: 'bool' }])
+    .concat(['meid', 'imei', 'imei2'].map((k) => ({ file: 'cfg', section: 'device', key: k, type: 'str' })));
 
   const FILTER = [
-    { file: 'inj', section: 'main', key: 'enabled', type: 'bool', label: 'Injector enabled' },
-    { file: 'inj', section: 'main', key: 'log_level', type: 'str', label: 'log_level', options: ['error', 'warn', 'info', 'debug', 'trace'] },
-    { file: 'inj', section: 'filter', key: 'enabled', type: 'bool', label: 'Filter enabled' },
-    { file: 'inj', section: 'filter', key: 'deny_packages', type: 'list', label: 'deny_packages' },
-    { file: 'inj', section: 'filter', key: 'block_android_package', type: 'bool', label: 'block_android_package' },
-    { file: 'inj', section: 'filter', key: 'allow_unknown_package', type: 'bool', label: 'allow_unknown_package',
-      hint: 'Let callers whose package cannot be resolved pass the filter.' },
+    { file: 'inj', section: 'main', key: 'enabled', type: 'bool', labelKey: 'field.injectorEnabled' },
+    { file: 'inj', section: 'main', key: 'log_level', type: 'str', options: LOG_LEVELS, validate: (v) => LOG_LEVELS.includes(v) ? '' : 'val.logLevel' },
+    { file: 'inj', section: 'filter', key: 'enabled', type: 'bool', labelKey: 'field.filterEnabled' },
+    { file: 'inj', section: 'filter', key: 'deny_packages', type: 'list' },
+    { file: 'inj', section: 'filter', key: 'block_android_package', type: 'bool' },
+    { file: 'inj', section: 'filter', key: 'allow_unknown_package', type: 'bool', hintKey: 'hint.allowUnknown' },
   ];
 
   const INTERCEPT = ['get_security_level', 'get_key_entry', 'update_subcomponent', 'list_entries', 'delete_key',
     'grant', 'ungrant', 'get_number_of_entries', 'list_entries_batched', 'get_supplementary_attestation_info']
-    .map((k) => ({ file: 'inj', section: 'intercept', key: k, type: 'bool', label: k }));
+    .map((k) => ({ file: 'inj', section: 'intercept', key: k, type: 'bool' }));
 
-  // ---------- tabs ----------
-  let appCache = null;
+  // ---------- installed apps (same data as RKP-Mfr-Auto-Match: install time and last used) ----------
+  const APPS_AWK = String.raw`$1=="U"{gsub(/\r/,"",$2); if($2!="")u[$2]=1; next}
+$1=="I"{p=$3; sub(/^\/data\/user\/0\//,"",p); if(p!=""&&$2+0>it[p]+0)it[p]=$2+0; next}
+$1=="L"{p=$3; sub(/^\/data\/user\/0\//,"",p); sub(/\/.*$/,"",p); if(p!=""&&$2+0>ut[p]+0)ut[p]=$2+0; next}
+$1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?ut[p]:i; printf "%s|%s|%d|%d\n",p,((p in u)?"user":"sys"),i,x}`;
+  const APPS_CMD =
+    "{ pm list packages -3 2>/dev/null | sed -n 's/^package:/U|/p'; " +
+    "stat -c 'I|%Y|%n' /data/user/0/* 2>/dev/null; " +
+    "stat -c 'L|%Y|%n' /data/user/0/*/cache /data/user/0/*/code_cache /data/user/0/*/shared_prefs /data/user/0/*/databases 2>/dev/null; " +
+    "pm list packages 2>/dev/null | sed -n 's/^package:/A|/p' | sort -u; } | awk -F'|' '" + APPS_AWK + "'";
+
+  let appCache = null; // null = not loaded, [] = loaded (maybe empty)
   async function loadApps() {
     if (appCache) return appCache;
-    const [all, user] = await Promise.all([sh('pm list packages'), sh('pm list packages -3')]);
-    const parse = (s) => s.split('\n').map((l) => l.replace(/^package:/, '').trim()).filter(Boolean);
-    const u = new Set(parse(user.out));
-    appCache = parse(all.out).sort().map((p) => ({ pkg: p, user: u.has(p) }));
+    const r = await sh(APPS_CMD);
+    if (!r.ok && !r.out) return null;
+    appCache = r.out.split('\n').filter(Boolean).map((line) => {
+      const p = line.split('|');
+      return { pkg: p[0], type: p[1] || 'user', installTs: parseInt(p[2] || '0', 10) || 0, usedTs: parseInt(p[3] || '0', 10) || 0 };
+    }).filter((a) => a.pkg);
     return appCache;
   }
 
+  const appUi = { search: '', showSystem: false, sortKey: 'selected', asc: true };
+
+  // ---------- tabs ----------
   function tabTargets() {
     const wrap = h('div');
-    let list = T.getArray(state.inj, '', 'scoop');
-    const missing = list === null;
-    list = (list || []).slice();
-    wrap.appendChild(h('p', { class: 'note' }, 'Only packages in this list are intercepted by OMK (the "scoop" list in injector.toml). Per-package [scoop.*] tables are left untouched.' +
-      (missing ? ' No scoop list found yet; saving will create one.' : '')));
+    const stored = T.getArray(state.inj, '', 'scoop');
+    const list = (stored || []).slice();
+    let baseline = JSON.stringify(list);
 
-    const chips = h('div', { class: 'chips' });
-    function drawChips() {
-      chips.textContent = '';
-      if (!list.length) chips.appendChild(h('span', { class: 'dim' }, 'No packages'));
-      list.forEach((p, i) => chips.appendChild(h('span', { class: 'chip' }, p,
-        h('button', { class: 'x', 'aria-label': 'remove', onclick: () => { list.splice(i, 1); drawChips(); } }, '×'))));
-    }
-    drawChips();
-    wrap.appendChild(chips);
+    const unsaved = h('span', { class: 'unsaved' });
+    const refreshDirty = () => { unsaved.textContent = JSON.stringify(list) === baseline ? '' : t('targets.unsaved'); };
 
     const input = h('input', { type: 'text', placeholder: 'com.example.app', autocapitalize: 'off', spellcheck: 'false' });
+    const countEl = h('span', {}, t('targets.loading'));
+    const container = h('div', { class: 'app-list' });
+
     const add = (p) => {
       p = p.trim();
-      if (!T.PKG_RE.test(p)) { toast('Invalid package name', true); return; }
-      if (list.includes(p)) { toast('Already in list'); return; }
-      list.push(p); drawChips();
+      if (!T.PKG_RE.test(p)) { toast(t('toast.invalidPkg'), true); return; }
+      if (list.includes(p)) { toast(t('toast.alreadyInList')); return; }
+      list.push(p); refreshDirty(); draw();
     };
-    wrap.appendChild(h('div', { class: 'addrow' }, input, h('button', { class: 'btn', onclick: () => { add(input.value); input.value = ''; } }, 'Add')));
 
-    wrap.appendChild(h('div', { class: 'presets' }, h('span', { class: 'dim' }, 'Quick add: '),
-      ...['com.google.android.gms', 'com.google.android.gsf', 'com.android.vending', 'io.github.vvb2060.keyattestation']
-        .map((p) => h('button', { class: 'btn small', onclick: () => add(p) }, p.split('.').pop()))));
+    const draw = () => {
+      if (appCache === null) { container.textContent = ''; return; }
+      const map = new Map();
+      appCache.forEach((a) => { if (appUi.showSystem || a.type === 'user' || list.includes(a.pkg)) map.set(a.pkg, a); });
+      list.forEach((p) => { if (!map.has(p)) map.set(p, { pkg: p, type: 'user', installTs: 0, usedTs: 0, missing: true }); });
+      const s = appUi.search.trim().toLowerCase();
+      const dir = appUi.asc ? 1 : -1;
+      const items = Array.from(map.values()).filter((a) => !s || a.pkg.toLowerCase().includes(s)).sort((a, b) => {
+        if (appUi.sortKey === 'selected') {
+          const x = list.includes(a.pkg), y = list.includes(b.pkg);
+          if (x !== y) return (x ? -1 : 1) * dir;
+        } else if (appUi.sortKey === 'install' && a.installTs !== b.installTs) return (a.installTs - b.installTs) * dir;
+        else if (appUi.sortKey === 'used' && a.usedTs !== b.usedTs) return (a.usedTs - b.usedTs) * dir;
+        else if (appUi.sortKey === 'name') return a.pkg.localeCompare(b.pkg) * dir;
+        return a.pkg.localeCompare(b.pkg);
+      });
+      countEl.textContent = t('targets.count', { n: items.length, e: list.length });
+      container.textContent = '';
+      if (!items.length) { container.appendChild(h('div', { class: 'setting-desc' }, t('targets.noMatch'))); return; }
+      items.forEach((a) => {
+        const cb = h('input', { type: 'checkbox' });
+        cb.checked = list.includes(a.pkg);
+        cb.addEventListener('change', () => {
+          const i = list.indexOf(a.pkg);
+          if (cb.checked && i < 0) list.push(a.pkg);
+          if (!cb.checked && i >= 0) list.splice(i, 1);
+          refreshDirty();
+          countEl.textContent = t('targets.count', { n: items.length, e: list.length });
+        });
+        const badges = [];
+        if (a.type === 'sys') badges.push(h('span', { class: 'pill info' }, t('targets.system')));
+        if (a.missing) badges.push(h('span', { class: 'pill warn' }, t('targets.notInstalled')));
+        container.appendChild(h('div', { class: 'app-item' },
+          h('div', { class: 'info' }, h('div', { class: 'app-pkg' }, a.pkg), badges.length ? h('div', { class: 'badges' }, ...badges) : null),
+          h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }))));
+      });
+    };
 
-    // installed apps picker
-    const pick = h('div', { class: 'picker' });
-    const search = h('input', { type: 'text', placeholder: 'Search installed apps…', autocapitalize: 'off' });
-    const userOnly = h('input', { type: 'checkbox' });
-    userOnly.checked = true;
-    const results = h('div', { class: 'results' });
-    async function draw() {
-      const apps = await loadApps();
-      const s = search.value.trim().toLowerCase();
-      results.textContent = '';
-      apps.filter((a) => (!userOnly.checked || a.user) && (!s || a.pkg.toLowerCase().includes(s))).slice(0, 80)
-        .forEach((a) => results.appendChild(h('button', { class: 'item' + (list.includes(a.pkg) ? ' on' : ''),
-          onclick: () => { add(a.pkg); draw(); } }, a.pkg)));
-      if (!results.children.length) results.appendChild(h('span', { class: 'dim' }, 'No match'));
-    }
-    search.addEventListener('input', draw);
-    userOnly.addEventListener('change', draw);
-    pick.appendChild(search);
-    pick.appendChild(h('label', { class: 'inline small' }, userOnly, ' User apps only'));
-    pick.appendChild(results);
-    wrap.appendChild(h('details', { ontoggle: (e) => { if (e.target.open) draw(); } }, h('summary', {}, 'Pick from installed apps'), pick));
-
+    // card 1: note, manual add, quick add, actions
     const save = h('button', { class: 'btn primary', onclick: async () => {
       const next = T.set(state.inj, '', 'scoop', T.arrayLiteral(list, true));
       const r = await writeFile(INJ, next);
-      if (!r.ok) { toast('Write failed: ' + r.err, true); return; }
-      state.inj = next; toast('Saved. Restart injector to apply.'); }}, 'Save target list');
-    wrap.appendChild(h('div', { class: 'actions' }, save, h('button', { class: 'btn', onclick: () => restart('injector') }, 'Restart injector')));
+      if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); return; }
+      state.inj = next;
+      baseline = JSON.stringify(list);
+      refreshDirty();
+      toast(t('toast.targetsSaved'));
+    } }, t('targets.save'));
+
+    wrap.appendChild(h('div', { class: 'card' },
+      h('p', { class: 'note' }, t('targets.note') + (stored === null ? ' ' + t('targets.noList') : '')),
+      h('div', { class: 'card-title' }, t('targets.manual')),
+      h('div', { class: 'addrow' }, input, h('button', { class: 'btn', onclick: () => { add(input.value); input.value = ''; } }, t('btn.add'))),
+      h('div', { class: 'presets' }, h('span', { class: 'dim' }, t('targets.quick')),
+        ...['com.google.android.gms', 'com.google.android.gsf', 'com.android.vending', 'io.github.vvb2060.keyattestation']
+          .map((p) => h('button', { class: 'btn small', onclick: () => add(p) }, p.split('.').pop()))),
+      h('div', { class: 'actions' }, save, restartInjectorBtn(), unsaved)));
+
+    // card 2: app list
+    const search = h('input', { type: 'search', class: 'search-input', placeholder: t('targets.search'), autocapitalize: 'off', spellcheck: 'false' });
+    search.value = appUi.search;
+    search.addEventListener('input', () => { appUi.search = search.value; draw(); });
+    const sys = h('input', { type: 'checkbox' });
+    sys.checked = appUi.showSystem;
+    sys.addEventListener('change', () => { appUi.showSystem = sys.checked; draw(); });
+    const sortSel = h('select', { 'aria-label': t('targets.sortDir') },
+      ...['selected', 'name', 'install', 'used'].map((k) => h('option', { value: k }, t('targets.sort.' + k))));
+    sortSel.value = appUi.sortKey;
+    const dirBtn = h('button', { class: 'sort-dir-btn', 'aria-label': t('targets.sortDir') }, appUi.asc ? '↑' : '↓');
+    sortSel.addEventListener('change', () => {
+      appUi.sortKey = sortSel.value;
+      appUi.asc = appUi.sortKey === 'selected' || appUi.sortKey === 'name';
+      dirBtn.textContent = appUi.asc ? '↑' : '↓';
+      draw();
+    });
+    dirBtn.addEventListener('click', () => { appUi.asc = !appUi.asc; dirBtn.textContent = appUi.asc ? '↑' : '↓'; draw(); });
+
+    wrap.appendChild(h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, t('targets.listTitle')),
+      search,
+      h('div', { class: 'filter-row' }, countEl, h('label', {}, h('span', {}, t('targets.showSystem')), sys)),
+      h('div', { class: 'sort-row' }, sortSel, dirBtn),
+      container));
+
+    loadApps().then((apps) => {
+      if (apps === null) { countEl.textContent = t('targets.couldNotList'); appCache = null; return; }
+      draw();
+    });
     return wrap;
   }
 
   function tabMain() {
-    return h('div', {}, h('p', { class: 'note' }, 'config.toml [main].'),
-      buildForm(MAIN, h('button', { class: 'btn', onclick: () => restart('keymint') }, 'Restart keymint')));
+    return h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn()));
   }
   function tabTrust() {
-    return h('div', {}, h('p', { class: 'note' }, 'config.toml [trust]. crypto seeds are intentionally not editable here; use Raw if you really must.'),
-      buildForm(TRUST, h('button', { class: 'btn', onclick: () => restart('keymint') }, 'Restart keymint')));
+    return h('div', { class: 'card' }, h('p', { class: 'note' }, t('trust.note')), buildForm(TRUST, restartKeymintBtn()));
   }
   function tabDevice() {
-    return h('div', {}, h('p', { class: 'note' }, 'config.toml [device] identity values.'),
-      buildForm(DEVICE, h('button', { class: 'btn', onclick: () => restart('keymint') }, 'Restart keymint')));
+    return h('div', { class: 'card' }, h('p', { class: 'note' }, t('device.note')), buildForm(DEVICE, restartKeymintBtn()));
   }
   function tabFilter() {
-    const adv = h('details', {}, h('summary', {}, 'Intercepted calls (advanced)'),
-      h('p', { class: 'note warn' }, 'Leave these on unless you know what each does.'), buildForm(INTERCEPT));
-    return h('div', {}, h('p', { class: 'note' }, 'injector.toml [main], [filter] and [intercept].'),
-      buildForm(FILTER, h('button', { class: 'btn', onclick: () => restart('injector') }, 'Restart injector')), adv);
+    const adv = h('details', {}, h('summary', {}, t('filter.intercept')),
+      h('p', { class: 'note warn' }, t('filter.interceptWarn')), buildForm(INTERCEPT));
+    return h('div', {},
+      h('div', { class: 'card' }, h('p', { class: 'note' }, t('filter.note')), buildForm(FILTER, restartInjectorBtn())),
+      h('div', { class: 'card' }, adv));
   }
 
-  // Keybox: OMK reads /data/misc/keystore/omk/keybox.xml (TEE) and the optional
-  // keybox_strongbox.xml. StrongBox follows the TEE keybox while that file is absent.
+  // Keybox: OMK reads keybox.xml (TEE) and the optional keybox_strongbox.xml.
+  // StrongBox follows the TEE keybox while that file is absent.
   function tabKeybox() {
     const wrap = h('div');
-    wrap.appendChild(h('p', { class: 'note' }, 'TEE uses keybox.xml. StrongBox can have its own keybox_strongbox.xml; without it StrongBox follows the TEE keybox. ' +
-      'OMK watches both files and reloads on change, no restart needed. Files are replaced in one step and the old one is backed up. Keybox content is never shown back.'));
-    const retire = T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys');
-    wrap.appendChild(h('p', { class: 'note warn' }, retire === false
-      ? 'Key retirement is off: existing keys stay usable after a keybox change.'
-      : 'Key retirement is on (default): changing a keybox deletes keys attested under the old identity, so apps may need to re-register. Change it in the Main tab.'));
-    const body = h('div');
-    wrap.appendChild(body);
+    wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
+      h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
 
     const slots = [
-      { id: 'tee', title: 'TEE keybox', path: KB_TEE },
-      { id: 'sb', title: 'StrongBox keybox (optional)', path: KB_SB },
+      { id: 'tee', title: t('keybox.tee'), path: KB_TEE },
+      { id: 'sb', title: t('keybox.sb'), path: KB_SB },
     ];
     slots.forEach((slot) => {
-      const status = h('small', { class: 'dim' }, 'Checking…');
-      const xml = h('textarea', { rows: '5', placeholder: 'Paste keybox.xml here', spellcheck: 'false', autocapitalize: 'off' });
+      const status = h('small', { class: 'dim' }, t('keybox.checking'));
+      const xml = h('textarea', { rows: '5', placeholder: t('keybox.paste'), spellcheck: 'false', autocapitalize: 'off', class: 'mono' });
       const refresh = async () => {
         const r = await sh('stat -c "%s bytes, modified %y" ' + q(slot.path));
         status.textContent = r.ok
-          ? 'Present: ' + r.out.trim().split('.')[0]
-          : (slot.id === 'sb' ? 'Not set: StrongBox follows the TEE keybox' : 'No file yet (OMK seeds a bundled template on start)');
+          ? t('keybox.present', { info: r.out.trim().split('.')[0] })
+          : t(slot.id === 'sb' ? 'keybox.sbNone' : 'keybox.teeNone');
       };
-      const install = confirmBtn('Install', 'btn primary', async () => {
+      const install = confirmBtn(t('btn.install'), 'btn primary', async () => {
         const x = xml.value.trim();
-        if (!/<AndroidAttestation[\s>]/.test(x) || !/<Keybox[\s>]/.test(x)) { toast('That does not look like a keybox.xml', true); return; }
+        if (!/<AndroidAttestation[\s>]/.test(x) || !/<Keybox[\s>]/.test(x)) { toast(t('keybox.badXml'), true); return; }
         const r = await atomicReplace(slot.path, "echo '" + b64(x + '\n') + "' | base64 -d");
-        if (!r.ok) { toast('Install failed: ' + r.err, true); return; }
+        if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
         xml.value = '';
-        toast('Installed. OMK reloads it automatically.');
+        toast(t('keybox.installed'));
         refresh();
       });
       const actions = h('div', { class: 'actions' }, install);
       if (slot.id === 'sb') {
-        actions.appendChild(confirmBtn('Remove (follow TEE)', 'btn', async () => {
-          const name = 'keybox_strongbox.xml';
-          const ts = new Date().toISOString().replace(/[:.]/g, '-');
-          const r = await sh('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; [ -f ' + q(KB_SB) + ' ] || exit 3; cp ' + q(KB_SB) + ' ' + q(BK + '/' + name + '.' + ts) + ' && rm -f ' + q(KB_SB));
-          if (!r.ok) { toast('Nothing to remove or failed', true); return; }
-          toast('StrongBox keybox removed, now follows TEE.');
+        actions.appendChild(confirmBtn(t('keybox.remove'), 'btn', async () => {
+          const r = await sh('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; [ -f ' + q(KB_SB) + ' ] || exit 3; cp ' + q(KB_SB) + ' ' + q(BK + '/keybox_strongbox.xml.' + stamp()) + ' && rm -f ' + q(KB_SB));
+          if (!r.ok) { toast(t('keybox.removeFailed'), true); return; }
+          toast(t('keybox.removed'));
           refresh();
         }));
       }
-      body.appendChild(h('div', { class: 'card' }, h('h3', {}, slot.title), h('small', { class: 'mono' }, slot.path), h('br'), status, xml, actions));
+      wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, slot.title), h('div', { class: 'mono dim' }, slot.path), status, h('div', { style: 'height:8px' }), xml, actions));
       refresh();
     });
     return wrap;
   }
 
   function tabRaw() {
-    const wrap = h('div');
-    wrap.appendChild(h('p', { class: 'note warn' }, 'Edit the files directly. An invalid config.toml makes OMK reset it to defaults (the broken file is kept as .bak). A backup is made on every save.'));
+    const wrap = h('div', { class: 'card' });
+    wrap.appendChild(h('p', { class: 'note warn' }, t('raw.warn')));
     const sel = h('select', {}, h('option', { value: 'cfg' }, 'config.toml'), h('option', { value: 'inj' }, 'injector.toml'));
     const ta = h('textarea', { rows: '18', class: 'mono', spellcheck: 'false', autocapitalize: 'off' });
     const load = () => { ta.value = sel.value === 'cfg' ? state.cfg : state.inj; };
     sel.addEventListener('change', load); load();
-    const save = confirmBtn('Save file', 'btn primary', async () => {
+    const save = confirmBtn(t('btn.saveFile'), 'btn primary', async () => {
       const k = sel.value, path = k === 'cfg' ? CFG : INJ;
       const r = await writeFile(path, ta.value.replace(/\r\n/g, '\n'));
-      if (!r.ok) { toast('Write failed: ' + r.err, true); return; }
-      state[k] = ta.value; toast('Saved');
+      if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); return; }
+      state[k] = ta.value; toast(t('toast.saveFileDone'));
     });
-    wrap.appendChild(sel); wrap.appendChild(ta);
+    wrap.appendChild(sel); wrap.appendChild(h('div', { style: 'height:8px' })); wrap.appendChild(ta);
     wrap.appendChild(h('div', { class: 'actions' }, save));
     return wrap;
   }
 
   function tabTools() {
     const wrap = h('div');
-    wrap.appendChild(h('h3', {}, 'Restart'));
-    wrap.appendChild(h('div', { class: 'actions' },
-      h('button', { class: 'btn', onclick: () => restart('keymint') }, 'keymint'),
-      h('button', { class: 'btn', onclick: () => restart('injector') }, 'injector'),
-      h('button', { class: 'btn', onclick: () => restart('all') }, 'both')));
-    wrap.appendChild(h('p', { class: 'note' }, 'Most changes only need a restart. A reboot is only needed after switching vb_key / vb_hash away from "random".'));
-    wrap.appendChild(h('div', { class: 'actions' }, confirmBtn('Reboot device', 'btn', () => { sh('reboot'); })));
-    wrap.appendChild(h('h3', {}, 'Backups'));
+    wrap.appendChild(h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, t('tools.restart')),
+      h('div', { class: 'actions', style: 'margin-top:0' },
+        h('button', { class: 'btn', onclick: () => restart('keymint') }, t('btn.keymint')),
+        h('button', { class: 'btn', onclick: () => restart('injector') }, t('btn.injector')),
+        h('button', { class: 'btn', onclick: () => restart('all') }, t('btn.both'))),
+      h('p', { class: 'note', style: 'margin-top:10px' }, t('tools.rebootNote')),
+      h('div', { class: 'actions', style: 'margin-top:0' }, confirmBtn(t('btn.rebootDevice'), 'btn', () => { sh('reboot'); }))));
+
     const list = h('div', { class: 'results' });
-    wrap.appendChild(list);
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('tools.backups')), list,
+      h('p', { class: 'note', style: 'margin-top:10px' }, t('tools.backupNote', { dir: BK }))));
     (async () => {
       const r = await sh('ls -1t ' + q(BK) + ' 2>/dev/null | head -40');
       const files = r.out.split('\n').map((s) => s.trim()).filter(Boolean);
-      if (!files.length) { list.appendChild(h('span', { class: 'dim' }, 'No backups yet')); return; }
+      if (!files.length) { list.appendChild(h('span', { class: 'dim' }, t('tools.noBackups'))); return; }
       files.forEach((f) => {
         const base = f.replace(/\.\d{4}-.*$/, '');
         const target = { 'config.toml': CFG, 'injector.toml': INJ, 'keybox.xml': KB_TEE, 'keybox_strongbox.xml': KB_SB }[base] || null;
-        const row = h('div', { class: 'brow' }, h('span', { class: 'mono small' }, f));
-        if (target) row.appendChild(confirmBtn('Restore', 'btn small', async () => {
+        const row = h('div', { class: 'brow' }, h('span', { class: 'mono' }, f));
+        if (target) row.appendChild(confirmBtn(t('btn.restore'), 'btn small', async () => {
           const rr = await atomicReplace(target, 'cat ' + q(BK + '/' + f));
-          if (!rr.ok) { toast('Restore failed: ' + rr.err, true); return; }
-          await loadAll(); toast('Restored ' + base); render();
+          if (!rr.ok) { toast(t('toast.restoreFailed', { err: rr.err }), true); return; }
+          await loadAll(); toast(t('toast.restored', { name: base })); render();
         }));
         list.appendChild(row);
       });
     })();
-    wrap.appendChild(h('p', { class: 'note' }, 'Backups live in ' + BK + ' (mode 700 folder). Keybox backups are stored there too and contain private keys, treat them like a password.'));
     return wrap;
   }
 
-  async function restart(which) {
-    const r = await sh('resetprop persist.sys.omk.restart.' + which + ' 1 || touch /data/adb/omk/restart.' + which);
-    toast(r.ok ? 'Restart requested: ' + which : 'Failed: ' + r.err, !r.ok);
+  // ---------- settings: language, theme, links ----------
+  function applyTheme(theme) {
+    const valid = ['system', 'light', 'dark', 'amoled'];
+    const chosen = valid.includes(theme) ? theme : 'system';
+    document.documentElement.setAttribute('data-theme', chosen);
+    try { localStorage.setItem(THEME_KEY, chosen); } catch (e) { /* ignore */ }
+    return chosen;
+  }
+
+  function applyStaticI18n() {
+    document.title = t('app.title');
+    document.querySelectorAll('[data-i18n]').forEach((n) => { n.textContent = t(n.getAttribute('data-i18n')); });
+  }
+
+  function tabSettings() {
+    const wrap = h('div');
+
+    const langOpts = [['system', 'swatch swatch-system'], ['en'], ['zh'], ['id']];
+    const langGrid = h('div', { class: 'theme-grid' });
+    langOpts.forEach(([code, swatch]) => {
+      const b = h('button', { type: 'button', class: 'theme-opt' + (I.getMode() === code ? ' active' : '') },
+        swatch ? h('span', { class: swatch }) : null, h('span', {}, t('lang.' + code)));
+      b.addEventListener('click', () => {
+        I.setMode(code);
+        applyStaticI18n();
+        render();
+        toast(t('toast.langUpdated'));
+      });
+      langGrid.appendChild(b);
+    });
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.langCard')),
+      h('div', { class: 'setting-desc' }, t('settings.langDesc')), langGrid));
+
+    const current = document.documentElement.getAttribute('data-theme') || 'system';
+    const themeGrid = h('div', { class: 'theme-grid' });
+    ['system', 'light', 'dark', 'amoled'].forEach((code) => {
+      const b = h('button', { type: 'button', class: 'theme-opt' + (current === code ? ' active' : '') },
+        h('span', { class: 'swatch swatch-' + code }), h('span', {}, t('theme.' + code)));
+      b.addEventListener('click', () => {
+        applyTheme(code);
+        themeGrid.querySelectorAll('.theme-opt').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        toast(t('toast.themeUpdated'));
+      });
+      themeGrid.appendChild(b);
+    });
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.themeCard')),
+      h('div', { class: 'setting-desc' }, t('settings.themeDesc')), themeGrid));
+
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.linksCard')),
+      h('div', { class: 'setting-desc' }, t('settings.linksDesc')),
+      h('div', { class: 'actions', style: 'margin-top:0' },
+        h('button', { class: 'btn primary', onclick: () => openExternal(REPO_URL) }, t('link.repo')),
+        h('button', { class: 'btn', onclick: () => openExternal(UPSTREAM_URL) }, t('link.upstream')),
+        h('button', { class: 'btn', onclick: () => openExternal(USER_URL) }, t('link.profile')))));
+    return wrap;
   }
 
   // ---------- shell ----------
   const TABS = [
-    ['targets', 'Targets', tabTargets], ['main', 'Main', tabMain], ['trust', 'Trust', tabTrust], ['device', 'Device', tabDevice],
-    ['filter', 'Filter', tabFilter], ['keybox', 'Keybox', tabKeybox], ['raw', 'Raw', tabRaw], ['tools', 'Tools', tabTools],
+    ['targets', tabTargets], ['main', tabMain], ['trust', tabTrust], ['device', tabDevice],
+    ['filter', tabFilter], ['keybox', tabKeybox], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
   ];
   let active = 'targets';
 
@@ -451,25 +574,32 @@
     const nav = document.getElementById('nav');
     const main = document.getElementById('main');
     nav.textContent = '';
-    TABS.forEach(([id, label]) => nav.appendChild(h('button', { class: id === active ? 'on' : '', onclick: () => { active = id; render(); } }, label)));
+    TABS.forEach(([id]) => nav.appendChild(h('button', { class: id === active ? 'on' : '', onclick: () => { active = id; render(); } }, t('tab.' + id))));
     main.textContent = '';
     const banner = document.getElementById('banner');
     banner.textContent = '';
     banner.className = '';
     if (!state.cfgOk || !state.injOk) {
-      banner.appendChild(h('div', {}, 'Cannot read ' + (!state.cfgOk ? 'config.toml ' : '') + (!state.injOk ? 'injector.toml ' : '') +
-        'in ' + OMK + '. Is Oh My Keymint installed and booted once? Missing files are created on save.'));
+      const files = (!state.cfgOk ? 'config.toml ' : '') + (!state.injOk ? 'injector.toml' : '');
+      banner.appendChild(h('div', {}, t('banner.cannotRead', { files: files.trim(), dir: OMK })));
       banner.className = 'show';
     }
     if (state.needReboot) {
-      banner.appendChild(h('div', { class: 'actions' }, h('span', {}, 'A reboot is needed for your last change to fully apply.'),
-        confirmBtn('Reboot now', 'btn small', () => { sh('reboot'); })));
+      banner.appendChild(h('div', { class: 'actions' }, h('span', {}, t('banner.reboot')),
+        confirmBtn(t('btn.rebootNow'), 'btn small', () => { sh('reboot'); })));
       banner.className = 'show';
     }
-    main.appendChild(TABS.find((t) => t[0] === active)[2]());
+    main.appendChild(TABS.find((x) => x[0] === active)[1]());
+    const on = nav.querySelector('.on');
+    if (on && on.scrollIntoView) { try { on.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* ignore */ } }
   }
 
   (async function init() {
+    I.init();
+    let theme = 'system';
+    try { theme = localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { /* ignore */ }
+    applyTheme(theme);
+    applyStaticI18n();
     await loadAll();
     render();
   })();

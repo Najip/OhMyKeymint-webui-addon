@@ -1,0 +1,69 @@
+# OMK Control
+
+[English](README.md) | [简体中文](README.zh-CN.md) | **Bahasa Indonesia**
+
+Addon WebUI KernelSU kecil untuk [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK). Ini modul terpisah dan hanya membaca serta menulis file konfigurasi milik OMK:
+
+- `/data/misc/keystore/omk/config.toml` (nilai trust, identitas perangkat)
+- `/data/misc/keystore/omk/injector.toml` (daftar target scoop, filter, intercept)
+
+Komentar dan kunci yang tidak dikenal UI tetap dipertahankan. Setiap penyimpanan membuat cadangan berstempel waktu di `/data/adb/omk_control/backup`.
+
+## Tab
+
+| Tab | Fungsi |
+| --- | --- |
+| Target | Edit daftar `scoop` lewat daftar aplikasi terpasang (cari, tampilkan aplikasi sistem, urut berdasarkan terpilih / nama / waktu pasang / terakhir dipakai) atau lewat nama paket |
+| Utama | `log_level`, `retire_stale_keybox_bound_keys`, `force_skip_system_biometric_hat_verification` |
+| Kepercayaan | `security_patch`, `vb_key`, `vb_hash`, `verified_boot_state`, `device_locked`, `os_version` |
+| Perangkat | Nilai identitas `[device]` |
+| Filter | `[main]`, `[filter]`, `[intercept]` milik injector |
+| Keybox | Pasang `keybox.xml` TEE dan `keybox_strongbox.xml` terpisah (opsional), atau hapus yang StrongBox agar mengikuti TEE |
+| Mentah | Edit salah satu file sebagai teks |
+| Alat | Restart keymint / injector, pulihkan cadangan |
+| Pengaturan | Bahasa (Sistem, English, 简体中文, Bahasa Indonesia), tema warna (Sistem, Terang, Gelap, AMOLED), tautan |
+
+## Pemasangan
+
+1. Ambil zip dari GitHub Actions atau rilis (lihat Build dan rilis), atau jalankan `./build.sh` secara lokal.
+2. Flash zip di KernelSU (atau Magisk dengan host WebUI seperti WebUI X). Terpasang secara hot: WebUI langsung tersedia setelah pemasangan pertama tanpa reboot, dan pembaruan juga berlaku langsung.
+3. Buka WebUI modul dari daftar modul.
+
+## Bahasa
+
+WebUI mengikuti bahasa sistem secara bawaan: English, Mandarin (简体中文) atau Indonesia (Bahasa Indonesia). Pilih manual di Pengaturan. English adalah cadangan.
+
+## Catatan
+
+- Jalur keybox adalah milik OMK: `/data/misc/keystore/omk/keybox.xml` (TEE) dan `/data/misc/keystore/omk/keybox_strongbox.xml` (StrongBox, opsional, ditambahkan upstream di qwq233/OhMyKeymint@24f0c8c "allow to set separate strongbox keybox"). Tanpa file StrongBox, StrongBox mengikuti keybox TEE. OMK memantau kedua file dan memuat ulang saat berubah.
+- Keybox diganti secara atomik (file sementara di folder yang sama, lalu satu kali rename) dan file lama dicadangkan dulu. Isi tidak pernah ditampilkan kembali. Cadangan berisi kunci privat, jadi folder cadangan bermode 700.
+- Dengan `retire_stale_keybox_bound_keys` aktif (bawaan OMK), mengganti keybox yang berlaku menghapus kunci yang diatestasi dengan identitas lama, sehingga aplikasi mungkin perlu mendaftar ulang. Tab Keybox menampilkan pengaturan saat ini.
+- `root_kek_seed` dan `kak_seed` sengaja tidak ditampilkan di formulir.
+- Restart keymint/injector memakai properti `persist.sys.omk.restart.*` sesuai dokumentasi OMK, dengan file penanda `/data/adb/omk/restart.*` sebagai cadangan.
+- Jalankan tes helper dengan `node tests/toml.test.js && node tests/i18n.test.js` (CI juga menjalankannya).
+
+Versi awal, coba dulu di perangkat cadangan.
+
+## Reboot
+
+Tidak ada yang di modul ini memerlukan reboot untuk dipasang atau dipakai. Perubahan konfigurasi berlaku lewat tombol restart. Satu-satunya kasus yang memerlukan reboot adalah mengganti `vb_key` atau `vb_hash` dari `random`; UI menampilkan banner Reboot setelah menyimpannya.
+
+## Hot install
+
+Modul tidak punya pustaka native, skrip boot, atau mount. `customize.sh` menukar WebUI ke `/data/adb/modules/omk_control` lewat folder staging (WebUI lama tetap ada jika penukaran gagal), menulis `module.prop` terakhir, lalu menghapus penanda pembaruan tertunda milik manajer. Jika salinan langsung gagal, ia memberi tahu dan meminta reboot. Pendekatannya sama dengan RKP-Mfr-Auto-Match.
+
+## Build dan rilis
+
+Struktur: modul yang bisa di-flash ada di `module/`, skrip CI di `.github/`.
+
+| Pemicu | Hasil |
+| --- | --- |
+| Push ke `main` atau pull request | Build canary, hanya diunggah sebagai artefak workflow |
+| Actions > Build & Deploy > Run, mode `pre` | Pra-rilis `vX.Y.Z-pre.N` dengan zip terlampir |
+| Actions > Build & Deploy > Run, mode `release` | Rilis penuh, lalu `update.json` dan `changelog.md` diperbarui di `main` |
+| Push tag `v*` | Pra-rilis jika tag memuat `-`, selain itu rilis penuh |
+| Actions > Promote Build | Menerbitkan ulang artefak CI atau pra-rilis yang ada sebagai `pre` atau `release` tanpa build ulang (ada dry run) |
+
+`versionCode` berbasis waktu (`.github/scripts/version_code.sh`), dan build ditolak jika nilainya tidak lebih besar dari yang ada di `update.json`. Catatan rilis diambil dari judul commit sejak tag sebelumnya.
+
+Tautan `updateJson` di `module.prop` hanya berfungsi untuk perangkat setelah repo publik (tautan raw repo privat tidak bisa diakses). `module.yaml` belum punya lisensi, tambahkan yang kamu inginkan.

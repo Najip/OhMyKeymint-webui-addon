@@ -1,18 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="system">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OMK Control</title>
+<link rel="stylesheet" href="/internal/insets.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><h1>OMK Control</h1><span class="sub">Oh My Keymint settings</span></header>
-<div id="banner"></div>
-<nav id="nav"></nav>
-<main id="main"></main>
+<div class="container">
+  <header><h1 data-i18n="app.title">OMK Control</h1><div class="sub" data-i18n="app.sub">Oh My Keymint settings</div></header>
+  <div id="banner"></div>
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
 <div id="toast"></div>
 <script src="toml.js"></script>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
