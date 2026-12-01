@@ -1,6 +1,6 @@
 # OMK Control
 
-A small KernelSU WebUI addon for [Oh My Keymint](https://github.com/qwq233) (OMK). It is a separate module and only reads and writes OMK's own config files:
+A small KernelSU WebUI addon for [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK). It is a separate module and only reads and writes OMK's own config files:
 
 - `/data/misc/keystore/omk/config.toml` (trust, device identity)
 - `/data/misc/keystore/omk/injector.toml` (scoop target list, filter, intercept)
@@ -12,10 +12,11 @@ Comments and any keys the UI does not know about are preserved. Every save makes
 | Tab | What it does |
 | --- | --- |
 | Targets | Edit the `scoop` list (add by name, quick presets, pick from installed apps) |
+| Main | `log_level`, `retire_stale_keybox_bound_keys`, `force_skip_system_biometric_hat_verification` |
 | Trust | `security_patch`, `vb_key`, `vb_hash`, `verified_boot_state`, `device_locked`, `os_version` |
 | Device | `[device]` identity values |
 | Filter | injector `[main]`, `[filter]`, `[intercept]` |
-| Keybox | Install keybox XML to paths you choose per slot (default and StrongBox) |
+| Keybox | Install the TEE `keybox.xml` and an optional separate `keybox_strongbox.xml`, or remove the StrongBox one so it follows TEE |
 | Raw | Edit either file as text |
 | Tools | Restart keymint / injector, restore backups |
 
@@ -27,7 +28,9 @@ Comments and any keys the UI does not know about are preserved. Every save makes
 
 ## Notes
 
-- The keybox tab does not assume where OMK reads its keyboxes. You set the destination path per slot yourself, based on OMK's own docs for your version. Keybox content is never displayed back.
+- Keybox paths are OMK's own: `/data/misc/keystore/omk/keybox.xml` (TEE) and `/data/misc/keystore/omk/keybox_strongbox.xml` (StrongBox, optional, added upstream in qwq233/OhMyKeymint@24f0c8c "allow to set separate strongbox keybox"). Without the StrongBox file, StrongBox follows the TEE keybox. OMK watches both files and reloads on change.
+- Keyboxes are replaced atomically (temp file in the same folder, then one rename) with the old file backed up first. Content is never displayed back. Backups contain private keys, so the backup folder is mode 700.
+- With `retire_stale_keybox_bound_keys` on (OMK default), changing the effective keybox deletes keys attested under the old identity, so apps may need to re-register. The Keybox tab shows the current setting.
 - `root_kek_seed` and `kak_seed` are deliberately not exposed in the forms.
 - Restart keymint/injector uses OMK's documented `persist.sys.omk.restart.*` properties, with the `/data/adb/omk/restart.*` marker files as fallback.
 - Run the helper tests with `node tests/toml.test.js` (CI runs them too).

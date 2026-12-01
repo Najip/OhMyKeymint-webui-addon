@@ -7,7 +7,8 @@
   const INJ = OMK + '/injector.toml';
   const HOME = '/data/adb/omk_control';
   const BK = HOME + '/backup';
-  const KBCONF = HOME + '/keybox_paths.conf';
+  const KB_TEE = OMK + '/keybox.xml';
+  const KB_SB = OMK + '/keybox_strongbox.xml';
   const T = window.Toml;
 
   const state = { cfg: '', inj: '', cfgOk: false, injOk: false };
@@ -30,7 +31,6 @@
 
   const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
   const q = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
-  const SAFE_PATH = /^\/[A-Za-z0-9_.\/-]+$/;
 
   async function readFile(path) {
     const r = await sh('cat ' + q(path));
@@ -48,6 +48,19 @@
       'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + '; ' +
       (opts.mode ? 'chmod ' + opts.mode + ' ' + q(path) + '; ' : '') + 'exit $rc';
     return sh(cmd);
+  }
+
+  // Atomic replace in the same folder (temp name, then one rename), as OMK's FAQ recommends
+  // for keyboxes. Keeps owner/SELinux label of the old file and backs it up first.
+  function atomicReplace(dest, fillCmd) {
+    const tmp = dest + '.incoming.tmp';
+    const name = dest.split('/').pop();
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    return sh(
+      'T=' + q(tmp) + '; D=' + q(dest) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
+      '( ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
+      'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + ts) + '; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
+      'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"; exit $rc');
   }
 
   // ---------- tiny DOM helper ----------
@@ -107,7 +120,7 @@
       if (d.type === 'bool') {
         cur = T.getBool(text, d.section, d.key);
         ctrl = h('input', { type: 'checkbox' });
-        ctrl.checked = !!cur;
+        ctrl.checked = cur === null ? !!d.defaultVal : cur;
       } else if (d.type === 'list') {
         cur = T.getArray(text, d.section, d.key);
         ctrl = h('textarea', { rows: '3', placeholder: 'one package per line' });
@@ -124,7 +137,7 @@
       }
       const missing = cur === null;
       const row = h('label', { class: 'row' + (d.type === 'bool' ? ' inline' : '') },
-        h('span', { class: 'lbl' }, d.label || d.key, missing ? h('em', { class: 'dim' }, ' (not in file)') : null),
+        h('span', { class: 'lbl' }, d.label || d.key, missing ? h('em', { class: 'dim' }, d.defaultVal !== undefined ? ' (not in file, default ' + d.defaultVal + ')' : ' (not in file)') : null),
         ctrl,
         d.hint ? h('small', {}, d.hint) : null);
       box.appendChild(row);
@@ -144,7 +157,7 @@
         const v = value(c);
         // OMK: leaving "random" for another value only takes effect after a reboot.
         if ((c.d.key === 'vb_key' || c.d.key === 'vb_hash') && c.cur === 'random' && v !== 'random') needReboot = true;
-        const same = c.d.type === 'bool' ? (c.missing ? false : v === c.cur)
+        const same = c.d.type === 'bool' ? (c.missing ? v === !!c.d.defaultVal : v === c.cur)
           : c.d.type === 'list' ? JSON.stringify(v) === JSON.stringify(c.cur || [])
           : (c.missing ? v === '' : v === c.cur);
         if (same) continue;
@@ -184,6 +197,16 @@
   }
 
   // ---------- field definitions ----------
+  const MAIN = [
+    { file: 'cfg', section: 'main', key: 'log_level', type: 'str', label: 'log_level', options: ['off', 'error', 'warn', 'info', 'debug', 'trace'],
+      hint: 'keymint log verbosity. debug is the default and best for bug reports. Needs a keymint restart.',
+      validate: (v) => ['off', 'error', 'warn', 'info', 'debug', 'trace'].includes(v) ? '' : 'use off, error, warn, info, debug or trace' },
+    { file: 'cfg', section: 'main', key: 'retire_stale_keybox_bound_keys', type: 'bool', defaultVal: true, label: 'retire_stale_keybox_bound_keys',
+      hint: 'On: changing the effective TEE or StrongBox keybox deletes client keys attested under the old identity (apps may need to re-register). Off: keep those keys. Applies on the next keybox reload.' },
+    { file: 'cfg', section: 'main', key: 'force_skip_system_biometric_hat_verification', type: 'bool', defaultVal: false, label: 'force_skip_system_biometric_hat_verification',
+      hint: 'Insecure compatibility switch. Keep off unless diagnosing a confirmed device-specific biometric problem. Applies without a restart.' },
+  ];
+
   const TRUST = [
     { file: 'cfg', section: 'trust', key: 'os_version', type: 'raw', label: 'os_version' },
     { file: 'cfg', section: 'trust', key: 'security_patch', type: 'str', label: 'security_patch',
@@ -291,6 +314,10 @@
     return wrap;
   }
 
+  function tabMain() {
+    return h('div', {}, h('p', { class: 'note' }, 'config.toml [main].'),
+      buildForm(MAIN, h('button', { class: 'btn', onclick: () => restart('keymint') }, 'Restart keymint')));
+  }
   function tabTrust() {
     return h('div', {}, h('p', { class: 'note' }, 'config.toml [trust]. crypto seeds are intentionally not editable here; use Raw if you really must.'),
       buildForm(TRUST, h('button', { class: 'btn', onclick: () => restart('keymint') }, 'Restart keymint')));
@@ -306,54 +333,55 @@
       buildForm(FILTER, h('button', { class: 'btn', onclick: () => restart('injector') }, 'Restart injector')), adv);
   }
 
-  // Keybox: destination paths are user-defined because they are not part of OMK's documented config.
+  // Keybox: OMK reads /data/misc/keystore/omk/keybox.xml (TEE) and the optional
+  // keybox_strongbox.xml. StrongBox follows the TEE keybox while that file is absent.
   function tabKeybox() {
     const wrap = h('div');
-    wrap.appendChild(h('p', { class: 'note' }, 'Install keybox XML files to the paths you set for each slot (e.g. a separate StrongBox keybox). ' +
-      'Check the OMK README for the exact paths your version reads; this addon does not guess them. Keybox content is never shown back.'));
-    const slots = [['default', 'Default / TEE keybox'], ['strongbox', 'StrongBox keybox']];
+    wrap.appendChild(h('p', { class: 'note' }, 'TEE uses keybox.xml. StrongBox can have its own keybox_strongbox.xml; without it StrongBox follows the TEE keybox. ' +
+      'OMK watches both files and reloads on change, no restart needed. Files are replaced in one step and the old one is backed up. Keybox content is never shown back.'));
+    const retire = T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys');
+    wrap.appendChild(h('p', { class: 'note warn' }, retire === false
+      ? 'Key retirement is off: existing keys stay usable after a keybox change.'
+      : 'Key retirement is on (default): changing a keybox deletes keys attested under the old identity, so apps may need to re-register. Change it in the Main tab.'));
     const body = h('div');
     wrap.appendChild(body);
-    (async () => {
-      const conf = (await readFile(KBCONF)).text;
-      const paths = {};
-      conf.split('\n').forEach((l) => { const m = l.match(/^(\w+)=(.*)$/); if (m) paths[m[1]] = m[2].trim(); });
-      for (const [id, title] of slots) {
-        const pathIn = h('input', { type: 'text', placeholder: '/data/.../keybox.xml', autocapitalize: 'off', spellcheck: 'false' });
-        pathIn.value = paths[id] || '';
-        const status = h('small', { class: 'dim' }, '');
-        const xml = h('textarea', { rows: '5', placeholder: 'Paste keybox.xml here', spellcheck: 'false' });
-        const refresh = async () => {
-          const p = pathIn.value.trim();
-          if (!SAFE_PATH.test(p) || p.includes('..')) { status.textContent = 'Set a valid absolute path'; return; }
-          const r = await sh('stat -c "%s bytes, modified %y" ' + q(p));
-          status.textContent = r.ok ? 'Present: ' + r.out.trim().split('.')[0] : 'No file at this path yet';
-        };
-        const savePath = async () => {
-          const p = pathIn.value.trim();
-          if (p && (!SAFE_PATH.test(p) || p.includes('..'))) { toast('Invalid path', true); return false; }
-          paths[id] = p;
-          const text = Object.keys(paths).map((k) => k + '=' + paths[k]).join('\n') + '\n';
-          const r = await writeFile(KBCONF, text, { mode: '600' });
-          if (!r.ok) { toast('Could not save path: ' + r.err, true); return false; }
-          return true;
-        };
-        const install = h('button', { class: 'btn primary', onclick: async () => {
-          const p = pathIn.value.trim();
-          if (!SAFE_PATH.test(p) || p.includes('..')) { toast('Set a valid absolute path first', true); return; }
-          const x = xml.value.trim();
-          if (!/<AndroidAttestation[\s>]/.test(x) || !/<Keybox[\s>]/.test(x)) { toast('That does not look like a keybox.xml', true); return; }
-          if (!(await savePath())) return;
-          const r = await writeFile(p, x + '\n', { mode: '600' });
-          if (!r.ok) { toast('Install failed: ' + r.err, true); return; }
-          xml.value = ''; toast('Keybox installed (old one backed up). Restart keymint.'); refresh();
-        } }, 'Install');
-        body.appendChild(h('div', { class: 'card' }, h('h3', {}, title), h('label', { class: 'row' }, h('span', { class: 'lbl' }, 'Path'), pathIn), status, xml,
-          h('div', { class: 'actions' }, install, h('button', { class: 'btn', onclick: async () => { if (await savePath()) { toast('Path saved'); refresh(); } } }, 'Save path only'))));
+
+    const slots = [
+      { id: 'tee', title: 'TEE keybox', path: KB_TEE },
+      { id: 'sb', title: 'StrongBox keybox (optional)', path: KB_SB },
+    ];
+    slots.forEach((slot) => {
+      const status = h('small', { class: 'dim' }, 'Checking…');
+      const xml = h('textarea', { rows: '5', placeholder: 'Paste keybox.xml here', spellcheck: 'false', autocapitalize: 'off' });
+      const refresh = async () => {
+        const r = await sh('stat -c "%s bytes, modified %y" ' + q(slot.path));
+        status.textContent = r.ok
+          ? 'Present: ' + r.out.trim().split('.')[0]
+          : (slot.id === 'sb' ? 'Not set: StrongBox follows the TEE keybox' : 'No file yet (OMK seeds a bundled template on start)');
+      };
+      const install = confirmBtn('Install', 'btn primary', async () => {
+        const x = xml.value.trim();
+        if (!/<AndroidAttestation[\s>]/.test(x) || !/<Keybox[\s>]/.test(x)) { toast('That does not look like a keybox.xml', true); return; }
+        const r = await atomicReplace(slot.path, "echo '" + b64(x + '\n') + "' | base64 -d");
+        if (!r.ok) { toast('Install failed: ' + r.err, true); return; }
+        xml.value = '';
+        toast('Installed. OMK reloads it automatically.');
         refresh();
+      });
+      const actions = h('div', { class: 'actions' }, install);
+      if (slot.id === 'sb') {
+        actions.appendChild(confirmBtn('Remove (follow TEE)', 'btn', async () => {
+          const name = 'keybox_strongbox.xml';
+          const ts = new Date().toISOString().replace(/[:.]/g, '-');
+          const r = await sh('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; [ -f ' + q(KB_SB) + ' ] || exit 3; cp ' + q(KB_SB) + ' ' + q(BK + '/' + name + '.' + ts) + ' && rm -f ' + q(KB_SB));
+          if (!r.ok) { toast('Nothing to remove or failed', true); return; }
+          toast('StrongBox keybox removed, now follows TEE.');
+          refresh();
+        }));
       }
-      body.appendChild(h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => restart('keymint') }, 'Restart keymint')));
-    })();
+      body.appendChild(h('div', { class: 'card' }, h('h3', {}, slot.title), h('small', { class: 'mono' }, slot.path), h('br'), status, xml, actions));
+      refresh();
+    });
     return wrap;
   }
 
@@ -393,17 +421,17 @@
       if (!files.length) { list.appendChild(h('span', { class: 'dim' }, 'No backups yet')); return; }
       files.forEach((f) => {
         const base = f.replace(/\.\d{4}-.*$/, '');
-        const target = base === 'config.toml' ? CFG : base === 'injector.toml' ? INJ : null;
+        const target = { 'config.toml': CFG, 'injector.toml': INJ, 'keybox.xml': KB_TEE, 'keybox_strongbox.xml': KB_SB }[base] || null;
         const row = h('div', { class: 'brow' }, h('span', { class: 'mono small' }, f));
         if (target) row.appendChild(confirmBtn('Restore', 'btn small', async () => {
-          const rr = await sh('cp ' + q(target) + ' ' + q(BK + '/' + base + '.pre-restore') + '; cat ' + q(BK + '/' + f) + ' > ' + q(target));
+          const rr = await atomicReplace(target, 'cat ' + q(BK + '/' + f));
           if (!rr.ok) { toast('Restore failed: ' + rr.err, true); return; }
           await loadAll(); toast('Restored ' + base); render();
         }));
         list.appendChild(row);
       });
     })();
-    wrap.appendChild(h('p', { class: 'note' }, 'Backups live in ' + BK + '. Keybox backups are stored there too (mode 700 folder).'));
+    wrap.appendChild(h('p', { class: 'note' }, 'Backups live in ' + BK + ' (mode 700 folder). Keybox backups are stored there too and contain private keys, treat them like a password.'));
     return wrap;
   }
 
@@ -414,7 +442,7 @@
 
   // ---------- shell ----------
   const TABS = [
-    ['targets', 'Targets', tabTargets], ['trust', 'Trust', tabTrust], ['device', 'Device', tabDevice],
+    ['targets', 'Targets', tabTargets], ['main', 'Main', tabMain], ['trust', 'Trust', tabTrust], ['device', 'Device', tabDevice],
     ['filter', 'Filter', tabFilter], ['keybox', 'Keybox', tabKeybox], ['raw', 'Raw', tabRaw], ['tools', 'Tools', tabTools],
   ];
   let active = 'targets';
