@@ -9,7 +9,7 @@ Status yang sama tampil di tiga tempat: saat flash, di kartu besar di atas tab M
 | Emoji | Status | Arti |
 | --- | --- | --- |
 | ✅ | Aktif | OMK terpasang, daemon-nya berjalan dan `config.toml` terbaca |
-| 🔄 | Perlu restart | OMK baru dipasang. Reboot agar OMK mulai dan membuat konfigurasinya. WebUI sudah bisa dilihat, tetapi menyimpan dinonaktifkan |
+| 🔄 | Perlu restart | OMK baru dipasang. Reboot agar OMK mulai dan membuat konfigurasinya. Semua tab yang mengedit OMK diabu-abukan dan dikunci sampai saat itu; kartu status dan Settings tetap bisa dipakai |
 | 💤 | Tidak aktif | OMK asli terpasang tetapi tidak berjalan: dinonaktifkan di manajer, atau daemon-nya berhenti |
 | 🔍 | OMK tidak ditemukan | OMK belum terpasang (atau dijadwalkan dihapus) |
 | ⚠️ | Error | Ada yang salah, lihat di bawah |

@@ -10,7 +10,7 @@ The original [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) module 
 - A fork is installed (the author or `updateJson` in its `module.prop` is not the original's).
 - It cannot be verified as the original (no update link in its `module.prop`).
 
-OMK installed in the same session still counts, even before the reboot: the installer also looks at the manager's pending-update folder. The WebUI is then ready right away, but OMK only creates `config.toml` and `injector.toml` on its first start, so saving is disabled until you reboot once.
+OMK installed in the same session still counts, even before the reboot: the installer also looks at the manager's pending-update folder. The WebUI is then ready right away, but OMK only creates `config.toml` and `injector.toml` on its first start, so every editing tab stays greyed out and locked until you reboot once.
 
 The check only reads `module.prop`, so a fork that copies the original's author and update link cannot be told apart.
 

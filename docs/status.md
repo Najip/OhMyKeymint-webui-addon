@@ -9,7 +9,7 @@ The same state is shown in three places: while flashing, in the big card at the 
 | Emoji | State | Meaning |
 | --- | --- | --- |
 | ✅ | Active | OMK is installed, its daemon is running and `config.toml` is readable |
-| 🔄 | Needs restart | OMK was just installed. Reboot so it starts and creates its config. You can already look around the WebUI, but saving is disabled |
+| 🔄 | Needs restart | OMK was just installed. Reboot so it starts and creates its config. Every tab that edits OMK is greyed out and locked until then; the status cards and Settings still work |
 | 💤 | Inactive | The original OMK is installed but not running: it is disabled in the manager, or its daemon is stopped |
 | 🔍 | No OMK found | OMK is not installed (or is scheduled for removal) |
 | ⚠️ | Error | Something is wrong: see below |

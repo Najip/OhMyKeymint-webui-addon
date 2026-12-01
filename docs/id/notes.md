@@ -16,7 +16,7 @@ Modul ini tidak punya pustaka native dan tidak ada mount. Satu-satunya skrip boo
 
 ## Menyimpan sebelum start pertama
 
-OMK membuat `config.toml` dan `injector.toml` sendiri saat pertama kali berjalan dan menaruh rahasia yang dihasilkan di dalamnya, jadi addon ini tidak pernah membuatnya. Sampai file itu ada, menyimpan dinonaktifkan dan UI menjelaskan alasannya.
+OMK membuat `config.toml` dan `injector.toml` sendiri saat pertama kali berjalan dan menaruh rahasia yang dihasilkan di dalamnya, jadi addon ini tidak pernah membuatnya. Sampai saat itu, tab pengeditan diabu-abukan dan dikunci (juga saat OMK belum terpasang), dan UI menjelaskan alasannya. Status dan Settings tetap bisa dipakai.
 
 ## Tes
 

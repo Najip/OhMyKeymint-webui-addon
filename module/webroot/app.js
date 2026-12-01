@@ -580,7 +580,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (state.latest && state.latest.newer) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
     if (present) actions.appendChild(h('button', { class: 'btn', onclick: checkUpdate }, t('omk.checkUpdate')));
-    return h('div', {}, h('div', { class: 'page-title' }, t('main.title')), hero, info, actions);
+    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, actions);
   }
 
   // Rewrites the description shown in the module manager (module/status.sh).
@@ -630,7 +630,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const o = state.omk;
     const have = o.mfr === 'installed' || o.mfr === 'pending';
     const label = o.mfr === 'installed' ? t('rec.installed', { version: o.mfrVersion || '?' }) : o.mfr === 'pending' ? t('rec.pending') : t('rec.missing');
-    return h('div', { class: 'card' },
+    return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('rec.title')),
       h('div', { class: 'rec-row' },
         h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, 'RKP-Mfr-Auto-Match'), h('small', {}, t('rec.mfr.desc'))),
@@ -1114,6 +1114,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   ];
   let active = 'main';
 
+  const isLocked = () => !!state.omk && (state.omk.status === 'restart' || state.omk.status === 'missing');
+  function greyOut(el) { el.classList.add('greyed'); el.setAttribute('inert', ''); el.setAttribute('aria-disabled', 'true'); }
+
   function render() {
     const nav = document.getElementById('nav');
     const main = document.getElementById('main');
@@ -1133,7 +1136,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         confirmBtn(t('btn.rebootNow'), 'btn small', () => { sh('reboot'); })));
       banner.className = 'show';
     }
-    main.appendChild(TABS.find((x) => x[0] === active)[1]());
+    const content = TABS.find((x) => x[0] === active)[1]();
+    // Locked until OMK has started once (just installed, reboot pending) or while it is not installed:
+    // everything that edits OMK is greyed out and inert. The status cards and Settings stay usable.
+    if (isLocked() && active !== 'settings') {
+      if (content.classList.contains('card')) greyOut(content);
+      else Array.from(content.children).forEach((ch) => { if (!ch.classList.contains('keep-active')) greyOut(ch); });
+      if (active !== 'main') {
+        main.appendChild(h('div', { class: 'card lock-note' }, h('p', { class: 'note' }, t(state.omk.status === 'restart' ? 'lock.restart' : 'lock.missing')),
+          state.omk.status === 'restart' ? h('div', { class: 'actions' }, confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); })) : null));
+      }
+    }
+    main.appendChild(content);
     const on = nav.querySelector('.on');
     if (on && on.scrollIntoView) { try { on.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* ignore */ } }
   }

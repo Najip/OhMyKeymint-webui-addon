@@ -16,7 +16,7 @@ The module has no native libraries and no mounts. Its only boot script, `service
 
 ## Saving before first start
 
-OMK creates `config.toml` and `injector.toml` itself on its first start and puts generated secrets in them, so this addon never creates them. Until they exist, saving is disabled and the UI says why.
+OMK creates `config.toml` and `injector.toml` itself on its first start and puts generated secrets in them, so this addon never creates them. Until then the editing tabs are greyed out and locked (also while OMK is not installed), and the UI says why. Status and Settings stay usable.
 
 ## Tests
 

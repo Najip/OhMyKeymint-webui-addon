@@ -10,7 +10,7 @@ Modul asli [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) harus dip
 - Yang terpasang adalah fork (author atau `updateJson` di `module.prop`-nya bukan milik yang asli).
 - Tidak bisa dipastikan sebagai yang asli (tidak ada tautan update di `module.prop`-nya).
 
-OMK yang baru dipasang di sesi yang sama tetap dihitung, bahkan sebelum reboot: installer juga memeriksa folder update tertunda milik manajer. WebUI langsung siap, tetapi OMK baru membuat `config.toml` dan `injector.toml` saat pertama kali berjalan, jadi menyimpan dinonaktifkan sampai Anda reboot sekali.
+OMK yang baru dipasang di sesi yang sama tetap dihitung, bahkan sebelum reboot: installer juga memeriksa folder update tertunda milik manajer. WebUI langsung siap, tetapi OMK baru membuat `config.toml` dan `injector.toml` saat pertama kali berjalan, jadi semua tab pengeditan tetap abu-abu dan terkunci sampai Anda reboot sekali.
 
 Pemeriksaan hanya membaca `module.prop`, jadi fork yang menyalin author dan tautan update yang asli tidak bisa dibedakan.
 
