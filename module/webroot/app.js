@@ -662,6 +662,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // keybox_strongbox.xml; StrongBox follows TEE while that file is absent. Applying copies the stored file byte for byte,
   // so the keybox in use is recognised by its sha256.
   const KB_LIB = HOME + '/keyboxes';
+  const KB_SRC_FILE = HOME + '/keybox_sources.json';
   const KB_SLOTS = [
     { id: 'tee', path: KB_TEE, titleKey: 'keybox.tee' },
     { id: 'sb', path: KB_SB, titleKey: 'keybox.sb' },
@@ -925,6 +926,68 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       try { await addToLibrary(await f.text(), f.name); } catch (e) { toast(t('keybox.badXml'), true); }
       fileIn.value = '';
     });
+    // ---- sources: saved links that return a keybox (like Tricky Addon's custom source). Tap one to add its keybox to the library.
+    let customSrc = [];
+    const srcList = h('div', { class: 'src-list' });
+    const srcEditor = h('div', { class: 'src-editor' });
+    async function loadSources() {
+      const r = await sh('cat ' + q(KB_SRC_FILE));
+      customSrc = [];
+      if (r.ok) {
+        try {
+          const a = JSON.parse(r.out);
+          if (Array.isArray(a)) customSrc = a.filter((x) => x && typeof x.name === 'string' && /^https:\/\//i.test(x.url || '')).slice(0, 20).map((x) => ({ name: x.name.slice(0, 30), url: x.url }));
+        } catch (e) { customSrc = []; }
+      }
+      drawSources();
+    }
+    async function saveSources() {
+      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(JSON.stringify(customSrc))) + ' | base64 -d > ' + q(KB_SRC_FILE + '.tmp') +
+        ' && chmod 600 ' + q(KB_SRC_FILE + '.tmp') + ' && mv -f ' + q(KB_SRC_FILE + '.tmp') + ' ' + q(KB_SRC_FILE));
+      if (!r.ok) toast(t('keybox.installFailed', { err: r.err }), true);
+      return r.ok;
+    }
+    async function fetchSource(src) {
+      toast(t('keybox.fetching'));
+      try { await addToLibrary(await kbFetch(src.url), src.name); } catch (e) { toast(String((e && e.message) || e), true); }
+    }
+    function drawSources() {
+      srcList.textContent = '';
+      srcList.appendChild(h('span', { class: 'src-item' }, h('button', { class: 'btn small', onclick: () => fetchSource({ name: 'addon', url: ADDON_KB_URL }) }, t('keybox.urlAddon'))));
+      customSrc.forEach((src, i) => {
+        srcList.appendChild(h('span', { class: 'src-item' },
+          h('button', { class: 'btn small', onclick: () => fetchSource(src) }, src.name),
+          h('button', { class: 'btn small', 'aria-label': t('keybox.srcEdit'), onclick: () => openSrcEditor(i) }, '\u270E')));
+      });
+      if (customSrc.length < 20) srcList.appendChild(h('button', { class: 'btn small', onclick: () => openSrcEditor(null) }, '+ ' + t('keybox.srcAdd')));
+    }
+    function openSrcEditor(i) {
+      srcEditor.textContent = '';
+      const cur = i === null ? { name: '', url: '' } : customSrc[i];
+      const nameIn = h('input', { type: 'text', placeholder: t('keybox.srcName'), maxlength: '30', autocapitalize: 'off', spellcheck: 'false' });
+      const urlIn2 = h('input', { type: 'url', placeholder: t('keybox.urlPlaceholder'), autocapitalize: 'off', spellcheck: 'false' });
+      nameIn.value = cur.name; urlIn2.value = cur.url;
+      const close = () => { srcEditor.textContent = ''; };
+      const actions = h('div', { class: 'actions' },
+        h('button', { class: 'btn primary', onclick: async () => {
+          const name = nameIn.value.trim(), url = urlIn2.value.trim();
+          if (!name || !/^https:\/\/[^\s']+$/i.test(url)) { toast(t('keybox.srcBad'), true); return; }
+          if (customSrc.some((x, j) => j !== i && x.url === url) || url === ADDON_KB_URL) { toast(t('keybox.srcDup'), true); return; }
+          const prev = customSrc.slice();
+          if (i === null) customSrc.push({ name, url }); else customSrc[i] = { name, url };
+          if (!(await saveSources())) { customSrc = prev; return; }
+          close(); drawSources(); toast(t('keybox.srcSaved'));
+        } }, t('btn.save')),
+        i === null ? null : confirmBtn(t('keybox.delete'), 'btn', async () => {
+          const prev = customSrc.slice();
+          customSrc.splice(i, 1);
+          if (!(await saveSources())) { customSrc = prev; return; }
+          close(); drawSources();
+        }),
+        h('button', { class: 'btn', onclick: close }, t('btn.cancel')));
+      srcEditor.appendChild(nameIn); srcEditor.appendChild(urlIn2); srcEditor.appendChild(actions);
+    }
+
     // StrongBox: its own small import. File or link only, saved to the library and applied to StrongBox right away.
     async function importToStrongBox(rawText, suggested) {
       const name = await addToLibrary(rawText, suggested);
@@ -951,8 +1014,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         sbUrlIn.value = '';
       } catch (e) { toast(String((e && e.message) || e), true); }
     }
-    const sbImport = h('div', { class: 'sb-import' },
-      h('div', { class: 'lbl' }, t('keybox.sbImportTitle')),
+    const sbImport = h('div', { class: 'card sb-import' },
+      h('div', { class: 'card-title' }, t('keybox.sbImportTitle')),
       h('small', { class: 'dim' }, t('keybox.sbImportNote')),
       h('div', { class: 'presets' }, h('button', { class: 'btn small', onclick: () => sbFileIn.click() }, t('keybox.impFile')), sbFileIn),
       h('div', { class: 'addrow' }, sbUrlIn, h('button', { class: 'btn', onclick: sbImportUrl }, t('keybox.urlGo'))));
@@ -995,7 +1058,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
       h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
-    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse, sbImport));
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.libTitle')), h('p', { class: 'note' }, t('keybox.libNote')), libBox));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.importTitle')),
       h('div', { class: 'presets' },
@@ -1007,16 +1070,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           await addToLibrary(text, 'aosp');
         } }, t('keybox.impAosp')),
         h('button', { class: 'btn', onclick: openRepo }, t('keybox.impRepo')), fileIn),
+      h('div', { class: 'dim small-label' }, t('keybox.srcTitle')),
+      h('small', { class: 'dim' }, t('keybox.srcNote')),
+      srcList, srcEditor,
       h('div', { class: 'dim small-label' }, t('keybox.impUrl')),
       h('div', { class: 'addrow' }, urlIn, h('button', { class: 'btn', onclick: importUrl }, t('keybox.urlGo'))),
-      h('div', { class: 'presets' }, h('button', { class: 'btn small', onclick: () => { urlIn.value = ADDON_KB_URL; } }, t('keybox.urlAddon'))),
       h('details', { class: 'grp' }, h('summary', {}, t('keybox.pasteTitle')), pasteName, pasteXml,
         h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => {
           if (await addToLibrary(pasteXml.value, pasteName.value || 'pasted')) { pasteXml.value = ''; pasteName.value = ''; }
         } }, t('keybox.pasteGo')))),
       h('p', { class: 'note warn' }, t('keybox.srcWarn'))));
+    wrap.appendChild(sbImport);
 
     loadLib();
+    loadSources();
     return wrap;
   }
 

@@ -9,6 +9,7 @@ OMK 读取 `/data/misc/keystore/omk/keybox.xml`（TEE）以及可选的 `/data/m
 Keybox 会先保存到 `/data/adb/omk_control/keyboxes/` 下的库中，再应用。思路与 TEESimulator 相同：从列表中选择，而不是在输入框里输入。
 
 - **添加**来源：AOSP（内置）、公共 keybox 仓库（[keybox.kowx712.cc](https://keybox.kowx712.cc)，在应用内打开）、你自己的 https 来源、本地文件或粘贴文本。
+- **来源**（类似 Tricky Addon 的自定义来源）：来源是返回 keybox 的链接（纯 XML、base64 或 hex）。**Addon 链接**为内置；**+ 添加来源**可保存你自己的（名称和 https 链接，最多 20 个，保存在 `/data/adb/omk_control/keybox_sources.json`）。点按某个来源即可把它的 keybox 加入库；铅笔图标用于编辑或删除。临时链接请用**从链接导入**输入框。
 - 每个条目可以应用到 **TEE**、**StrongBox** 或**两者**，也可以检查、重命名或删除。正在使用的条目会有标记。
 - 移除 StrongBox keybox 后，StrongBox 会重新跟随 TEE。
 - **使用中**卡片会显示 OMK 的两个文件路径（从手机读取，而非手输）、各自是否对应库中的 keybox，对于未知的 keybox 还有**保存到库**按钮。

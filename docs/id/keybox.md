@@ -9,6 +9,7 @@ OMK membaca `/data/misc/keystore/omk/keybox.xml` (TEE) dan opsional `/data/misc/
 Keybox disimpan dulu ke pustaka di `/data/adb/omk_control/keyboxes/`, baru diterapkan. Idenya sama dengan TEESimulator: pilih dari daftar, bukan mengetik di kolom.
 
 - **Tambah** dari: AOSP (bawaan), repositori keybox publik ([keybox.kowx712.cc](https://keybox.kowx712.cc), dibuka di dalam aplikasi), sumber https Anda sendiri, file lokal, atau teks yang ditempel.
+- **Sumber** (seperti sumber kustom Tricky Addon): sumber adalah tautan yang mengembalikan keybox (XML biasa, base64 atau hex). **Tautan Addon** sudah bawaan; **+ Tambah sumber** menyimpan milik Anda (nama dan tautan https, maksimal 20, disimpan di `/data/adb/omk_control/keybox_sources.json`). Ketuk sebuah sumber untuk menambahkan keyboxnya ke pustaka; ikon pensil untuk mengubah atau menghapus. Untuk tautan sekali pakai, pakai kolom **Dari tautan**.
 - Tiap entri bisa diterapkan ke **TEE**, **StrongBox** atau **keduanya**, diperiksa, diganti nama, atau dihapus. Entri yang sedang dipakai diberi tanda.
 - Menghapus keybox StrongBox membuatnya kembali mengikuti TEE.
 - Kartu **In use** menampilkan dua path file OMK (dibaca dari ponsel, bukan diketik), apakah masing-masing berisi keybox dari pustaka, dan untuk yang tidak dikenal ada tombol **Simpan ke pustaka**.
