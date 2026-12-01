@@ -254,7 +254,7 @@
       'keybox.alreadyInUse': '{name} is already in use.',
       'keybox.notApplied': 'Saved {name} to the library but did not apply it: {why}. Tap Use if you still want it.',
       'link.title': 'WebUI on the Oh My Keymint card',
-      'link.desc': 'Oh My Keymint has no WebUI of its own. Here you choose which WebUI opens when you tap its card in your module manager. While it is set there, this module's own card has no Open button and shows its status as the default WebUI of Oh My Keymint; switch it off to get the Open button back.',
+      'link.desc': 'Oh My Keymint has no WebUI of its own. Here you choose which WebUI opens when you tap its card in your module manager. While it is set there, the card of this module has no Open button and shows its status as the default WebUI of Oh My Keymint; switch it off to get the Open button back.',
       'link.cur': 'Opens from the OMK card',
       'link.k.ours': 'This WebUI', 'link.k.tricky': "Tricky Addon's WebUI", 'link.k.link': "Another module's WebUI", 'link.k.dir': 'A WebUI shipped with OMK',
       'link.k.none': 'Nothing', 'link.k.other': 'Unknown (a file is in the way)',
