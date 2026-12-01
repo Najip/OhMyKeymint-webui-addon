@@ -255,3 +255,13 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .boot .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent, var(--text)); animation: boot-spin .8s linear infinite; }
 @keyframes boot-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .boot .spinner { animation-duration: 3s; } }
+
+/* Play Integrity tab: greyed preview with a big "Coming soon" over it */
+.soon { position: relative; }
+.soon-body.greyed { opacity: 0.35; }
+.soon-overlay { position: absolute; inset: 0; pointer-events: none; }
+.soon-label { position: sticky; top: 38vh; margin-top: 22vh; text-align: center; padding: 0 16px; }
+.soon-big { font-size: 38px; font-weight: 800; letter-spacing: -0.5px; color: var(--text); opacity: 0.8; text-shadow: 0 0 18px var(--bg), 0 0 6px var(--bg); }
+.soon-sub { margin-top: 6px; font-size: 13px; color: var(--text-muted); text-shadow: 0 0 10px var(--bg); }
+.switch.off-locked { opacity: 0.45; filter: grayscale(1); pointer-events: none; }
+.switch input:disabled + .slider { cursor: default; }

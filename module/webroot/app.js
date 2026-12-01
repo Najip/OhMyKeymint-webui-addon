@@ -1538,9 +1538,63 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return wrap;
   }
 
+  // Play Integrity tab: planned, not built yet. A greyed-out preview of what it will offer (the options of PIF Inject by
+  // KOWX712 and Play Integrity Fork by osm0sis) sits behind a big "Coming soon". Only the status line at the top works:
+  // the built-in engine is off, and it says which installed provider is doing the job instead.
+  function tabIntegrity() {
+    const p = state.pif;
+    const nm = (m) => (['inject', 'main', 'fork'].includes(m.variant) ? t('pif.v.' + m.variant) : m.name);
+    let status = t('pi.off.none');
+    if (p && p.mods.length) {
+      const live = p.mods.find((m) => m.status === 'active') || p.mods.find((m) => m.status === 'restart' && m.on);
+      if (!live) status = t('pi.off.idle');
+      else status = t(live.status === 'active' ? 'pi.off.use' : 'pi.off.restart', { name: nm(live) });
+    }
+    const sw = h('input', { type: 'checkbox', disabled: 'disabled' });
+    const top = h('div', { class: 'card keep-active' },
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('pi.engine')), h('small', {}, status)),
+        h('label', { class: 'switch off-locked' }, sw, h('span', { class: 'slider' }))));
+
+    const toggle = (name, descKey, on) => {
+      const cb = h('input', { type: 'checkbox', disabled: 'disabled' });
+      if (on) cb.checked = true;
+      return h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, name), h('small', {}, t(descKey))),
+        h('label', { class: 'switch' }, cb, h('span', { class: 'slider' })));
+    };
+    const fake = (label, value) => h('div', { class: 'field' }, h('span', { class: 'lbl' }, label),
+      h('input', { type: 'text', disabled: 'disabled', value, readonly: 'readonly' }));
+    const btn = (key, primary) => h('button', { class: 'btn' + (primary ? ' primary' : ''), disabled: 'disabled' }, t(key));
+    const preview = h('div', { class: 'soon-body greyed', 'aria-hidden': 'true', inert: '' },
+      h('div', { class: 'card' },
+        h('div', { class: 'card-title' }, t('pi.fp.title')),
+        fake('FINGERPRINT', 'google/…/…:user/release-keys'),
+        fake('MODEL', 'Pixel …'),
+        fake('SECURITY_PATCH', '20…-…-01'),
+        h('div', { class: 'actions' }, btn('pi.fp.fetch', true), btn('pi.fp.view'), btn('pi.fp.device'), btn('pi.fp.import'))),
+      h('div', { class: 'card' },
+        h('div', { class: 'card-title' }, t('pi.sp.title')),
+        toggle('spoofBuild', 'pi.sp.build', true),
+        toggle('spoofProps', 'pi.sp.props', false),
+        toggle('spoofProvider', 'pi.sp.provider', false),
+        toggle('spoofSignature', 'pi.sp.signature', false),
+        toggle('spoofVendingFinger', 'pi.sp.vfinger', false),
+        toggle('spoofVendingSdk', 'pi.sp.vsdk', false),
+        h('p', { class: 'note' }, t('pi.sp.tricky'))),
+      h('div', { class: 'card' },
+        h('div', { class: 'card-title' }, t('pi.act.title')),
+        toggle('verboseLogs', 'pi.act.verbose', false),
+        toggle('script-only', 'pi.act.scriptOnly', false),
+        h('div', { class: 'actions' }, btn('pi.act.kill', true), btn('pi.act.export'))));
+    const label = h('div', { class: 'soon-overlay' }, h('div', { class: 'soon-label' },
+      h('div', { class: 'soon-big' }, t('soon.title')), h('div', { class: 'soon-sub' }, t('soon.sub'))));
+    return h('div', {}, top, h('div', { class: 'soon' }, preview, label));
+  }
+
   // ---------- shell ----------
   const TABS = [
-    ['main', tabMain], ['keybox', tabKeybox], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
+    ['main', tabMain], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
     ['filter', tabFilter], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
   ];
   let active = 'main';
@@ -1570,7 +1624,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const content = TABS.find((x) => x[0] === active)[1]();
     // Locked until OMK has started once (just installed, reboot pending) or while it is not installed:
     // everything that edits OMK is greyed out and inert. The status cards and Settings stay usable.
-    if (isLocked() && active !== 'settings') {
+    if (isLocked() && active !== 'settings' && active !== 'integrity') {
       if (content.classList.contains('card')) greyOut(content);
       else Array.from(content.children).forEach((ch) => { if (!ch.classList.contains('keep-active')) greyOut(ch); });
       if (active !== 'main') {
