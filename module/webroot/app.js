@@ -218,6 +218,9 @@
           // Empty means "use the system value": show it as the placeholder and as a small Default line.
           const pv = d.prop ? (state.props[d.prop] || '') : '';
           ctrl.placeholder = pv;
+          // OMK itself fills these keys with the system values when it creates config.toml. A value that
+          // is the same as the system one is shown as empty (= Default), not as something typed in.
+          if (pv !== '' && cur === pv) ctrl.value = '';
           cueEl = h('small', { class: 'cue' }, d.prop ? t('cue.default', { v: pv || t('cue.unknown') }) : t('cue.defaultEmpty'));
         }
         getVal = () => ctrl.value.trim();
