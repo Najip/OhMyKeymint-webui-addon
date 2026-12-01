@@ -83,19 +83,34 @@ case "$(mfr STATE)" in
   *)                 ui_print "- 🟡 Recommended: RKP-Mfr-Auto-Match is not installed: https://github.com/Najip/RKP-Mfr-Auto-Match/releases/latest" ;;
 esac
 
-# Choices (volume keys, 5 seconds each; no key press takes the default)
-# Reads one volume key press. Prints up, down or none (timeout, or no way to read keys).
+# Choices (volume keys; no key press takes the default)
+KEY_WAIT=10
+# Waits for one volume key press and sets KEY to up, down or none (nothing pressed, or no way to read keys).
+# The countdown only starts after the question is on screen, and it is printed so you can see it running.
 ask_key() {
+  KEY=none
   if [ -n "${OMK_TEST_KEYFILE-}" ]; then   # tests: one answer per line, one line per question
     k=$(head -n 1 "$OMK_TEST_KEYFILE" 2>/dev/null); sed -i 1d "$OMK_TEST_KEYFILE" 2>/dev/null
-    echo "${k:-none}"; return
+    KEY="${k:-none}"; return
   fi
-  command -v timeout >/dev/null 2>&1 && command -v getevent >/dev/null 2>&1 || { echo none; return; }
-  ev=$(timeout 5 getevent -ql 2>/dev/null | grep -m1 -E 'KEY_VOLUME(UP|DOWN) +DOWN')
+  command -v getevent >/dev/null 2>&1 || return
+  KEYF="$OMK_TMP/omk_key.$$"; : > "$KEYF"
+  getevent -ql > "$KEYF" 2>/dev/null &
+  GEP=$!
+  ui_print " "
+  ui_print " [*] You have $KEY_WAIT seconds, starting now"
+  sleep 1
+  ev=""; i=$KEY_WAIT
+  while [ "$i" -gt 0 ]; do
+    ev=$(grep -m1 -E 'KEY_VOLUME(UP|DOWN) +DOWN' "$KEYF" 2>/dev/null)
+    [ -n "$ev" ] && break
+    [ $((i % 2)) = 0 ] && ui_print "     $i ..."
+    sleep 1; i=$((i - 1))
+  done
+  kill "$GEP" 2>/dev/null; wait "$GEP" 2>/dev/null; rm -f "$KEYF"
   case "$ev" in
-    *VOLUMEUP*)   echo up ;;
-    *VOLUMEDOWN*) echo down ;;
-    *)            echo none ;;
+    *VOLUMEUP*)   KEY=up ;;
+    *VOLUMEDOWN*) KEY=down ;;
   esac
 }
 
@@ -103,14 +118,20 @@ TA_DIR="$ADB/modules/TA_utl"
 TA_ACT=keep
 [ -d "$TA_DIR" ] && [ -f "$TA_DIR/remove" ] && TA_ACT=remove   # already on its way out
 if [ -d "$TA_DIR" ] && [ ! -f "$TA_DIR/remove" ]; then
+  ui_print " "
   ui_print "*********************************************************"
-  ui_print "- Tricky Addon (Update Target List) is installed. It can put its own WebUI on the Oh My Keymint card,"
-  ui_print "  which gets in the way of this one. Remove it now? It is removed at the next reboot."
-  ui_print "  Volume DOWN = yes, remove it    Volume UP = no, keep it"
-  ui_print "  (no key within 5 seconds = yes)"
-  case "$(ask_key)" in
-    up) TA_ACT=keep;   ui_print "- Keeping Tricky Addon" ;;
-    *)  TA_ACT=remove; ui_print "- Tricky Addon will be removed at the next reboot" ;;
+  ui_print " Tricky Addon (Update Target List) is installed."
+  ui_print " It can put its own WebUI on the Oh My Keymint card,"
+  ui_print " which gets in the way of this one."
+  ui_print " Remove it? It is removed at the next reboot."
+  ui_print " "
+  ui_print " [+] Volume UP   = No, keep it"
+  ui_print " [-] Volume DOWN = Yes, remove it"
+  ui_print " (no key in $KEY_WAIT seconds = Yes)"
+  ask_key
+  case "$KEY" in
+    up) TA_ACT=keep;   ui_print " "; ui_print " - Keeping Tricky Addon" ;;
+    *)  TA_ACT=remove; ui_print " "; ui_print " - Tricky Addon will be removed at the next reboot" ;;
   esac
 fi
 
@@ -124,25 +145,34 @@ if [ ! -e "$OMK_W" ] && [ ! -L "$OMK_W" ]; then
 elif [ "$TA_ACT" = remove ] && [ -L "$OMK_W" ]; then
   case "$(readlink "$OMK_W")" in "$TA_DIR"/*) CARD_FREE=1 ;; esac
 fi
+ui_print " "
 ui_print "*********************************************************"
 if [ "$LINK_WANT" = 1 ]; then
   LINK_ACT=link
-  ui_print "- WebUI: staying linked on the Oh My Keymint card (change it on the Main tab)"
+  ui_print " WebUI: staying linked on the Oh My Keymint card"
+  ui_print " (change it on the Main tab)"
 elif [ "$CARD_FREE" = 1 ] && [ "$LINK_WANT" != 0 ]; then
   LINK_ACT=link
-  ui_print "- The Oh My Keymint card has no WebUI, so this one is linked there too (change it on the Main tab)"
+  ui_print " The Oh My Keymint card has no WebUI,"
+  ui_print " so this one is linked there too"
+  ui_print " (change it on the Main tab)"
 else
-  ui_print "- Where should this WebUI show up?"
-  ui_print "  Volume UP   = on the Oh My Keymint card too (linked), and on this module's own card"
-  ui_print "  Volume DOWN = only on this module's own card (separate)"
-  ui_print "  (no key within 5 seconds = separate)"
+  ui_print " Where should this WebUI show up?"
+  ui_print " "
+  ui_print " [+] Volume UP   = on the Oh My Keymint card too (linked)"
+  ui_print "                   and on this module's own card"
+  ui_print " [-] Volume DOWN = only on this module's own card (separate)"
+  ui_print " (no key in $KEY_WAIT seconds = separate)"
   LINK_ACT=separate
-  case "$(ask_key)" in
+  ask_key
+  case "$KEY" in
     up) LINK_ACT=link ;;
   esac
-  ui_print "- WebUI: $LINK_ACT (you can change this later on the Main tab)"
+  ui_print " "
+  ui_print " - WebUI: $LINK_ACT (you can change this later on the Main tab)"
 fi
 ui_print "*********************************************************"
+ui_print " "
 
 # Extract everything ourselves so the order is the same on every manager.
 unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || abort "! Failed to extract module files"
@@ -193,22 +223,6 @@ else
   [ "$HOT_OK" = "1" ] && cp -f "$MODPATH/module.prop" "$LIVE_DIR/module.prop"
 fi
 
-if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ]; then
-  # Clear the manager's pending update marker right after it finishes installing.
-  (
-    sleep 1
-    rm -f "$LIVE_DIR/update"
-    rm -rf "$MODPATH"
-    sleep 1
-    rm -f "$LIVE_DIR/update"
-    # The manager may rewrite module.prop once the installer is done; put the status line back.
-    sleep 3
-    sh "$LIVE_DIR/status.sh"
-    sleep 12
-    sh "$LIVE_DIR/status.sh"
-  ) >/dev/null 2>&1 &
-fi
-
 # Apply the choices
 if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
   [ "$TA_ACT" = remove ] && sh "$LIVE_DIR/link.sh" ta-remove >/dev/null 2>&1
@@ -235,4 +249,24 @@ if [ "$HOT_OK" = "1" ]; then
   ui_print "- Hot-install complete (WebUI ready immediately, no reboot required)"
 else
   ui_print "- Reboot required for the manager to finish the install"
+fi
+
+if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ]; then
+  # Clear the manager's pending update marker once it has finished installing. The manager still reads the extracted
+  # files after this script ends (and creates the marker when it is done), so wait for that marker before removing
+  # anything; removing $MODPATH too early makes the manager fail with "No such file or directory".
+  (
+    n=0
+    while [ ! -f "$LIVE_DIR/update" ] && [ "$n" -lt 60 ]; do sleep 1; n=$((n + 1)); done
+    sleep 2
+    rm -f "$LIVE_DIR/update"
+    rm -rf "$MODPATH"
+    sleep 1
+    rm -f "$LIVE_DIR/update"
+    # The manager may rewrite module.prop once the installer is done; put the status line back.
+    sleep 3
+    sh "$LIVE_DIR/status.sh"
+    sleep 12
+    sh "$LIVE_DIR/status.sh"
+  ) >/dev/null 2>&1 &
 fi

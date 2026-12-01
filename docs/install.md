@@ -26,10 +26,10 @@ The WebUI follows the system language by default: English, Chinese (简体中文
 
 ## Questions during install
 
-The installer reads the volume keys (5 seconds each; no key press takes the default).
+The installer reads the volume keys (10 seconds each, counted down on screen from the moment the question is shown; no key press takes the default). `[+]` is Volume UP and `[-]` is Volume DOWN.
 
-- **Tricky Addon found** (module id `TA_utl`): *Remove it?* Volume DOWN = yes, Volume UP = no, no key = **yes**. Removal is the manager's own, so Tricky Addon goes away at the next reboot and can be undone before that (Main tab, or keep it with Volume UP now). Tricky Addon puts its own WebUI on the Oh My Keymint card, which gets in the way of this one.
-- **WebUI on the Oh My Keymint card.** Oh My Keymint has no WebUI of its own, so when its card is empty (or only holds Tricky Addon's link that is being removed) this WebUI is **linked there right away, without a question**. If something else is on the card, or you earlier chose to keep it separate: Volume UP = linked (also on the OMK card), Volume DOWN or no key = separate (only on this module's own card). Both ways the WebUI stays on this module's own card. You can change it later on the Main tab.
+- **Tricky Addon found** (module id `TA_utl`): *Remove it?* Volume DOWN `[-]` = yes, Volume UP `[+]` = no, no key = **yes**. Removal is the manager's own, so Tricky Addon goes away at the next reboot and can be undone before that (Main tab, or keep it with Volume UP now). Tricky Addon puts its own WebUI on the Oh My Keymint card, which gets in the way of this one.
+- **WebUI on the Oh My Keymint card.** Oh My Keymint has no WebUI of its own, so when its card is empty (or only holds Tricky Addon's link that is being removed) this WebUI is **linked there right away, without a question**. If something else is on the card, or you earlier chose to keep it separate: Volume UP `[+]` = linked (also on the OMK card), Volume DOWN `[-]` or no key = separate (only on this module's own card). Both ways the WebUI stays on this module's own card. You can change it later on the Main tab.
 
 ## Uninstall
 
