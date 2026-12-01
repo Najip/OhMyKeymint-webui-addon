@@ -23,6 +23,16 @@ Manajer membuka `<modul>/webroot` untuk kartu sebuah modul. Oh My Keymint tidak 
 - **Bertahan setelah boot.** Bila Tricky Addon atau pembaruan OMK mengubah kartu, `link.sh sync` (saat boot dan sekali lagi setelah boot selesai) mengembalikan milik kita, selama tautan diaktifkan.
 - **Tricky Addon** bisa dihapus dari kartu yang sama (penghapusan bawaan manajer, saat reboot berikutnya). Skrip uninstall-nya menghapus tautan `webroot` mana pun di kartu OMK, termasuk milik kita, dan boot berikutnya memasangnya kembali.
 - Pilihannya berupa file `/data/adb/omk_control/link_omk` (`1` = tertaut, `0` = terpisah).
+- **Kartu modul ini selama tertaut** tidak punya WebUI (tanpa tombol Buka; pengelola hanya menampilkan Buka untuk modul yang punya `webroot`, jadi berkas kita sementara disimpan di `webui`). Deskripsinya satu baris singkat: "🔗 Default WebUI of Oh My Keymint (open it from that card) · ✅ Active · 🟢 RKP-Mfr-Auto-Match". Mematikan tautan, menghapus OMK, atau menghapus modul ini mengembalikan semuanya, sehingga WebUI tidak pernah tak terjangkau.
+- **Deskripsi kartu OMK** juga menampilkan baris status kita selama tertaut (misalnya "[🧩 WebUI addon · ✅ Active · 🟢 RKP-Mfr-Auto-Match] Custom keystore implementation…"), seperti kartu modul ini sendiri. Hanya baris `description=` di `module.prop` OMK yang berubah. Teks aslinya disimpan dan dikembalikan saat Anda mematikan tautan, dan saat modul ini dihapus. Bila OMK diperbarui di tengah jalan, teks baru dari OMK disimpan sebagai aslinya, dan pemulihan tidak pernah menimpa deskripsi yang bukan hasil tulisan kita. Tombol **Open** dan **Uninstall** milik OMK adalah milik manajer dan selalu bekerja pada OMK sendiri.
+
+## Modul ini: perbarui dan hapus
+
+Kartu **Modul ini** di tab Main sama saja apakah WebUI dibuka dari kartu modul ini sendiri atau dari kartu Oh My Keymint.
+
+- **Cek pembaruan** bertanya ke GitHub (hanya saat Anda menekannya) tentang rilis **penuh** terbaru addon ini. Pre-release diabaikan, jadi tidak ada yang ditawarkan sampai ada rilis penuh. Yang lebih baru juga muncul sebagai "⬆️ WebUI vX available" di deskripsi kedua kartu.
+- **Perbarui ke vX** (ketuk dua kali) mengunduh zip rilis, hanya dari unduhan rilis GitHub addon ini sendiri, memeriksa bahwa itu memang modul ini, lalu menjalankan installer bawaan manajer (KernelSU, APatch atau Magisk). Installer tidak bertanya soal tombol volume dalam kasus ini dan mempertahankan pilihan Anda sebelumnya (tertaut atau terpisah, Tricky Addon dibiarkan). Beberapa baris terakhir output installer tampil di kartu. Muat ulang WebUI sesudahnya. Tidak ada hal lain yang dipasang atau dijalankan.
+- **Hapus modul ini** menandai modul untuk dihapus saat reboot berikutnya. Manajer lalu menjalankan `uninstall.sh`, yang mengembalikan kartu Oh My Keymint ke tautan WebUI sebelumnya dan deskripsinya sendiri, dan menghapus `/data/adb/omk_control`. **Batalkan penghapusan** membatalkannya sebelum reboot.
 
 ## Tambah aplikasi baru otomatis
 

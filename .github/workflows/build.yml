@@ -122,6 +122,7 @@ jobs:
           sh tests/pif_check.test.sh
           sh tests/customize_pif.test.sh
           sh tests/link.test.sh
+          sh tests/selfupdate.test.sh
           sh tests/customize_link.test.sh
           sh tests/uninstall.test.sh
           sh tests/status.test.sh

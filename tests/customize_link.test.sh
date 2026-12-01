@@ -62,6 +62,17 @@ OUT=$(run "")
 chk "update while linked -> stays linked, no question" 'echo "$OUT" | grep -q "staying linked" && [ "$(st LINK_KIND)" = ours ]'
 
 
+
+# --- started by the WebUI update button (marker file): nothing is asked, earlier choices are kept
+reset; ta; touch "$T/adb/omk_control/auto_update"
+OUT=$(run "up up")
+chk "update from the WebUI: no questions, Tricky Addon kept" '! echo "$OUT" | grep -q "Volume" && [ ! -f "$M/TA_utl/remove" ]'
+chk "... and the key answers were not consumed" '[ "$(wc -l < "$T/keys")" -ge 2 ]'
+chk "... card stays as it was" '[ "$(st LINK_KIND)" = tricky ]'
+reset; echo 1 > "$T/adb/omk_control/link_omk"; sh "$M/omk_control/link.sh" on >/dev/null; touch "$T/adb/omk_control/auto_update"
+run "" >/dev/null
+chk "update from the WebUI while linked -> stays linked" '[ "$(st LINK_KIND)" = ours ]'
+
 # --- real key reading, with a fake getevent: the countdown runs, and a key press ends the wait early
 FN="$T/fn.sh"; sed -n '/^ask_key() {/,/^}/p' module/customize.sh > "$FN"
 mkdir -p "$T/bin"

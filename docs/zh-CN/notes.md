@@ -23,6 +23,16 @@
 - **开机后保持。** 如果 Tricky Addon 或 OMK 更新改动了卡片，只要链接开关是开的，`link.sh sync`（开机时以及开机完成后再执行一次）就会把我们的放回去。
 - 也可以在同一张卡片里移除 **Tricky Addon**（由管理器完成，下次重启时生效）。它的卸载脚本会删除 OMK 卡片上任何 `webroot` 链接，包括我们的，下次开机再放回。
 - 选择保存在文件 `/data/adb/omk_control/link_omk`（`1` = 链接，`0` = 独立）。
+- **链接期间本模块自己的卡片**没有 WebUI（没有“打开”按钮；管理器只对有 `webroot` 的模块显示“打开”，所以我们的文件暂时放在 `webui` 里）。它的描述只有一行：“🔗 Default WebUI of Oh My Keymint (open it from that card) · ✅ Active · 🟢 RKP-Mfr-Auto-Match”。关闭链接、卸载 OMK 或卸载本模块都会恢复原状，WebUI 不会变得无法访问。
+- **OMK 卡片的描述**在链接期间也会显示我们的状态行（例如「[🧩 WebUI addon · ✅ Active · 🟢 RKP-Mfr-Auto-Match] Custom keystore implementation…」），和本模块自己的卡片一样。只有 OMK 的 `module.prop` 中的 `description=` 一行会变。原文会被保存，并在你关闭链接以及卸载本模块时恢复。如果期间 OMK 更新了，OMK 的新文字会被当作原文保留，而且恢复时绝不会覆盖不是我们写入的描述。OMK 卡片上的**打开**和**卸载**按钮属于管理器，始终只作用于 OMK 本身。
+
+## 本模块：更新与卸载
+
+主页上的**本模块**卡片，无论 WebUI 是从本模块自己的卡片还是从 Oh My Keymint 的卡片打开，都是同一张。
+
+- **检查更新**仅在你点按时查询 GitHub，找本插件最新的**正式**版本。预发布会被忽略，所以在出现正式版本之前不会有任何提示。更新的版本也会以「⬆️ WebUI vX available」显示在两张卡片的描述里。
+- **更新到 vX**（需要点按两次）会下载发布包（仅限本插件自己的 GitHub 发布下载地址），确认它确实是本模块，然后用管理器自带的安装程序安装（KernelSU、APatch 或 Magisk）。此时安装程序不会询问音量键问题，并保留你之前的选择（链接或独立，Tricky Addon 不动）。安装输出的最后几行会显示在卡片上。完成后请重新加载 WebUI。不会安装或运行其他任何东西。
+- **卸载本模块**会把模块标记为下次重启时移除。随后管理器运行 `uninstall.sh`，把 Oh My Keymint 卡片恢复为之前的 WebUI 链接和它自己的描述，并删除 `/data/adb/omk_control`。重启前可用**撤销卸载**取消。
 
 ## 自动添加新应用
 

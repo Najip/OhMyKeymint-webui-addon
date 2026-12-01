@@ -3,5 +3,5 @@ name=OhMyKeymint-webui-addon
 version=v0.1.1-pre.1
 versionCode=1
 author=Najip
-description=WebUI for the original OMK by qwq233 (James Clef): targets, trust, device, filter, keyboxes.
+description=WebUI addon for Oh My Keymint.
 updateJson=https://raw.githubusercontent.com/Najip/OhMyKeymint-webui-addon/main/update.json

@@ -248,3 +248,4 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .lib-card[open] > summary { margin-bottom: 8px; }
 .lib-settings { border-bottom: 1px solid var(--border); margin-bottom: 8px; padding-bottom: 4px; }
 .num-input { width: 68px; text-align: center; flex-shrink: 0; align-self: center; }
+.self-log { max-height: 160px; overflow: auto; font-size: 11px; white-space: pre-wrap; margin: 8px 0 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }

@@ -1,30 +1,38 @@
 #!/system/bin/sh
-# Puts this WebUI on the Oh My Keymint module card (as well as our own card), or takes it off again.
-# Usage: sh link.sh status | on | off | sync | ta-remove | ta-keep
+# Makes this WebUI the default WebUI of the Oh My Keymint module card, or puts it back on this module's own card.
+# Usage: sh link.sh status | on | off | sync | desc <text> | ta-remove | ta-keep
 #
 # How: the manager opens "<module>/webroot" for the card of that module. OMK has no WebUI of its own;
 # the one people usually see there is Tricky Addon's (module id TA_utl), which links its folder into
 # /data/adb/modules/oh_my_keymint/webroot at boot, only when nothing is there yet.
-# "on" puts a link to our webroot there instead. Whatever was there before is remembered and put back by "off"
+# "on" puts a link to our WebUI there instead. Whatever was there before is remembered and put back by "off"
 # (a link is recreated while its target exists, a real folder is moved back), so uninstalling this module
 # always leaves OMK's card as it was by default.
-# OMK's own files are never touched. Only the webroot entry in its module folder changes.
+# While linked, this module's own card has no WebUI (no Open button): our files are kept in "webui" instead of
+# "webroot" (the manager only shows Open for a module that has a webroot), the same way Tricky Addon does it.
+# "off" (and "sync" when OMK is gone) moves them back so the WebUI is never left unreachable.
+# While it is linked, the description line of OMK's card in the manager also carries our status ("desc"), like our own card does.
+# The original description is saved and put back by "off" (and so when this module is uninstalled).
+# OMK's own files are never touched. Only the webroot entry and the description line in its module folder change.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 MODS="$ADB/modules"
 OMK="$MODS/oh_my_keymint"
 TA="$MODS/TA_utl"
-OURS="$MODS/omk_control/webroot"
+OURS_DIR="$MODS/omk_control"
+WEBUI="$OURS_DIR/webui"
+WEBROOT="$OURS_DIR/webroot"
 HOME_DIR="$ADB/omk_control"
 ST="$HOME_DIR/link"
 FLAG="$HOME_DIR/link_omk"
 W="$OMK/webroot"
+OMK_PROP="$OMK/module.prop"
 
 # none | ours | tricky | link | dir | other
 kind() {
   if [ -L "$W" ]; then
     t=$(readlink "$W")
     case "$t" in
-      "$OURS"|"$OURS"/) echo ours ;;
+      "$WEBUI"|"$WEBUI"/|"$WEBROOT"|"$WEBROOT"/) echo ours ;;
       "$TA"/*) echo tricky ;;
       *) echo link ;;
     esac
@@ -36,34 +44,85 @@ kind() {
 
 prop() { sed -n "s/^$2=//p" "$1/module.prop" 2>/dev/null | head -n 1; }
 
+dline() { sed -n 's/^description=//p' "$1" | head -n 1; }
+setdesc() {
+  [ -f "$OMK_PROP" ] || return 1
+  tmp="$OMK_PROP.omk.$$"
+  grep -v '^description=' "$OMK_PROP" > "$tmp" && printf 'description=%s\n' "$1" >> "$tmp" && cat "$tmp" > "$OMK_PROP"
+  rc=$?; rm -f "$tmp"; return $rc
+}
+# Show "[<status>] <original description>" on OMK's card. If the description is not the one we wrote (OMK was updated),
+# the current one becomes the new original.
+desc_apply() {
+  [ -f "$OMK_PROP" ] || return 0
+  mkdir -p "$ST" && chmod 700 "$HOME_DIR" "$ST"
+  cur=$(dline "$OMK_PROP"); last=$(cat "$ST/last_desc" 2>/dev/null)
+  if [ ! -f "$ST/orig_desc" ] || [ "$cur" != "$last" ]; then printf '%s' "$cur" > "$ST/orig_desc"; fi
+  new="[$1] $(cat "$ST/orig_desc")"
+  [ "$cur" = "$new" ] || setdesc "$new"
+  printf '%s' "$new" > "$ST/last_desc"
+}
+# Put the original description back, but only if the line is still the one we wrote.
+desc_restore() {
+  [ -f "$ST/orig_desc" ] && [ -f "$OMK_PROP" ] || return 0
+  [ "$(dline "$OMK_PROP")" = "$(cat "$ST/last_desc" 2>/dev/null)" ] && setdesc "$(cat "$ST/orig_desc")"
+  return 0
+}
+# Called by status.sh with the status text.
+desc() {
+  if [ "$(cat "$FLAG" 2>/dev/null)" = 1 ] && [ "$(kind)" = ours ]; then
+    desc_apply "$1"
+  else
+    desc_restore; rm -f "$ST/orig_desc" "$ST/last_desc"
+  fi
+}
+
+# Our files live in webui while linked. A real webroot folder (fresh install or update) replaces the old webui.
+to_webui() {
+  if [ -d "$WEBROOT" ] && [ ! -L "$WEBROOT" ]; then
+    rm -rf "$OURS_DIR/webui.old.$$"
+    [ -d "$WEBUI" ] && mv "$WEBUI" "$OURS_DIR/webui.old.$$"
+    if mv "$WEBROOT" "$WEBUI"; then rm -rf "$OURS_DIR/webui.old.$$"
+    else [ -d "$OURS_DIR/webui.old.$$" ] && mv "$OURS_DIR/webui.old.$$" "$WEBUI"; return 1; fi
+  fi
+  [ -f "$WEBUI/index.html" ]
+}
+# Back on our own card.
+to_webroot() {
+  if [ -d "$WEBUI" ]; then
+    if [ ! -e "$WEBROOT" ]; then mv "$WEBUI" "$WEBROOT"; else rm -rf "$WEBUI"; fi
+  fi
+  return 0
+}
+
 on() {
   [ -d "$OMK" ] || { echo "LINK_RESULT=noomk"; return 1; }
-  [ -f "$OURS/index.html" ] || { echo "LINK_RESULT=noweb"; return 1; }
+  [ -f "$WEBROOT/index.html" ] || [ -f "$WEBUI/index.html" ] || { echo "LINK_RESULT=noweb"; return 1; }
   k=$(kind)
   [ "$k" = other ] && { echo "LINK_RESULT=blocked"; return 1; }
   mkdir -p "$ST" && chmod 700 "$HOME_DIR" "$ST"
+  # remember what is on the card now (unless it is already ours)
   case "$k" in
     ours) ;;
-    none)
-      echo none > "$ST/orig_kind"
-      ln -s "$OURS" "$W" || { echo "LINK_RESULT=failed"; return 1; } ;;
-    tricky|link)
-      readlink "$W" > "$ST/orig_target"
-      echo link > "$ST/orig_kind"
-      rm -f "$W"
-      ln -s "$OURS" "$W" || { echo "LINK_RESULT=failed"; return 1; } ;;
-    dir)
-      rm -rf "$ST/orig_dir"
-      mv "$W" "$ST/orig_dir" || { echo "LINK_RESULT=failed"; return 1; }
-      echo dir > "$ST/orig_kind"
-      ln -s "$OURS" "$W" || { mv "$ST/orig_dir" "$W"; echo "LINK_RESULT=failed"; return 1; } ;;
+    none) echo none > "$ST/orig_kind" ;;
+    tricky|link) readlink "$W" > "$ST/orig_target"; echo link > "$ST/orig_kind" ;;
+    dir) rm -rf "$ST/orig_dir"; mv "$W" "$ST/orig_dir" || { echo "LINK_RESULT=failed"; return 1; }; echo dir > "$ST/orig_kind" ;;
   esac
+  # our files into webui, then the link (undone if it cannot be made)
+  to_webui || { echo "LINK_RESULT=failed"; return 1; }
+  rm -f "$W"
+  if ! ln -s "$WEBUI" "$W"; then
+    to_webroot
+    [ "$k" = dir ] && [ -d "$ST/orig_dir" ] && mv "$ST/orig_dir" "$W"
+    echo "LINK_RESULT=failed"; return 1
+  fi
   echo 1 > "$FLAG"
   echo "LINK_RESULT=ok"
 }
 
 off() {
   if [ -d "$HOME_DIR" ]; then echo 0 > "$FLAG"; fi
+  desc_restore
   if [ "$(kind)" = ours ]; then
     rm -f "$W"
     case "$(cat "$ST/orig_kind" 2>/dev/null)" in
@@ -72,6 +131,7 @@ off() {
             [ -n "$t" ] && [ -e "$t" ] && [ ! -e "$W" ] && ln -s "$t" "$W" ;;
     esac
   fi
+  to_webroot
   rm -rf "$ST"
   echo "LINK_RESULT=ok"
 }
@@ -79,8 +139,9 @@ off() {
 # At boot: if the link is wanted but something else is on the card now (OMK or Tricky Addon was updated), put ours back.
 sync() {
   [ "$(cat "$FLAG" 2>/dev/null)" = 1 ] || return 0
-  [ -d "$OMK" ] || return 0
-  [ "$(kind)" = ours ] || on
+  # OMK is gone: our WebUI goes back on its own card so it stays reachable
+  [ -d "$OMK" ] || { to_webroot; return 0; }
+  [ "$(kind)" = ours ] && [ -f "$WEBUI/index.html" ] && [ ! -e "$WEBROOT" ] && [ "$(readlink "$W")" = "$WEBUI" ] || on
 }
 
 status() {
@@ -90,6 +151,7 @@ status() {
   if [ "$k" = ours ] || [ "$k" = tricky ] || [ "$k" = link ]; then echo "LINK_TARGET=$(readlink "$W")"; fi
   if [ "$(cat "$FLAG" 2>/dev/null)" = 1 ]; then echo "LINK_WANT=1"; else echo "LINK_WANT=0"; fi
   echo "LINK_ORIG=$(cat "$ST/orig_kind" 2>/dev/null || echo none)"
+  if [ -f "$MODS/omk_control/remove" ]; then echo "SELF_STATE=removing"; else echo "SELF_STATE=installed"; fi
   if [ -d "$TA" ]; then
     if [ -f "$TA/remove" ]; then s=removing; elif [ -f "$TA/disable" ]; then s=disabled; else s=installed; fi
     echo "TA_STATE=$s"
@@ -104,6 +166,7 @@ case "$1" in
   on)        on ;;
   off)       off ;;
   sync)      sync ;;
+  desc)      desc "$2" ;;
   ta-remove) [ -d "$TA" ] && touch "$TA/remove" && echo "LINK_RESULT=ok" || echo "LINK_RESULT=absent" ;;
   ta-keep)   rm -f "$TA/remove"; echo "LINK_RESULT=ok" ;;
   *)         status ;;

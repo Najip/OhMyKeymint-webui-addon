@@ -1,0 +1,58 @@
+#!/system/bin/sh
+# Updates this module from a release zip. Used by the WebUI ("This module" card on the Main tab).
+# Usage: sh selfupdate.sh fetch <https url of the release zip> | install [zip] | remove | keep
+#   fetch   downloads the zip (only from this addon's own GitHub releases) and checks that it is this module
+#   install runs the manager's own installer on the zip (KernelSU, APatch or Magisk). The installer is told not to ask
+#           any volume key questions (marker file auto_update): it keeps what you chose before.
+#   remove  marks this module for removal at the next reboot (the manager runs uninstall.sh then; that puts the Oh My
+#           Keymint card back as it was). keep undoes that.
+# Prints UPD_RESULT=... lines; the installer's own output is in /data/adb/omk_control/update.log.
+ADB="${OMK_TEST_ADB:-/data/adb}"
+TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
+HOME_DIR="$ADB/omk_control"
+LIVE="$ADB/modules/omk_control"
+ZIP="$TMPD/omk_control_update.zip"
+LOG="$HOME_DIR/update.log"
+BASE="https://github.com/Najip/OhMyKeymint-webui-addon/releases/download/"
+
+is_ours() { [ -f "$1" ] && unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | grep -q '^id=omk_control$'; }
+
+manager() {
+  if [ -n "$OMK_TEST_MANAGER" ]; then echo "$OMK_TEST_MANAGER"; return; fi
+  for k in /data/adb/ksud /data/adb/ksu/bin/ksud; do [ -x "$k" ] && { echo "$k module install"; return; }; done
+  for a in /data/adb/apd /data/adb/ap/bin/apd; do [ -x "$a" ] && { echo "$a module install"; return; }; done
+  command -v magisk >/dev/null 2>&1 && echo "magisk --install-module"
+}
+
+fetch() {
+  case "$1" in "$BASE"*.zip) ;; *) echo "UPD_RESULT=badurl"; return 1 ;; esac
+  case "$1" in *[!A-Za-z0-9._/:+-]*) echo "UPD_RESULT=badurl"; return 1 ;; esac
+  rm -f "$ZIP"
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 15 --max-time 180 -o "$ZIP" "$1" 2>/dev/null
+  elif command -v wget >/dev/null 2>&1; then wget -q -O "$ZIP" "$1" 2>/dev/null
+  else echo "UPD_RESULT=nodownloader"; return 1; fi
+  [ -s "$ZIP" ] || { rm -f "$ZIP"; echo "UPD_RESULT=nodownload"; return 1; }
+  is_ours "$ZIP" || { rm -f "$ZIP"; echo "UPD_RESULT=badzip"; return 1; }
+  echo "UPD_ZIP=$ZIP"; echo "UPD_RESULT=ok"
+}
+
+install_zip() {
+  z="${1:-$ZIP}"
+  is_ours "$z" || { echo "UPD_RESULT=badzip"; return 1; }
+  m=$(manager); [ -n "$m" ] || { echo "UPD_RESULT=nomanager"; return 1; }
+  mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
+  : > "$HOME_DIR/auto_update"
+  $m "$z" > "$LOG" 2>&1; rc=$?
+  rm -f "$HOME_DIR/auto_update"
+  [ "$z" = "$ZIP" ] && rm -f "$ZIP"
+  if [ $rc -eq 0 ]; then echo "UPD_RESULT=ok"; else echo "UPD_RESULT=failed"; return 1; fi
+}
+
+case "$1" in
+  fetch)   fetch "$2" ;;
+  install) install_zip "$2" ;;
+  remove)  [ -d "$LIVE" ] && : > "$LIVE/remove" && echo "UPD_RESULT=ok" || echo "UPD_RESULT=failed" ;;
+  keep)    rm -f "$LIVE/remove"; echo "UPD_RESULT=ok" ;;
+  *)       echo "usage: selfupdate.sh fetch <url> | install [zip] | remove | keep" ;;
+esac
+exit 0

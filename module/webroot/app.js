@@ -30,6 +30,7 @@
   const CHECK = '/data/adb/modules/omk_control/omk_check.sh';
   const PIF_CHECK = '/data/adb/modules/omk_control/pif_check.sh';
   const LINK_SH = '/data/adb/modules/omk_control/link.sh';
+  const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
 
   // ---------- shell bridge ----------
@@ -153,7 +154,7 @@
       const m = {};
       lk.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) m[l.slice(0, k)] = l.slice(k + 1).trim(); });
       state.link = { omk: m.LINK_OMK === 'present', kind: m.LINK_KIND || 'none', want: m.LINK_WANT === '1',
-        ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' } };
+        ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' }, selfRemoving: m.SELF_STATE === 'removing' };
     }
     // Play Integrity provider (PIF Inject / PIF by KOWX712, Play Integrity Fork by osm0sis, ...) and Zygisk
     state.pif = null;
@@ -693,7 +694,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const r = await fetch('https://api.github.com/repos/' + repo + '/releases?per_page=30', { headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) throw new Error('http ' + r.status);
     const rel = window.OMKVer.pickLatestFull(await r.json());
-    return rel ? { tag: String(rel.tag_name), url: rel.html_url || ('https://github.com/' + repo + '/releases/latest') } : null;
+    if (!rel) return null;
+    // the release zip, only when it comes from the repo's own release downloads
+    const dl = 'https://github.com/' + repo + '/releases/download/';
+    const zipAsset = (rel.assets || []).find((a) => /\.zip$/i.test(a.name || '') && String(a.browser_download_url || '').startsWith(dl));
+    return { tag: String(rel.tag_name), url: rel.html_url || ('https://github.com/' + repo + '/releases/latest'), zip: zipAsset ? zipAsset.browser_download_url : '' };
   }
 
   // Manual only: asks GitHub for the newest full OMK release, compares when both versions parse,
@@ -720,7 +725,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     try { rel = await latestFullRelease(REPO_URL.replace('https://github.com/', '')); } catch (e) { toast(t('omk.checkFailed'), true); return; }
     if (!rel) { state.selfLatest = { none: true }; render(); toast(t('upd.noFull'), true); return; }
     const cmp = window.OMKVer.isNewer(state.selfVersion, rel.tag, false);
-    state.selfLatest = { tag: rel.tag, url: rel.url, newer: cmp === true, comparable: cmp !== null };
+    state.selfLatest = { tag: rel.tag, url: rel.url, zip: rel.zip, newer: cmp === true, comparable: cmp !== null };
+    // one line for the module manager's description (this card and the OMK card), like the OMK update note
+    const snote = cmp === true ? '⬆️ WebUI ' + rel.tag + ' available' : '';
+    await sh('N=/data/adb/omk_control/self_update.note; ' + (snote ? "printf '%s\\n' " + q(snote) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
     render();
     toast(cmp === true ? t('omk.update.newer', { tag: rel.tag }) : cmp === false ? t('upd.selfCurrent') : t('omk.update.unknown', { tag: rel.tag }));
   }
@@ -817,8 +825,66 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'actions' }, ...actions));
   }
 
+  // ---- This module: update to the newest full release, or uninstall. The same card whether the WebUI is opened from this
+  // module's own card or from the Oh My Keymint card.
+  const selfUi = { busy: false, log: '', updated: '' };
+  const selfResult = (out) => ((out || '').match(/^UPD_RESULT=(.*)$/m) || [])[1] || '';
+  async function installSelfUpdate(sl) {
+    if (selfUi.busy) return;
+    selfUi.busy = true; selfUi.log = ''; selfUi.updated = ''; render();
+    try {
+      toast(t('self.downloading', { tag: sl.tag }));
+      let r = await sh('sh ' + q(SELFUPD) + ' fetch ' + q(sl.zip));
+      let res = selfResult(r.out);
+      if (res !== 'ok') { toast(t('self.failed', { why: res || r.err || '?' }), true); return; }
+      toast(t('self.installing'));
+      r = await sh('sh ' + q(SELFUPD) + ' install');
+      res = selfResult(r.out);
+      const lg = await sh('tail -n 14 ' + q(HOME + '/update.log') + ' 2>/dev/null');
+      selfUi.log = (lg.out || '').trim();
+      if (res !== 'ok') { toast(t('self.failed', { why: res || r.err || '?' }), true); return; }
+      await sh('rm -f /data/adb/omk_control/self_update.note; sh /data/adb/modules/omk_control/status.sh');
+      selfUi.updated = sl.tag;
+      toast(t('self.done', { tag: sl.tag }));
+    } finally { selfUi.busy = false; render(); }
+  }
+  function selfCard() {
+    const removing = !!(state.link && state.link.selfRemoving);
+    const sl = state.selfLatest;
+    const rows = [h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('upd.installed')), h('span', { class: 'info-v' }, state.selfVersion || '?'))];
+    if (sl && sl.tag) rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, sl.tag)));
+    if (sl && sl.none) rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, t('upd.noFullShort'))));
+    const actions = [];
+    const notes = [];
+    if (selfUi.updated) {
+      notes.push(h('p', { class: 'note' }, t('self.reload', { tag: selfUi.updated })));
+      actions.push(h('button', { class: 'btn primary', onclick: () => location.reload() }, t('self.reloadBtn')));
+    } else if (removing) {
+      notes.push(h('p', { class: 'note warn' }, t('self.removingNote')));
+      actions.push(h('button', { class: 'btn', onclick: async () => { await sh('sh ' + q(SELFUPD) + ' keep'); toast(t('self.kept')); await loadAll(); render(); } }, t('self.undo')));
+      actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+    } else {
+      if (sl && sl.newer && sl.zip) actions.push(confirmBtn(t('self.update', { tag: sl.tag }), 'btn primary', () => installSelfUpdate(sl)));
+      else if (sl && sl.newer) actions.push(h('button', { class: 'btn primary', onclick: () => openExternal(sl.url) }, t('omk.update')));
+      actions.push(h('button', { class: 'btn', disabled: selfUi.busy ? 'disabled' : null, onclick: checkSelfUpdate }, t('omk.checkUpdate')));
+      actions.push(confirmBtn(t('self.uninstall'), 'btn', async () => {
+        const r = await sh('sh ' + q(SELFUPD) + ' remove');
+        if (selfResult(r.out) !== 'ok') { toast(t('self.failed', { why: r.err || '?' }), true); return; }
+        toast(t('self.marked')); await loadAll(); render();
+      }));
+    }
+    return h('div', { class: 'card keep-active' },
+      h('div', { class: 'card-title' }, t('self.title')),
+      h('p', { class: 'note' }, t('self.desc')),
+      h('div', { class: 'info-list' }, ...rows),
+      selfUi.busy ? h('p', { class: 'note' }, t('self.working')) : null,
+      ...notes,
+      selfUi.log ? h('pre', { class: 'mono self-log' }, selfUi.log) : null,
+      h('div', { class: 'actions' }, ...actions));
+  }
+
   function tabMain() {
-    return h('div', {}, omkCard(), pifCard(), linkCard(), recommendedCard(),
+    return h('div', {}, omkCard(), pifCard(), linkCard(), selfCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {
@@ -1460,7 +1526,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         sl && sl.tag ? h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, sl.tag)) : null,
         sl && sl.none ? h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, t('upd.noFullShort'))) : null),
       h('div', { class: 'actions' },
-        sl && sl.newer ? h('button', { class: 'btn primary', onclick: () => openExternal(sl.url) }, t('omk.update')) : null,
+        sl && sl.newer ? (sl.zip ? confirmBtn(t('self.update', { tag: sl.tag }), 'btn primary', () => installSelfUpdate(sl)) : h('button', { class: 'btn primary', onclick: () => openExternal(sl.url) }, t('omk.update'))) : null,
         h('button', { class: 'btn', onclick: checkSelfUpdate }, t('omk.checkUpdate')))));
 
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.linksCard')),

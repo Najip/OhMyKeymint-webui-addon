@@ -11,7 +11,8 @@ for f in keybox.xml.incoming.tmp keybox_strongbox.xml.incoming.tmp config.toml.n
 M="$T/adb/modules"; mkdir -p "$M/oh_my_keymint" "$M/TA_utl/webui" "$M/omk_control/webroot"
 : > "$M/omk_control/webroot/index.html"; : > "$M/TA_utl/webui/index.html"
 ln -s "$M/TA_utl/webui" "$M/oh_my_keymint/webroot"
-sh module/link.sh on >/dev/null
+printf 'id=oh_my_keymint\ndescription=Custom keystore implementation\n' > "$M/oh_my_keymint/module.prop"
+sh module/link.sh on >/dev/null; sh module/link.sh desc "WebUI status" >/dev/null
 # a running monitor must be stopped by the uninstall
 sh -c 'sleep 60 & wait' autotarget & FAKE=$!
 echo "$FAKE" > "$T/adb/omk_control/autotarget.pid"
@@ -21,6 +22,7 @@ sleep 1
 chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 chk "monitor process stopped" '! kill -0 "$FAKE" 2>/dev/null || grep -q "^State:.Z" /proc/$FAKE/status 2>/dev/null'
 chk "OMK card back to its previous WebUI link" '[ "$(readlink "$M/oh_my_keymint/webroot")" = "$M/TA_utl/webui" ]'
+chk "OMK card description back to its own text" '[ "$(sed -n "s/^description=//p" "$M/oh_my_keymint/module.prop")" = "Custom keystore implementation" ]'
 chk "exit code 0" '[ $rc -eq 0 ]'
 chk "backups and keybox library removed" '[ ! -e "$T/adb/omk_control" ]'
 chk "temp leftovers removed" '[ -z "$(ls "$T"/cfg/*.tmp "$T"/cfg/*.new 2>/dev/null)" ]'

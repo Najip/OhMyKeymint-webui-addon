@@ -1,0 +1,39 @@
+#!/bin/sh
+# Fixture test for selfupdate.sh: URL rules, zip check, installer call with the no-questions marker, remove/keep.
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+T=$(mktemp -d); export OMK_TEST_ADB="$T/adb" OMK_TEST_TMP="$T/tmp"
+mkdir -p "$T/adb/omk_control" "$T/adb/modules/omk_control" "$T/tmp" "$T/bin" "$T/pkg"
+printf 'id=omk_control\nversion=v9.9.9\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/good.zip" module.prop)
+printf 'id=someone_else\nversion=v1\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/bad.zip" module.prop)
+R() { sh module/selfupdate.sh "$@"; }
+val() { printf '%s\n' "$1" | sed -n 's/^UPD_RESULT=//p'; }
+GOOD="https://github.com/Najip/OhMyKeymint-webui-addon/releases/download/v9.9.9/OhMyKeymint-webui-addon-v9.9.9.zip"
+
+chk "other hosts refused" '[ "$(val "$(R fetch https://example.com/a.zip)")" = badurl ]'
+chk "other repos refused" '[ "$(val "$(R fetch https://github.com/someone/else/releases/download/v1/a.zip)")" = badurl ]'
+chk "http refused" '[ "$(val "$(R fetch http://github.com/Najip/OhMyKeymint-webui-addon/releases/download/v1/a.zip)")" = badurl ]'
+chk "odd characters refused" '[ "$(val "$(R fetch "$GOOD;reboot")")" = badurl ]'
+
+# a fake curl that copies a prepared zip
+printf '#!/bin/sh\nwhile [ $# -gt 1 ]; do [ "$1" = "-o" ] && out="$2"; shift; done\ncp "$FAKE_ZIP" "$out"\n' > "$T/bin/curl"; chmod +x "$T/bin/curl"
+chk "good download accepted and checked" 'FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" | grep -q "UPD_RESULT=ok" && [ -f "$T/tmp/omk_control_update.zip" ]'
+chk "someone else's zip refused and removed" '[ "$(FAKE_ZIP="$T/bad.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/bad.zip" PATH="$T/bin:$PATH" R fetch "$GOOD")")" = badzip ] && [ ! -f "$T/tmp/omk_control_update.zip" ]'
+
+# a fake manager that records whether the no-questions marker was present
+printf '#!/bin/sh\n[ -f "$OMK_TEST_ADB/omk_control/auto_update" ] && echo "marker present" || echo "marker missing"\necho "installing $1"\nexit ${FAKE_RC:-0}\n' > "$T/bin/mgr"; chmod +x "$T/bin/mgr"
+export OMK_TEST_MANAGER="$T/bin/mgr"
+chk "install runs the manager with the marker" '[ "$(val "$(R install "$T/good.zip")")" = ok ] && grep -q "marker present" "$T/adb/omk_control/update.log" && grep -q "installing $T/good.zip" "$T/adb/omk_control/update.log"'
+chk "marker is gone afterwards" '[ ! -f "$T/adb/omk_control/auto_update" ]'
+chk "failed install reported, marker still removed" '[ "$(FAKE_RC=3 val "$(FAKE_RC=3 R install "$T/good.zip")")" = failed ] && [ ! -f "$T/adb/omk_control/auto_update" ]'
+chk "foreign zip never reaches the manager" '[ "$(val "$(R install "$T/bad.zip")")" = badzip ]'
+chk "downloaded zip is deleted after install" 'cp "$T/good.zip" "$T/tmp/omk_control_update.zip"; R install >/dev/null; [ ! -f "$T/tmp/omk_control_update.zip" ]'
+unset OMK_TEST_MANAGER
+chk "no manager found -> says so" '[ "$(val "$( (OMK_TEST_MANAGER=""; export OMK_TEST_MANAGER; R install "$T/good.zip") )")" = nomanager ] || command -v magisk >/dev/null 2>&1 || [ -x /data/adb/ksud ]'
+
+chk "remove marks the module" 'R remove >/dev/null; [ -f "$T/adb/modules/omk_control/remove" ]'
+chk "keep undoes it" 'R keep >/dev/null; [ ! -f "$T/adb/modules/omk_control/remove" ]'
+
+rm -rf "$T"
+exit $fail

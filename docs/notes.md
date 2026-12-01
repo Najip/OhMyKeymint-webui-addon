@@ -23,6 +23,16 @@ The manager opens `<module>/webroot` for a module's card. Oh My Keymint has none
 - **Kept across boots.** If Tricky Addon or an OMK update changes the card, `link.sh sync` (at boot and again after the boot has finished) puts ours back, as long as the link is switched on.
 - **Tricky Addon** can be removed from the same card (the manager's own removal, at the next reboot). Its uninstaller deletes any `webroot` link on the OMK card, ours included, and the next boot puts ours back.
 - The choice is the file `/data/adb/omk_control/link_omk` (`1` = linked, `0` = separate).
+- **This module's own card while linked** has no WebUI (no Open button; the manager shows Open only for a module with a `webroot`, so our files are kept in `webui` meanwhile). Its description is one short line: "🔗 Default WebUI of Oh My Keymint (open it from that card) · ✅ Active · 🟢 RKP-Mfr-Auto-Match". Switching the link off, uninstalling OMK or uninstalling this module puts everything back, so the WebUI is never left unreachable.
+- **The OMK card's description** also shows our status line while linked (for example "[🧩 WebUI addon · ✅ Active · 🟢 RKP-Mfr-Auto-Match] Custom keystore implementation…"), as this module's own card does. Only the `description=` line of OMK's `module.prop` changes. The original text is saved and put back when you switch the link off, and when this module is uninstalled. If OMK is updated meanwhile, the new text from OMK is kept as the original, and the restore never overwrites a description that is not the one we wrote. OMK's **Open** and **Uninstall** buttons are the manager's and always act on OMK itself.
+
+## This module: update and uninstall
+
+The **This module** card on the Main tab is the same whether the WebUI is opened from this module's own card or from the Oh My Keymint card.
+
+- **Check for update** asks GitHub (only when you press it) for the newest **full** release of this addon. Pre-releases are ignored, so nothing is offered until a full release exists. A newer one also shows as "⬆️ WebUI vX available" in the description of both cards.
+- **Update to vX** (asks you to tap twice) downloads the release zip, only from this addon's own GitHub release downloads, checks that it really is this module, and runs the manager's own installer on it (KernelSU, APatch or Magisk). The installer asks no volume key questions in this case and keeps your earlier choices (linked or separate, Tricky Addon left alone). The last lines of the installer output are shown on the card. Reload the WebUI afterwards. Nothing else is installed or run.
+- **Uninstall this module** marks the module for removal at the next reboot. The manager then runs `uninstall.sh`, which gives the Oh My Keymint card back its previous WebUI link and its own description, and deletes `/data/adb/omk_control`. **Undo uninstall** cancels it before the reboot.
 
 ## Add new apps automatically
 

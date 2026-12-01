@@ -85,6 +85,9 @@ esac
 
 # Choices (volume keys; no key press takes the default)
 KEY_WAIT=10
+# Started from the WebUI update button: nobody is at the volume keys, so keep what was chosen before and ask nothing.
+AUTO=0
+[ -f "$HOME_DIR/auto_update" ] && AUTO=1
 # Waits for one volume key press and sets KEY to up, down or none (nothing pressed, or no way to read keys).
 # The countdown only starts after the question is on screen, and it is printed so you can see it running.
 ask_key() {
@@ -117,7 +120,7 @@ ask_key() {
 TA_DIR="$ADB/modules/TA_utl"
 TA_ACT=keep
 [ -d "$TA_DIR" ] && [ -f "$TA_DIR/remove" ] && TA_ACT=remove   # already on its way out
-if [ -d "$TA_DIR" ] && [ ! -f "$TA_DIR/remove" ]; then
+if [ -d "$TA_DIR" ] && [ ! -f "$TA_DIR/remove" ] && [ "$AUTO" = 0 ]; then
   ui_print " "
   ui_print "*********************************************************"
   ui_print " Tricky Addon (Update Target List) is installed."
@@ -156,6 +159,9 @@ elif [ "$CARD_FREE" = 1 ] && [ "$LINK_WANT" != 0 ]; then
   ui_print " The Oh My Keymint card has no WebUI,"
   ui_print " so this one is linked there too"
   ui_print " (change it on the Main tab)"
+elif [ "$AUTO" = 1 ]; then
+  LINK_ACT=separate
+  ui_print " WebUI: keeping your earlier choice (separate)"
 else
   ui_print " Where should this WebUI show up?"
   ui_print " "
@@ -196,6 +202,7 @@ else
   cp -f "$MODPATH/exclude.list" "$LIVE_DIR/exclude.list"
   cp -f "$MODPATH/pif_check.sh" "$LIVE_DIR/pif_check.sh"
   cp -f "$MODPATH/link.sh" "$LIVE_DIR/link.sh"
+  cp -f "$MODPATH/selfupdate.sh" "$LIVE_DIR/selfupdate.sh"
   touch "$LIVE_DIR/skip_mount"
 
   # Swap the WebUI through a staging directory. If staging or the final rename

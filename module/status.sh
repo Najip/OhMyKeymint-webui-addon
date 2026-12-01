@@ -13,35 +13,54 @@ info=$(sh "$HERE/omk_check.sh" 2>/dev/null)
 get() { printf '%s\n' "$info" | sed -n "s/^$1=//p" | head -n 1; }
 
 case "$(get OMK_STATUS)" in
-  active)   tag="✅ Active" ;;
-  restart)  tag="🔄 Needs restart" ;;
-  inactive) tag="💤 Inactive" ;;
-  error)    tag="⚠️ Error" ;;
-  *)        tag="🔍 No OMK found" ;;
+  active)   st="✅ Active" ;;
+  restart)  st="🔄 Needs restart" ;;
+  inactive) st="💤 Inactive" ;;
+  error)    st="⚠️ Error" ;;
+  *)        st="🔍 No OMK found" ;;
 esac
 ver=$(get OMK_VERSION)
-[ -n "$ver" ] && tag="$tag · OMK $ver"
 case "$(get MFR_STATE)" in
-  installed|pending) tag="$tag · 🟢 RKP-Mfr-Auto-Match" ;;
-  *)                 tag="$tag · 🟡 RKP-Mfr-Auto-Match not installed" ;;
+  installed|pending) mfr="🟢 RKP-Mfr-Auto-Match" ;;
+  *)                 mfr="🟡 RKP-Mfr-Auto-Match not installed" ;;
 esac
-# Important update note written by the WebUI after it checked the update links (one line).
-note=$(head -n 1 "$ADB/omk_control/update.note" 2>/dev/null | tr -d '\r')
-[ -n "$note" ] && tag="$tag · $note"
+# Notes written by the WebUI after a manual check of the update links (one line each): an OMK update, and a newer release of this addon.
+extra=""
+for f in update.note self_update.note; do
+  n=$(head -n 1 "$ADB/omk_control/$f" 2>/dev/null | tr -d '\r')
+  [ -n "$n" ] && extra="$extra · $n"
+done
+tag="$st"
+[ -n "$ver" ] && tag="$tag · OMK $ver"
+tag="$tag · $mfr$extra"
+# The same without the OMK version, for the OMK card (it already shows its own version).
+otag="🧩 WebUI addon · $st · $mfr$extra"
 
-# Keep the original description: drop a previous "[...] " prefix.
-base=$(sed -n 's/^description=//p' "$PROP" | head -n 1 | sed 's/^\[[^]]*\] //')
+# While this WebUI is the default WebUI of the Oh My Keymint card, this module's own card has no WebUI (no Open button).
+# Its description then says so in one short line (no OMK version, that card shows its own) and points to the OMK card.
+# Keep SHORT_SEPARATE equal to the description in module.prop.
+SHORT_SEPARATE="WebUI addon for Oh My Keymint."
+full="[$tag] $SHORT_SEPARATE"
+if [ -f "$HERE/link.sh" ]; then
+  ls=$(sh "$HERE/link.sh" status 2>/dev/null)
+  if [ "$(printf '%s\n' "$ls" | sed -n 's/^LINK_KIND=//p')" = ours ] && [ "$(printf '%s\n' "$ls" | sed -n 's/^LINK_WANT=//p')" = 1 ]; then
+    full="🔗 Default WebUI of Oh My Keymint (open it from that card) · $st · $mfr$extra"
+  fi
+fi
 tmp="$PROP.status.$$.tmp"
 LOG="$ADB/omk_control/status.log"
 mkdir -p "$ADB/omk_control" 2>/dev/null
 result="written"
-if grep -v '^description=' "$PROP" > "$tmp" 2>/dev/null && printf 'description=[%s] %s\n' "$tag" "$base" >> "$tmp"; then
+if grep -v '^description=' "$PROP" > "$tmp" 2>/dev/null && printf 'description=%s\n' "$full" >> "$tmp"; then
   # Replace the file in one step (same folder), like the module manager expects.
   cmp -s "$tmp" "$PROP" && result="unchanged" || mv -f "$tmp" "$PROP" 2>/dev/null || result="FAILED to replace module.prop"
 else
   result="FAILED to build the new module.prop"
 fi
 rm -f "$tmp" 2>/dev/null
+# While this WebUI is linked on the Oh My Keymint card, that card shows the status too (its original description is kept
+# and put back when the link is switched off or this module is uninstalled).
+[ -f "$HERE/link.sh" ] && sh "$HERE/link.sh" desc "$otag" >/dev/null 2>&1
 # One line about the last run, so a missing status can be diagnosed: cat /data/adb/omk_control/status.log
 printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$result" "$tag" > "$LOG" 2>/dev/null
 exit 0

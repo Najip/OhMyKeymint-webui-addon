@@ -20,5 +20,5 @@ rm -f "$CFG/keybox.xml.incoming.tmp" "$CFG/keybox_strongbox.xml.incoming.tmp" \
       "$CFG/config.toml.new" "$CFG/injector.toml.new"
 
 # Staging folders left behind by an interrupted hot install.
-rm -rf "$ADB/modules/omk_control"/webroot.new.* "$ADB/modules/omk_control"/webroot.old.*
+rm -rf "$ADB/modules/omk_control"/webroot.new.* "$ADB/modules/omk_control"/webroot.old.* "$ADB/modules/omk_control"/webui.old.*
 exit 0

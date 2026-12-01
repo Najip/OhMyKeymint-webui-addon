@@ -16,7 +16,7 @@ check() { # label pattern
   d=$(desc)
   case "$d" in *"$2"*) echo "ok   $1";; *) echo "FAIL $1: $d"; fail=1;; esac
 }
-setup; run; check "no OMK" "[🔍 No OMK found"; check "keeps base text" "Control panel for Oh My Keymint."
+setup; run; check "no OMK" "[🔍 No OMK found"; check "short description" "] WebUI addon for Oh My Keymint."
 setup; omk; : > "$T/cfg/config.toml"; echo $$ > /dev/null; mkdir -p "$T/adb/omk"; echo $$ > "$T/adb/omk/keymint-daemon.pid"; run; check "active" "[✅ Active · OMK v1.2.3"
 check "mfr missing" "🟡 RKP-Mfr-Auto-Match not installed"
 mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; run; check "mfr installed" "🟢 RKP-Mfr-Auto-Match]"
@@ -26,4 +26,20 @@ rm "$T/adb/omk_control/update.note"; run; case "$(desc)" in *available*) echo "F
 setup; omk; run; check "inactive" "💤 Inactive"
 [ "$(grep -c '^description=' "$T/adb/modules/omk_control/module.prop")" = 1 ] && echo "ok   single description line" || { echo FAIL; fail=1; }
 [ -f "$T/adb/omk_control/status.log" ] && grep -q "unchanged\|written" "$T/adb/omk_control/status.log" && echo "ok   status.log written" || { echo "FAIL status.log"; fail=1; }
+# linked on the OMK card: the same status shows there (without the OMK version), the original text stays, unlinking restores it
+setup; omk; printf 'description=Custom keystore implementation\n' >> "$T/adb/modules/oh_my_keymint/module.prop"
+cp module/link.sh "$T/adb/modules/omk_control/"; mkdir -p "$T/adb/modules/omk_control/webroot"; : > "$T/adb/modules/omk_control/webroot/index.html"
+odesc() { sed -n 's/^description=//p' "$T/adb/modules/oh_my_keymint/module.prop"; }
+run; case "$(odesc)" in "Custom keystore implementation") echo "ok   not linked -> OMK card untouched";; *) echo "FAIL untouched: $(odesc)"; fail=1;; esac
+sh "$T/adb/modules/omk_control/link.sh" on >/dev/null; echo "⬆️ WebUI v9.9.9 available" > "$T/adb/omk_control/self_update.note"; run
+case "$(odesc)" in "[🧩 WebUI addon · 💤 Inactive · 🟡 RKP-Mfr-Auto-Match not installed · ⬆️ WebUI v9.9.9 available] Custom keystore implementation") echo "ok   linked -> OMK card shows the status";; *) echo "FAIL linked: $(odesc)"; fail=1;; esac
+check "our own card shows the update note too" "⬆️ WebUI v9.9.9 available"
+[ "$(desc)" = "🔗 Default WebUI of Oh My Keymint (open it from that card) · 💤 Inactive · 🟡 RKP-Mfr-Auto-Match not installed · ⬆️ WebUI v9.9.9 available" ] && echo "ok   linked: one short line, points to the OMK card" || { echo "FAIL linked line: $(desc)"; fail=1; }
+[ ! -e "$T/adb/modules/omk_control/webroot" ] && echo "ok   own card has no webroot while linked" || { echo "FAIL own webroot still there"; fail=1; }
+sh "$T/adb/modules/omk_control/link.sh" off >/dev/null; run
+check "unlinked -> own card back to the separate text" "] WebUI addon for Oh My Keymint."
+[ -f "$T/adb/modules/omk_control/webroot/index.html" ] && echo "ok   unlinked -> own webroot back" || { echo "FAIL own webroot missing"; fail=1; }
+case "$(odesc)" in "Custom keystore implementation") echo "ok   unlinked -> original description back";; *) echo "FAIL restore: $(odesc)"; fail=1;; esac
+# module.prop ships the same short text the status line uses
+[ "$(sed -n 's/^description=//p' module/module.prop)" = "$(sed -n 's/^SHORT_SEPARATE="\(.*\)"$/\1/p' module/status.sh)" ] && echo "ok   module.prop description equals SHORT_SEPARATE" || { echo "FAIL module.prop description differs from SHORT_SEPARATE"; fail=1; }
 exit $fail

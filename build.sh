@@ -2,7 +2,7 @@
 # Local build: ./build.sh  ->  OhMyKeymint-webui-addon-<version>.zip (same layout CI builds)
 set -e
 cd "$(dirname "$0")"
-node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js && node tests/version.test.js && node tests/submit.test.js && node tests/autotarget.test.js && sh tests/omk_check.test.sh && sh tests/pif_check.test.sh && sh tests/customize_pif.test.sh && sh tests/link.test.sh && sh tests/customize_link.test.sh && sh tests/uninstall.test.sh && sh tests/status.test.sh
+node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js && node tests/version.test.js && node tests/submit.test.js && node tests/autotarget.test.js && sh tests/omk_check.test.sh && sh tests/pif_check.test.sh && sh tests/customize_pif.test.sh && sh tests/link.test.sh && sh tests/selfupdate.test.sh && sh tests/customize_link.test.sh && sh tests/uninstall.test.sh && sh tests/status.test.sh
 ver=$(sed -n 's/^version=//p' module/module.prop)
 out="OhMyKeymint-webui-addon-${ver}.zip"
 rm -f "$out"
