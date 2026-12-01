@@ -11,6 +11,8 @@ Keybox 会先保存到 `/data/adb/omk_control/keyboxes/` 下的库中，再应�
 - **添加**来源：AOSP（内置）、公共 keybox 仓库（[keybox.kowx712.cc](https://keybox.kowx712.cc)，在应用内打开）、你自己的 https 来源、本地文件或粘贴文本。
 - 每个条目可以应用到 **TEE**、**StrongBox** 或**两者**，也可以检查、重命名或删除。正在使用的条目会有标记。
 - 移除 StrongBox keybox 后，StrongBox 会重新跟随 TEE。
+- **使用中**卡片会显示 OMK 的两个文件路径（从手机读取，而非手输）、各自是否对应库中的 keybox，对于未知的 keybox 还有**保存到库**按钮。
+- **直接导入到 StrongBox**：文件或 https 链接，刻意保持精简（这里没有仓库页面、AOSP 和粘贴）。keybox 会保存到库并仅应用于 StrongBox，不会更改 TEE。
 - 文件按原样复制。通过比较哈希来判断正在使用哪个条目，所以即使你手动替换了文件也能识别。
 - 无效文件在保存前就会被拒绝。
 

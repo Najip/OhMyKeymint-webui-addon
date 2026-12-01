@@ -834,6 +834,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const hash = slot.id === 'tee' ? lib.teeHash : lib.sbHash;
         const match = hash ? lib.items.find((x) => x.hash === hash) : null;
         const line = h('div', { class: 'in-use' }, h('div', { class: 'lbl' }, t(slot.titleKey)));
+        const where = h('small', { class: 'dim mono path' }, slot.path);
         if (!hash) line.appendChild(h('small', { class: 'dim' }, t(slot.id === 'sb' ? 'keybox.sbNone' : 'keybox.teeNone')));
         else if (match) line.appendChild(h('small', {}, t('keybox.inUse', { name: match.name })));
         else {
@@ -851,6 +852,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
             loadLib();
           }));
         }
+        line.appendChild(where);
         inUse.appendChild(line);
       });
     }
@@ -923,6 +925,37 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       try { await addToLibrary(await f.text(), f.name); } catch (e) { toast(t('keybox.badXml'), true); }
       fileIn.value = '';
     });
+    // StrongBox: its own small import. File or link only, saved to the library and applied to StrongBox right away.
+    async function importToStrongBox(rawText, suggested) {
+      const name = await addToLibrary(rawText, suggested);
+      if (!name) return;
+      const item = lib.items.find((x) => x.name === name);
+      if (item) await useFor(item, [KB_SLOTS[1]]);
+    }
+    const sbFileIn = h('input', { type: 'file', accept: '.xml,text/xml,application/xml', class: 'sb-file', style: 'display:none' });
+    sbFileIn.addEventListener('change', async () => {
+      const f = sbFileIn.files && sbFileIn.files[0];
+      if (!f) return;
+      try { await importToStrongBox(await f.text(), 'strongbox-' + f.name); } catch (e) { toast(t('keybox.badXml'), true); }
+      sbFileIn.value = '';
+    });
+    const sbUrlIn = h('input', { type: 'url', placeholder: t('keybox.urlPlaceholder'), autocapitalize: 'off', spellcheck: 'false' });
+    async function sbImportUrl() {
+      const url = sbUrlIn.value.trim();
+      if (!url) return;
+      toast(t('keybox.fetching'));
+      try {
+        const txt = await kbFetch(url);
+        const seg = url.split('?')[0].split('/').pop().replace(/^\./, '');
+        await importToStrongBox(txt, 'strongbox-' + (seg || 'download'));
+        sbUrlIn.value = '';
+      } catch (e) { toast(String((e && e.message) || e), true); }
+    }
+    const sbImport = h('div', { class: 'sb-import' },
+      h('div', { class: 'lbl' }, t('keybox.sbImportTitle')),
+      h('small', { class: 'dim' }, t('keybox.sbImportNote')),
+      h('div', { class: 'presets' }, h('button', { class: 'btn small', onclick: () => sbFileIn.click() }, t('keybox.impFile')), sbFileIn),
+      h('div', { class: 'addrow' }, sbUrlIn, h('button', { class: 'btn', onclick: sbImportUrl }, t('keybox.urlGo'))));
     const pasteName = h('input', { type: 'text', placeholder: t('keybox.pasteName'), autocapitalize: 'off', spellcheck: 'false' });
     const pasteXml = h('textarea', { rows: '4', placeholder: t('keybox.paste'), spellcheck: 'false', autocapitalize: 'off', class: 'mono' });
 
@@ -962,7 +995,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
       h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
-    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse));
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse, sbImport));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.libTitle')), h('p', { class: 'note' }, t('keybox.libNote')), libBox));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.importTitle')),
       h('div', { class: 'presets' },

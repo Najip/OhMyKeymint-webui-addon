@@ -11,6 +11,8 @@ Keybox disimpan dulu ke pustaka di `/data/adb/omk_control/keyboxes/`, baru diter
 - **Tambah** dari: AOSP (bawaan), repositori keybox publik ([keybox.kowx712.cc](https://keybox.kowx712.cc), dibuka di dalam aplikasi), sumber https Anda sendiri, file lokal, atau teks yang ditempel.
 - Tiap entri bisa diterapkan ke **TEE**, **StrongBox** atau **keduanya**, diperiksa, diganti nama, atau dihapus. Entri yang sedang dipakai diberi tanda.
 - Menghapus keybox StrongBox membuatnya kembali mengikuti TEE.
+- Kartu **In use** menampilkan dua path file OMK (dibaca dari ponsel, bukan diketik), apakah masing-masing berisi keybox dari pustaka, dan untuk yang tidak dikenal ada tombol **Simpan ke pustaka**.
+- **Impor langsung ke StrongBox**: file atau tautan https, sengaja dibuat ringkas (tanpa halaman repositori, AOSP, atau tempel). Keybox disimpan ke pustaka dan hanya diterapkan ke StrongBox, TEE tidak diubah.
 - File disalin apa adanya. Entri yang sedang dipakai dikenali dengan membandingkan hash, jadi tetap berfungsi walau Anda mengganti file secara manual.
 - File yang tidak valid ditolak sebelum disimpan.
 

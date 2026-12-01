@@ -11,6 +11,8 @@ Keyboxes are first saved to a library in `/data/adb/omk_control/keyboxes/`, then
 - **Add** from: AOSP (bundled), the public keybox repository ([keybox.kowx712.cc](https://keybox.kowx712.cc), opened inside the app), your own https sources, a local file, or pasted text.
 - Each entry can be applied to **TEE**, **StrongBox** or **both**, inspected, renamed or deleted. Entries that are in use are marked.
 - Removing the StrongBox keybox makes it follow TEE again.
+- The **In use** card shows OMK's two file paths (read from the phone, not typed in), whether each holds a keybox from the library, and for an unknown one a **Save to library** button.
+- **Import straight to StrongBox**: a file or an https link, kept short on purpose (no repository page, AOSP or paste there). The keybox is saved to the library and applied to StrongBox only, TEE is not changed.
 - The file is copied as it is. Which entry is in use is found by comparing hashes, so it still works if you replaced the file by hand.
 - Invalid files are rejected before they are saved.
 
