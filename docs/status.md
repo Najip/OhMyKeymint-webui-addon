@@ -29,7 +29,11 @@ It is refreshed after install, shortly after every boot (`service.sh`), and when
 
 ### Update check
 
-Under Main, **Check for update** asks GitHub for the latest OMK release (only when you press it, nothing runs in the background). When both version strings can be read as numbers (like `1.2.3` or `v1.2.3`) they are compared and a newer release shows a **Get update** button that opens the release page. If the format cannot be compared, only the latest tag is shown. The note is stored in `/data/adb/omk_control/update.note` and cleared when you are up to date.
+Under Main, **Check for update** asks GitHub for the latest OMK release (only when you press it, nothing runs in the background). Only **full releases** count: drafts, pre-releases and `-pre` tags are ignored. When both version strings can be read as numbers (like `1.2.3` or `v1.2.3`) they are compared and a newer release shows a **Get update** button that opens the release page. If the format cannot be compared, only the latest tag is shown. The note is stored in `/data/adb/omk_control/update.note` and cleared when you are up to date.
+
+### This addon's own updates
+
+**Settings > Updates** does the same for this addon: it compares the installed version with the newest full release of the addon's repository and shows **Get update** when there is one. A `-pre` build you installed counts as older than the full release with the same numbers. The module manager's own update check uses `update.json`, which is written only by full releases.
 
 ## Recommended modules
 

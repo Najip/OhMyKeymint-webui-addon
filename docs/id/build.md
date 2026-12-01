@@ -14,4 +14,4 @@ Modul yang bisa di-flash ada di `module/`, skrip CI di `.github/`. Build lokal: 
 
 `versionCode` berbasis waktu (`.github/scripts/version_code.sh`), dan build ditolak jika tidak lebih tinggi dari yang ada di `update.json`. Catatan rilis diambil dari subjek commit sejak tag sebelumnya.
 
-`module.prop` punya tautan `updateJson`, yang hanya bisa diakses perangkat selama repo publik (tautan raw repo privat tidak bisa dijangkau). `module.yaml` belum punya lisensi; tambahkan yang Anda inginkan.
+`module.prop` punya tautan `updateJson`, yang hanya bisa diakses perangkat selama repo publik (tautan raw repo privat tidak bisa dijangkau). `module.yaml` belum punya lisensi; tambahkan yang Anda inginkan. Untuk mendaftarkan modul ke KernelSU Modules Repo atau daftar KernelSU Next, lihat [Kirim ke daftar modul](../submit.md) (bahasa Inggris).

@@ -23,7 +23,7 @@
   const MFR_RELEASES = MFR_URL + '/releases/latest';
   const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
-  const state = { cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
+  const state = { selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
   const CHECK = '/data/adb/modules/omk_control/omk_check.sh';
 
   // ---------- shell bridge ----------
@@ -129,6 +129,8 @@
     const [c, i, o, pr] = await Promise.all([readFile(CFG), readFile(INJ), sh('sh ' + q(CHECK)), sh(PROPS_CMD)]);
     state.props = {};
     if (pr.out) pr.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) state.props[l.slice(0, k)] = l.slice(k + 1).trim(); });
+    const sv = await sh("sed -n 's/^version=//p' /data/adb/modules/omk_control/module.prop | head -n 1");
+    state.selfVersion = (sv.ok && sv.out.trim()) || '?';
     state.cfg = c.text; state.cfgOk = c.ok;
     state.inj = i.text; state.injOk = i.ok;
     state.omk = { status: 'error', reason: 'checkfail', version: '?', author: '?', running: false, config: false, disabled: false, mfr: 'missing', mfrVersion: '' };
@@ -583,31 +585,41 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return sh('sh /data/adb/modules/omk_control/status.sh');
   }
 
-  // "1.2.3" or "v1.2.3-4-gabc" -> [1,2,3]; null when it does not look like a version.
-  function parseVer(v) {
-    const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(v || '').trim());
-    return m ? [+m[1], +m[2], +(m[3] || 0)] : null;
+  // Newest FULL release of a repo (no drafts, no pre-releases, no "-" tags), or null.
+  async function latestFullRelease(repo) {
+    const r = await fetch('https://api.github.com/repos/' + repo + '/releases?per_page=30', { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error('http ' + r.status);
+    const rel = window.OMKVer.pickLatestFull(await r.json());
+    return rel ? { tag: String(rel.tag_name), url: rel.html_url || ('https://github.com/' + repo + '/releases/latest') } : null;
   }
-  function cmpVer(a, b) { for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; } return 0; }
 
-  // Manual only: asks GitHub for the newest OMK release, compares when both versions parse,
+  // Manual only: asks GitHub for the newest full OMK release, compares when both versions parse,
   // and leaves a one-line note that the module manager shows next to the status.
   async function checkUpdate() {
     toast(t('omk.checking'));
-    let tag = '', url = OMK_RELEASES;
-    try {
-      const r = await fetch('https://api.github.com/repos/qwq233/OhMyKeymint/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
-      if (!r.ok) throw new Error('http ' + r.status);
-      const j = await r.json();
-      tag = String(j.tag_name || ''); url = j.html_url || url;
-    } catch (e) { toast(t('omk.checkFailed'), true); return; }
-    const cur = parseVer(state.omk.version), lat = parseVer(tag);
-    const newer = !!(cur && lat && cmpVer(cur, lat) < 0);
-    state.latest = { tag, url, newer, comparable: !!(cur && lat) };
-    const note = newer ? '⬆️ OMK ' + tag + ' available' : '';
+    let rel;
+    try { rel = await latestFullRelease('qwq233/OhMyKeymint'); } catch (e) { toast(t('omk.checkFailed'), true); return; }
+    if (!rel) { toast(t('upd.noFull'), true); return; }
+    // The installed OMK version may carry a build suffix, so only the numbers are compared.
+    const cmp = window.OMKVer.isNewer(state.omk.version, rel.tag, true);
+    const newer = cmp === true;
+    state.latest = { tag: rel.tag, url: rel.url, newer, comparable: cmp !== null };
+    const note = newer ? '⬆️ OMK ' + rel.tag + ' available' : '';
     await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
     render();
-    toast(newer ? t('omk.update.newer', { tag }) : state.latest.comparable ? t('omk.update.current') : t('omk.update.unknown', { tag }));
+    toast(newer ? t('omk.update.newer', { tag: rel.tag }) : state.latest.comparable ? t('omk.update.current') : t('omk.update.unknown', { tag: rel.tag }));
+  }
+
+  // This addon's own update check (Settings). Same rule: full releases only.
+  async function checkSelfUpdate() {
+    toast(t('omk.checking'));
+    let rel;
+    try { rel = await latestFullRelease(REPO_URL.replace('https://github.com/', '')); } catch (e) { toast(t('omk.checkFailed'), true); return; }
+    if (!rel) { state.selfLatest = { none: true }; render(); toast(t('upd.noFull'), true); return; }
+    const cmp = window.OMKVer.isNewer(state.selfVersion, rel.tag, false);
+    state.selfLatest = { tag: rel.tag, url: rel.url, newer: cmp === true, comparable: cmp !== null };
+    render();
+    toast(cmp === true ? t('omk.update.newer', { tag: rel.tag }) : cmp === false ? t('upd.selfCurrent') : t('omk.update.unknown', { tag: rel.tag }));
   }
 
   // Recommended pair: RKP-Mfr-Auto-Match, green when installed, yellow when not.
@@ -1071,6 +1083,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     });
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.themeCard')),
       h('div', { class: 'setting-desc' }, t('settings.themeDesc')), themeGrid));
+
+    const sl = state.selfLatest;
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('upd.title')),
+      h('div', { class: 'setting-desc' }, t('upd.desc')),
+      h('div', { class: 'info-list' },
+        h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('upd.installed')), h('span', { class: 'info-v' }, state.selfVersion || '?')),
+        sl && sl.tag ? h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, sl.tag)) : null,
+        sl && sl.none ? h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, t('upd.noFullShort'))) : null),
+      h('div', { class: 'actions' },
+        sl && sl.newer ? h('button', { class: 'btn primary', onclick: () => openExternal(sl.url) }, t('omk.update')) : null,
+        h('button', { class: 'btn', onclick: checkSelfUpdate }, t('omk.checkUpdate')))));
 
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.linksCard')),
       h('div', { class: 'setting-desc' }, t('settings.linksDesc')),

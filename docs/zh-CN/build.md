@@ -14,4 +14,4 @@
 
 `versionCode` 基于时间（`.github/scripts/version_code.sh`），如果构建的版本号不高于 `update.json` 中的，会被拒绝。发布说明来自上一个标签以来的提交标题。
 
-`module.prop` 有 `updateJson` 链接，只有仓库公开时设备才能访问（私有仓库的 raw 链接无法访问）。`module.yaml` 目前没有许可证，请自行添加。
+`module.prop` 有 `updateJson` 链接，只有仓库公开时设备才能访问（私有仓库的 raw 链接无法访问）。`module.yaml` 目前没有许可证，请自行添加。如需提交到 KernelSU Modules Repo 或 KernelSU Next 模块列表，请见[提交到模块列表](../submit.md)（英文）。

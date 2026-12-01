@@ -29,7 +29,11 @@ Diperbarui setelah instalasi, tak lama setelah setiap boot (`service.sh`), dan s
 
 ### Cek pembaruan
 
-Di Main, **Cek pembaruan** menanyakan rilis OMK terbaru ke GitHub (hanya saat Anda menekannya, tidak ada yang berjalan di latar belakang). Jika kedua string versi bisa dibaca sebagai angka (seperti `1.2.3` atau `v1.2.3`), keduanya dibandingkan dan rilis yang lebih baru menampilkan tombol **Ambil pembaruan** yang membuka halaman rilis. Jika formatnya tidak bisa dibandingkan, hanya tag terbaru yang ditampilkan. Catatan disimpan di `/data/adb/omk_control/update.note` dan dihapus saat sudah terbaru.
+Di Main, **Cek pembaruan** menanyakan rilis OMK terbaru ke GitHub (hanya saat Anda menekannya, tidak ada yang berjalan di latar belakang). Hanya **rilis penuh** yang dihitung: draft, pre-release, dan tag `-pre` diabaikan. Jika kedua string versi bisa dibaca sebagai angka (seperti `1.2.3` atau `v1.2.3`), keduanya dibandingkan dan rilis yang lebih baru menampilkan tombol **Ambil pembaruan** yang membuka halaman rilis. Jika formatnya tidak bisa dibandingkan, hanya tag terbaru yang ditampilkan. Catatan disimpan di `/data/adb/omk_control/update.note` dan dihapus saat sudah terbaru.
+
+### Pembaruan addon ini sendiri
+
+**Settings > Pembaruan** melakukan hal yang sama untuk addon ini: membandingkan versi terpasang dengan rilis penuh terbaru di repositorinya dan menampilkan **Ambil pembaruan** bila ada. Build `-pre` yang terpasang dianggap lebih lama daripada rilis penuh dengan angka yang sama. Pemeriksaan pembaruan bawaan manajer modul memakai `update.json`, yang hanya ditulis oleh rilis penuh.
 
 ## Modul rekomendasi
 

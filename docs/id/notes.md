@@ -23,7 +23,7 @@ OMK membuat `config.toml` dan `injector.toml` sendiri saat pertama kali berjalan
 Jalankan tes bantu dengan `./build.sh` (menjalankannya sebelum membuat zip) atau manual:
 
 ```
-node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js
+node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js && node tests/version.test.js
 sh tests/omk_check.test.sh && sh tests/uninstall.test.sh && sh tests/status.test.sh
 ```
 

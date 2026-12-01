@@ -23,7 +23,7 @@ OMK creates `config.toml` and `injector.toml` itself on its first start and puts
 Run the helper tests with `./build.sh` (it runs them before zipping) or by hand:
 
 ```
-node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js
+node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js && node tests/version.test.js
 sh tests/omk_check.test.sh && sh tests/uninstall.test.sh && sh tests/status.test.sh
 ```
 

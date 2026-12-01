@@ -1,0 +1,5 @@
+{
+  "metamodule": false,
+  "summary": "WebUI addon for Oh My Keymint: edit target apps, trust values, device identity, filter and TEE/StrongBox keyboxes. Needs the original qwq233/OhMyKeymint.",
+  "sourceUrl": "https://github.com/Najip/OhMyKeymint-webui-addon"
+}

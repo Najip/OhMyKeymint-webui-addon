@@ -14,4 +14,4 @@ The flashable module lives in `module/`, CI scripts in `.github/`. Local build: 
 
 `versionCode` is time based (`.github/scripts/version_code.sh`), and a build is refused if it would not be higher than the one in `update.json`. Release notes come from commit subjects since the previous tag.
 
-`module.prop` has an `updateJson` link, which only works on devices while the repo is public (raw links of private repos are not reachable). `module.yaml` has no license yet; add the one you want.
+`module.prop` has an `updateJson` link, which only works on devices while the repo is public (raw links of private repos are not reachable). `module.yaml` has no license yet; add the one you want. To list the module in the KernelSU Modules Repo or the KernelSU Next list, see [Submit to a module list](submit.md).

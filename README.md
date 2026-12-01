@@ -23,6 +23,7 @@ Early version, test on a spare setup first.
 | [Keybox](docs/keybox.md) | Keybox library, sources, inspect, risks |
 | [Notes](docs/notes.md) | Safety notes, reboots, hot install, what runs at boot |
 | [Build and release](docs/build.md) | CI, releases, tests |
+| [Submit to a module list](docs/submit.md) | Preparing for the KernelSU Modules Repo and the KernelSU Next list (English) |
 
 Also available in [简体中文](docs/zh-CN/install.md) and [Bahasa Indonesia](docs/id/install.md).
 

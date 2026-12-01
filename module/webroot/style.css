@@ -227,3 +227,5 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .badges { display: inline-flex; gap: 6px; }
 .kb-item > div:empty { display: none; }
 .info-rows + .actions { margin: 12px 0; }
+.info-list { margin-top: 8px; }
+.info-list + .actions { margin: 12px 0 0; }

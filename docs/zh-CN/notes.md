@@ -23,7 +23,7 @@ OMK 会在首次启动时自己创建 `config.toml` 和 `injector.toml`，并在
 用 `./build.sh`（打包前会运行测试）或手动运行辅助测试：
 
 ```
-node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js
+node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js && node tests/version.test.js
 sh tests/omk_check.test.sh && sh tests/uninstall.test.sh && sh tests/status.test.sh
 ```
 
