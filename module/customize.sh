@@ -50,11 +50,99 @@ if [ "$(omk STATE)" != "ok" ]; then
 fi
 [ "$(omk STATUS)" = "restart" ] && ui_print "- The WebUI is ready now and can save once OMK has created its config"
 
+# Play Integrity provider (PIF Inject by KOWX712, Play Integrity Fork by osm0sis, ...): information only, never blocks the install.
+# Several can be installed; the one that is switched on is the one that counts.
+unzip -o "$ZIPFILE" pif_check.sh -d "$OMK_TMP" >&2 2>/dev/null
+if [ -f "$OMK_TMP/pif_check.sh" ]; then
+  PIF_INFO=$(sh "$OMK_TMP/pif_check.sh" 2>/dev/null)
+  rm -f "$OMK_TMP/pif_check.sh"
+  pif() { printf '%s\n' "$PIF_INFO" | sed -n "s/^PIF_$1=//p" | head -n 1; }
+  PIF_ON=$(printf '%s\n' "$PIF_INFO" | sed -n 's/^PIF_MOD=\([^|]*\)|\([^|]*\)|\([^|]*\)|[^|]*|1|.*/\2 \3/p' | head -n 1)
+  PIF_N=$(printf '%s\n' "$PIF_INFO" | grep -c '^PIF_MOD=')
+  if [ "$PIF_N" = "0" ]; then
+    ui_print "- 🟡 No Play Integrity provider found. For device integrity install PIF Inject (KOWX712) or Play Integrity Fork (osm0sis)"
+  elif [ -n "$(pif CONFLICT)" ]; then
+    ui_print "- ⚠️ More than one Play Integrity provider is switched on ($(pif CONFLICT)); keep only one"
+  elif [ -n "$PIF_ON" ]; then
+    case "$(pif STATUS)" in
+      restart) ui_print "- 🔄 Play Integrity provider: $PIF_ON (restart needed)" ;;
+      *)       ui_print "- ✅ Play Integrity provider: $PIF_ON" ;;
+    esac
+  else
+    ui_print "- 💤 Play Integrity provider installed but switched off ($PIF_N found)"
+  fi
+  case "$(printf '%s\n' "$PIF_INFO" | sed -n 's/^ZYGISK_STATE=//p')" in
+    found) : ;;
+    *) ui_print "- 🟡 Zygisk not detected; Play Integrity providers need it" ;;
+  esac
+fi
+
 # Recommended pair (information only, never blocks the install).
 case "$(mfr STATE)" in
   installed|pending) ui_print "- 🟢 RKP-Mfr-Auto-Match $(mfr VERSION) is installed (recommended)" ;;
   *)                 ui_print "- 🟡 Recommended: RKP-Mfr-Auto-Match is not installed: https://github.com/Najip/RKP-Mfr-Auto-Match/releases/latest" ;;
 esac
+
+# Choices (volume keys, 5 seconds each; no key press takes the default)
+# Reads one volume key press. Prints up, down or none (timeout, or no way to read keys).
+ask_key() {
+  if [ -n "${OMK_TEST_KEYFILE-}" ]; then   # tests: one answer per line, one line per question
+    k=$(head -n 1 "$OMK_TEST_KEYFILE" 2>/dev/null); sed -i 1d "$OMK_TEST_KEYFILE" 2>/dev/null
+    echo "${k:-none}"; return
+  fi
+  command -v timeout >/dev/null 2>&1 && command -v getevent >/dev/null 2>&1 || { echo none; return; }
+  ev=$(timeout 5 getevent -ql 2>/dev/null | grep -m1 -E 'KEY_VOLUME(UP|DOWN) +DOWN')
+  case "$ev" in
+    *VOLUMEUP*)   echo up ;;
+    *VOLUMEDOWN*) echo down ;;
+    *)            echo none ;;
+  esac
+}
+
+TA_DIR="$ADB/modules/TA_utl"
+TA_ACT=keep
+[ -d "$TA_DIR" ] && [ -f "$TA_DIR/remove" ] && TA_ACT=remove   # already on its way out
+if [ -d "$TA_DIR" ] && [ ! -f "$TA_DIR/remove" ]; then
+  ui_print "*********************************************************"
+  ui_print "- Tricky Addon (Update Target List) is installed. It can put its own WebUI on the Oh My Keymint card,"
+  ui_print "  which gets in the way of this one. Remove it now? It is removed at the next reboot."
+  ui_print "  Volume DOWN = yes, remove it    Volume UP = no, keep it"
+  ui_print "  (no key within 5 seconds = yes)"
+  case "$(ask_key)" in
+    up) TA_ACT=keep;   ui_print "- Keeping Tricky Addon" ;;
+    *)  TA_ACT=remove; ui_print "- Tricky Addon will be removed at the next reboot" ;;
+  esac
+fi
+
+# Where should this WebUI show up? Nothing else on the Oh My Keymint card (or only Tricky Addon's, which is going away),
+# and no earlier "separate" choice: link right away without asking. Otherwise ask.
+OMK_W="$ADB/modules/oh_my_keymint/webroot"
+LINK_WANT=$(cat "$HOME_DIR/link_omk" 2>/dev/null)
+CARD_FREE=0
+if [ ! -e "$OMK_W" ] && [ ! -L "$OMK_W" ]; then
+  CARD_FREE=1
+elif [ "$TA_ACT" = remove ] && [ -L "$OMK_W" ]; then
+  case "$(readlink "$OMK_W")" in "$TA_DIR"/*) CARD_FREE=1 ;; esac
+fi
+ui_print "*********************************************************"
+if [ "$LINK_WANT" = 1 ]; then
+  LINK_ACT=link
+  ui_print "- WebUI: staying linked on the Oh My Keymint card (change it on the Main tab)"
+elif [ "$CARD_FREE" = 1 ] && [ "$LINK_WANT" != 0 ]; then
+  LINK_ACT=link
+  ui_print "- The Oh My Keymint card has no WebUI, so this one is linked there too (change it on the Main tab)"
+else
+  ui_print "- Where should this WebUI show up?"
+  ui_print "  Volume UP   = on the Oh My Keymint card too (linked), and on this module's own card"
+  ui_print "  Volume DOWN = only on this module's own card (separate)"
+  ui_print "  (no key within 5 seconds = separate)"
+  LINK_ACT=separate
+  case "$(ask_key)" in
+    up) LINK_ACT=link ;;
+  esac
+  ui_print "- WebUI: $LINK_ACT (you can change this later on the Main tab)"
+fi
+ui_print "*********************************************************"
 
 # Extract everything ourselves so the order is the same on every manager.
 unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || abort "! Failed to extract module files"
@@ -76,6 +164,8 @@ else
   cp -f "$MODPATH/service.sh" "$LIVE_DIR/service.sh"
   cp -f "$MODPATH/autotarget.sh" "$LIVE_DIR/autotarget.sh"
   cp -f "$MODPATH/exclude.list" "$LIVE_DIR/exclude.list"
+  cp -f "$MODPATH/pif_check.sh" "$LIVE_DIR/pif_check.sh"
+  cp -f "$MODPATH/link.sh" "$LIVE_DIR/link.sh"
   touch "$LIVE_DIR/skip_mount"
 
   # Swap the WebUI through a staging directory. If staging or the final rename
@@ -119,8 +209,24 @@ if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ]; then
   ) >/dev/null 2>&1 &
 fi
 
+# Apply the choices
+if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
+  [ "$TA_ACT" = remove ] && sh "$LIVE_DIR/link.sh" ta-remove >/dev/null 2>&1
+  if [ "$LINK_ACT" = link ]; then
+    case "$(sh "$LIVE_DIR/link.sh" on 2>/dev/null | sed -n 's/^LINK_RESULT=//p')" in
+      ok) ui_print "- Linked: this WebUI is now also on the Oh My Keymint card" ;;
+      *)  ui_print "! Could not link the WebUI to the Oh My Keymint card (it stays on this module's card)" ;;
+    esac
+  else
+    sh "$LIVE_DIR/link.sh" off >/dev/null 2>&1
+  fi
+fi
+
 # (Re)start the new-app monitor so the fresh version runs without a reboot.
 [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/autotarget.sh" ] && sh "$LIVE_DIR/autotarget.sh" restart >/dev/null 2>&1
+
+# Remember the Play Integrity provider state if nothing was remembered since this boot.
+[ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/pif_check.sh" ] && sh "$LIVE_DIR/pif_check.sh" snapshot ifnew >/dev/null 2>&1
 
 # Show the status in the module manager right away.
 [ "$HOT_OK" = "1" ] && sh "$LIVE_DIR/status.sh"

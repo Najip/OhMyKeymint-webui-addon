@@ -8,12 +8,28 @@ OMK 读取 `/data/misc/keystore/omk/keybox.xml`（TEE）以及可选的 `/data/m
 
 Keybox 会先保存到 `/data/adb/omk_control/keyboxes/` 下的库中，再应用。思路与 TEESimulator 相同：从列表中选择，而不是在输入框里输入。
 
-- **添加**来源：AOSP（内置）、公共 keybox 仓库（[keybox.kowx712.cc](https://keybox.kowx712.cc)，在应用内打开）、你自己的 https 来源、本地文件或粘贴文本。
-- **来源**（类似 Tricky Addon 的自定义来源）：来源是返回 keybox 的链接（纯 XML、base64 或 hex）。**Addon 链接**为内置；**+ 添加来源**可保存你自己的（名称和 https 链接，最多 20 个，保存在 `/data/adb/omk_control/keybox_sources.json`）。点按某个来源即可把它的 keybox 加入库；铅笔图标用于编辑或删除。临时链接请用**从链接导入**输入框。
-- 每个条目可以应用到 **TEE**、**StrongBox** 或**两者**，也可以检查、重命名或删除。正在使用的条目会有标记。
-- 移除 StrongBox keybox 后，StrongBox 会重新跟随 TEE。
+- **每次导入都会立即替换 TEE keybox**（文件、链接、已保存的来源、仓库页面、AOSP、粘贴文本）：keybox 先保存到库，再一步应用。已过期、不完整或无法读取的只会保存，并提示原因；仍可用**用于 TEE**按钮应用。
+- 来源：AOSP（内置）、公共 keybox 仓库（[keybox.kowx712.cc](https://keybox.kowx712.cc)，在应用内打开）、你自己的 https 来源、本地文件或粘贴文本。
+- **来源**（类似 Tricky Addon 的自定义来源）：来源是返回 keybox 的链接（纯 XML、base64 或 hex）。**Addon 链接**为内置；**+ 添加来源**可保存你自己的（名称和 https 链接，最多 20 个，保存在 `/data/adb/omk_control/keybox_sources.json`）。点按某个来源即可导入它的 keybox；铅笔图标用于编辑或删除。临时链接请用**从链接导入**输入框。
+- 同名会替换旧副本；库中已有相同内容（名称不同）的 keybox 不会重复保存。
+- 每个条目可以应用（**用于 TEE**）、检查、重命名或删除。正在使用的会有标记。
 - **使用中**卡片会显示 OMK 的两个文件路径（从手机读取，而非手输）、各自是否对应库中的 keybox，对于未知的 keybox 还有**保存到库**按钮。
-- **直接导入到 StrongBox**：文件或 https 链接，刻意保持精简（这里没有仓库页面、AOSP 和粘贴）。keybox 会保存到库并仅应用于 StrongBox，不会更改 TEE。
+- 库是折叠的下拉（「已保存的 keybox（n/上限）」），不会占满整个页面。
+
+## StrongBox
+
+可选，有自己的库和自己的导入（文件或链接）。在这里导入只会替换 StrongBox keybox，不会改动 TEE keybox。**移除（跟随 TEE）**会删除 StrongBox keybox，让 StrongBox 重新跟随 TEE。
+
+用途：在真正带有 StrongBox 芯片的手机上，应用可以请求 StrongBox 密钥，这类手机上的 Play Integrity 强完整性判定也需要有效的 StrongBox 证书链。此 keybox 用来应答这些请求；没有时 OMK 使用 TEE keybox。Duck Detector 等检测工具还会把 StrongBox 的应答与手机自身的声明进行比对。OMK 无法给没有 StrongBox 的手机添加它。如果你看到「某个 Duck Detector 版本需要单独的 StrongBox keybox」之类的说法，请注意我们没有找到公开来源能证实，应视为未经证实。
+
+## 自动清理
+
+在每个库的下拉里：
+
+- **自动清理**（默认开启）会删除超过 30 天未使用的 keybox，然后删除超出上限的最旧项。「使用」指被应用；时间从上次应用或被替换时算起（从未应用过则从保存时算起）。
+- **最多保留**（默认 5，范围 1 到 50，带上下箭头的数字框）对 TEE 库和 StrongBox 库分别计算。
+- 正在使用的和刚添加的 keybox 永远不会被删除。日期异常（时钟未设置）的文件不会因过期而被删除。
+- 在打开 Keybox 页时执行，而不是在后台运行。设置保存在 `/data/adb/omk_control/keybox_settings.json`。
 - 文件按原样复制。通过比较哈希来判断正在使用哪个条目，所以即使你手动替换了文件也能识别。
 - 无效文件在保存前就会被拒绝。
 

@@ -6,12 +6,12 @@
 
 | 标签页 | 功能 |
 | --- | --- |
-| 主页（第一个） | OMK 状态卡片、推荐模块，然后是 Keymint `log_level`（下拉）、`retire_stale_keybox_bound_keys`、`force_skip_system_biometric_hat_verification` |
+| 主页（第一个） | OMK 状态卡片、**Play Integrity 提供模块**卡片（已安装并开启的是 PIF Inject / Play Integrity Fix / Play Integrity Fork 中的哪个、是否仍需重启、Zygisk）、**Oh My Keymint 卡片上的 WebUI**（见[备注](notes.md)）、推荐模块，然后是 Keymint `log_level`（下拉）、`retire_stale_keybox_bound_keys`、`force_skip_system_biometric_hat_verification` |
+| Keybox（第二个） | 正在使用的 keybox、折叠的 TEE 库、会替换 TEE keybox 的导入，以及独立的 StrongBox 区域（有自己的库和导入），见 [Keybox](keybox.md) |
 | 目标 | 通过已安装应用列表（搜索、显示系统应用、按已选 / 名称 / 安装时间 / 最近使用排序、**全选**、针对 root 工具和 Xposed 模块的**取消不必要项**、**刷新列表**）或包名编辑 `scoop` 列表。每个应用显示其图标（来自模块管理器；管理器无法提供图标时显示字母）。顶部的开关默认开启，会自动添加新安装的应用（见[说明](notes.md)） |
 | 信任 | 选择器（自动 / 最新 / 随机 / 自定义），带小号「默认值」提示：`os_version`、`security_patch`、系统 / 厂商 / boot 补丁级别、`vb_key`、`vb_hash`，以及 `verified_boot_state` 和 `device_locked` |
 | 设备 | `[device]` 身份。字段留空则使用显示为「默认值」的系统属性。OMK 要求这些键必须存在，所以属性值会写入文件。OMK 创建 `config.toml` 时本来就会用系统值填充它们；与系统值相同的内容会显示为空（默认值） |
 | 过滤 | injector 的 `[main]`（injector 自己的日志级别，与主页的 keymint 日志级别不同）、`[filter]`、`[intercept]` |
-| Keybox | Keybox 库并应用到 TEE / StrongBox，见 [Keybox](keybox.md) |
 | 原始 | 以文本方式编辑任一文件 |
 | 工具 | 重启 keymint / injector，恢复备份 |
 | 设置 | 语言（跟随系统、English、简体中文、Bahasa Indonesia）、颜色主题（跟随系统、浅色、深色、AMOLED）、链接 |

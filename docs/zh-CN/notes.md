@@ -12,7 +12,17 @@
 
 ## 开机时运行的内容
 
-本模块没有原生库，也没有挂载。开机脚本 `service.sh` 做两件事：等待开机完成后刷新模块描述中的状态行（`status.sh`，它只改写本模块自己 `module.prop` 中的 `description=` 一行）；并启动一个小型后台监控 `autotarget.sh`，用于“自动添加新应用”开关（见下文）。除此之外不运行任何东西，也不会触碰 OMK 本身。
+本模块没有原生库，也没有挂载。开机脚本 `service.sh` 做几件小事：如果你把本 WebUI 链接到了 Oh My Keymint 卡片（见下文），就把它放回去；记录开机时哪些 Play Integrity 和 Zygisk 模块是开启的（`pif_check.sh snapshot`，让主页能判断是否仍需重启）；等待开机完成后刷新模块描述中的状态行（`status.sh`，它只改写本模块自己 `module.prop` 中的 `description=` 一行）；并启动一个小型后台监控 `autotarget.sh`，用于“自动添加新应用”开关（见下文）。除此之外不运行任何东西，也不会触碰 OMK 本身。
+
+## Oh My Keymint 卡片上的 WebUI
+
+管理器会为模块卡片打开 `<模块>/webroot`。Oh My Keymint 没有，所以它的卡片没有 WebUI。Tricky Addon（`TA_utl`）补上了这个空缺：每次开机时，如果那里还没有东西，它就把自己的文件夹链接到 `/data/adb/modules/oh_my_keymint/webroot`。本模块可以对自己的 WebUI 做同样的事（`link.sh`，由安装程序和主页上的 **Oh My Keymint 卡片上的 WebUI** 卡片使用）：
+
+- **是链接，不是复制。** 该条目是指向本模块 `webroot` 的符号链接，所以更新本模块就会更新 OMK 卡片打开的内容。
+- **卡片上原有的内容会被记住**（Tricky Addon 的链接，或将来 OMK 自带的真实文件夹），点按**恢复原状**时以及卸载本模块时会放回去。OMK 自己的文件不会被改动，只有那一个 `webroot` 条目会变。
+- **开机后保持。** 如果 Tricky Addon 或 OMK 更新改动了卡片，只要链接开关是开的，`link.sh sync`（开机时以及开机完成后再执行一次）就会把我们的放回去。
+- 也可以在同一张卡片里移除 **Tricky Addon**（由管理器完成，下次重启时生效）。它的卸载脚本会删除 OMK 卡片上任何 `webroot` 链接，包括我们的，下次开机再放回。
+- 选择保存在文件 `/data/adb/omk_control/link_omk`（`1` = 链接，`0` = 独立）。
 
 ## 自动添加新应用
 

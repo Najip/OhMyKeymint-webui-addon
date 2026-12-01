@@ -12,7 +12,17 @@ Tidak ada yang di modul ini membutuhkan reboot untuk dipasang atau dipakai. Peru
 
 ## Apa yang berjalan saat boot
 
-Modul ini tidak punya pustaka native dan tidak ada mount. Skrip boot `service.sh` melakukan dua hal: menunggu boot selesai lalu memperbarui baris status di deskripsi modul (`status.sh`, yang hanya menulis ulang baris `description=` di `module.prop` milik modul ini sendiri), dan menjalankan monitor kecil di latar belakang, `autotarget.sh`, untuk sakelar **Tambah aplikasi baru otomatis** (lihat di bawah). Tidak ada yang lain yang berjalan, dan OMK sendiri tidak disentuh.
+Modul ini tidak punya pustaka native dan tidak ada mount. Skrip boot `service.sh` melakukan beberapa hal kecil: memasang kembali WebUI ini di kartu Oh My Keymint bila Anda menautkannya ke sana (lihat di bawah), mencatat modul Play Integrity dan Zygisk mana yang menyala saat boot (`pif_check.sh snapshot`, agar tab Main tahu kapan restart masih diperlukan), menunggu boot selesai lalu memperbarui baris status di deskripsi modul (`status.sh`, yang hanya menulis ulang baris `description=` di `module.prop` milik modul ini sendiri), dan menjalankan monitor kecil di latar belakang, `autotarget.sh`, untuk sakelar **Tambah aplikasi baru otomatis** (lihat di bawah). Tidak ada yang lain yang berjalan, dan OMK sendiri tidak disentuh.
+
+## WebUI di kartu Oh My Keymint
+
+Manajer membuka `<modul>/webroot` untuk kartu sebuah modul. Oh My Keymint tidak punya, jadi kartunya tidak punya WebUI. Tricky Addon (`TA_utl`) mengisi kekosongan itu: di setiap boot ia menautkan foldernya ke `/data/adb/modules/oh_my_keymint/webroot` bila belum ada apa pun di sana. Modul ini bisa melakukan hal yang sama dengan WebUI-nya (`link.sh`, dipakai installer dan kartu **WebUI di kartu Oh My Keymint** di tab Main):
+
+- **Ditautkan, bukan disalin.** Entrinya tautan simbolik ke `webroot` modul ini, jadi memperbarui modul ini memperbarui apa yang dibuka kartu OMK.
+- **Apa pun yang ada di kartu diingat** (tautan Tricky Addon, atau folder asli bila OMK kelak menyertakannya) dan dikembalikan saat Anda mengetuk **Kembalikan seperti semula**, dan saat modul ini dihapus. File milik OMK tidak pernah disentuh; hanya satu entri `webroot` itu yang berubah.
+- **Bertahan setelah boot.** Bila Tricky Addon atau pembaruan OMK mengubah kartu, `link.sh sync` (saat boot dan sekali lagi setelah boot selesai) mengembalikan milik kita, selama tautan diaktifkan.
+- **Tricky Addon** bisa dihapus dari kartu yang sama (penghapusan bawaan manajer, saat reboot berikutnya). Skrip uninstall-nya menghapus tautan `webroot` mana pun di kartu OMK, termasuk milik kita, dan boot berikutnya memasangnya kembali.
+- Pilihannya berupa file `/data/adb/omk_control/link_omk` (`1` = tertaut, `0` = terpisah).
 
 ## Tambah aplikasi baru otomatis
 

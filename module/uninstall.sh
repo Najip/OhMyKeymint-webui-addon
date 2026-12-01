@@ -4,6 +4,10 @@
 ADB="${OMK_TEST_ADB:-/data/adb}"
 CFG="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 
+# Give the Oh My Keymint card back its own WebUI setting (what was there before, or nothing) before our files go away.
+case "$0" in */*) SELF="${0%/*}" ;; *) SELF="." ;; esac
+[ -f "$SELF/link.sh" ] && sh "$SELF/link.sh" off >/dev/null 2>&1
+
 # Stop the new-app monitor first (its pid file lives in the folder removed below).
 P=$(cat "$ADB/omk_control/autotarget.pid" 2>/dev/null)
 if [ -n "$P" ] && tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q autotarget; then kill "$P" 2>/dev/null; fi

@@ -24,6 +24,13 @@
 
 WebUI 默认跟随系统语言：英语、简体中文或印尼语。也可以在「设置」中手动选择。默认回退为英语。
 
+## 安装时的提问
+
+安装程序会读取音量键（每个问题 5 秒；不按键则采用默认值）。
+
+- **发现 Tricky Addon**（模块 id `TA_utl`）：*要移除它吗？* 音量下 = 是，音量上 = 否，不按键 = **是**。移除由管理器本身完成，所以 Tricky Addon 会在下次重启时消失，在此之前可以撤销（主页，或现在按音量上保留）。Tricky Addon 会把自己的 WebUI 放到 Oh My Keymint 卡片上，会和本 WebUI 冲突。
+- **Oh My Keymint 卡片上的 WebUI。** Oh My Keymint 自带没有 WebUI，所以当它的卡片为空（或只有正在被移除的 Tricky Addon 的链接）时，本 WebUI 会**直接链接过去，不再提问**。如果卡片上有别的东西，或你之前选择过保持独立：音量上 = 链接（OMK 卡片上也有），音量下或不按键 = 独立（只在本模块自己的卡片上）。两种方式下本 WebUI 都会保留在本模块自己的卡片上。之后可以在主页更改。
+
 ## 卸载
 
-在管理器中移除模块并重启。`uninstall.sh` 会删除 `/data/adb/omk_control`（备份、keybox 库、备注）以及残留的临时文件夹。`/data/misc/keystore/omk/` 中 OMK 自己的文件不会被改动，所以你的配置和正在使用的 keybox 保持不变。
+在管理器中移除模块并重启。`uninstall.sh` 会先把 Oh My Keymint 卡片恢复成之前显示的内容（Tricky Addon 的链接、OMK 自带的 WebUI，或什么都没有），然后删除 `/data/adb/omk_control`（备份、keybox 库、备注）以及残留的临时文件夹。`/data/misc/keystore/omk/` 中 OMK 自己的文件不会被改动，所以你的配置和正在使用的 keybox 保持不变。

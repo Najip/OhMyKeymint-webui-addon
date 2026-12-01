@@ -12,7 +12,17 @@ Nothing in this module needs a reboot to install or use. Config changes apply wi
 
 ## What runs at boot
 
-The module has no native libraries and no mounts. Its boot script, `service.sh`, does two things. It waits for the boot to finish and refreshes the status line in the module description (`status.sh`, which only rewrites the `description=` line of this module's own `module.prop`). And it starts a small background monitor, `autotarget.sh`, for the **Add new apps automatically** switch (see below). Nothing else runs, and OMK itself is not touched.
+The module has no native libraries and no mounts. Its boot script, `service.sh`, does four small things. It puts this WebUI back on the Oh My Keymint card if you linked it there (see below), it records which Play Integrity and Zygisk modules are switched on at boot (`pif_check.sh snapshot`, so the Main tab can tell when a restart is still needed), it waits for the boot to finish and refreshes the status line in the module description (`status.sh`, which only rewrites the `description=` line of this module's own `module.prop`). And it starts a small background monitor, `autotarget.sh`, for the **Add new apps automatically** switch (see below). Nothing else runs, and OMK itself is not touched.
+
+## WebUI on the Oh My Keymint card
+
+The manager opens `<module>/webroot` for a module's card. Oh My Keymint has none, so its card has no WebUI. Tricky Addon (`TA_utl`) fills that gap: at every boot it links its own folder to `/data/adb/modules/oh_my_keymint/webroot` when nothing is there yet. This module can do the same with its own WebUI (`link.sh`, used by the installer and by the **WebUI on the Oh My Keymint card** card on the Main tab):
+
+- **Linked, not copied.** The entry is a symbolic link to this module's `webroot`, so updating this module updates what the OMK card opens.
+- **Whatever was on the card is remembered** (Tricky Addon's link, or a real folder if a future OMK ships one) and put back when you tap **Put it back as before**, and when this module is uninstalled. OMK's own files are never touched; only that one `webroot` entry changes.
+- **Kept across boots.** If Tricky Addon or an OMK update changes the card, `link.sh sync` (at boot and again after the boot has finished) puts ours back, as long as the link is switched on.
+- **Tricky Addon** can be removed from the same card (the manager's own removal, at the next reboot). Its uninstaller deletes any `webroot` link on the OMK card, ours included, and the next boot puts ours back.
+- The choice is the file `/data/adb/omk_control/link_omk` (`1` = linked, `0` = separate).
 
 ## Add new apps automatically
 

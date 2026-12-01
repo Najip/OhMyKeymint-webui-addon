@@ -8,12 +8,28 @@ OMK reads `/data/misc/keystore/omk/keybox.xml` (TEE) and optionally `/data/misc/
 
 Keyboxes are first saved to a library in `/data/adb/omk_control/keyboxes/`, then applied. This is the same idea as TEESimulator: pick from a list instead of typing into a field.
 
-- **Add** from: AOSP (bundled), the public keybox repository ([keybox.kowx712.cc](https://keybox.kowx712.cc), opened inside the app), your own https sources, a local file, or pasted text.
-- **Sources** (like Tricky Addon's custom source): a source is a link that returns a keybox (plain XML, base64 or hex). **Addon link** is built in; **+ Add source** saves your own (a name and an https link, up to 20, kept in `/data/adb/omk_control/keybox_sources.json`). Tap a source to add its keybox to the library; the pencil edits or deletes it. For a one-off link, use the **From a link** box.
-- Each entry can be applied to **TEE**, **StrongBox** or **both**, inspected, renamed or deleted. Entries that are in use are marked.
-- Removing the StrongBox keybox makes it follow TEE again.
+- **Every import replaces the TEE keybox right away** (file, link, saved source, repository page, AOSP, pasted text): the keybox is saved to the library and applied in one step. One that is expired, incomplete or unreadable is only saved, with a message saying why; the **Use for TEE** button can still apply it.
+- Sources: AOSP (bundled), the public keybox repository ([keybox.kowx712.cc](https://keybox.kowx712.cc), opened inside the app), your own https sources, a local file, or pasted text.
+- **Sources** (like Tricky Addon's custom source): a source is a link that returns a keybox (plain XML, base64 or hex). **Addon link** is built in; **+ Add source** saves your own (a name and an https link, up to 20, kept in `/data/adb/omk_control/keybox_sources.json`). Tap a source to import its keybox; the pencil edits or deletes it. For a one-off link, use the **From a link** box.
+- The same name replaces the older copy, and a keybox that is already in the library under another name is not stored twice.
+- Each entry can be applied (**Use for TEE**), inspected, renamed or deleted. The one in use is marked.
 - The **In use** card shows OMK's two file paths (read from the phone, not typed in), whether each holds a keybox from the library, and for an unknown one a **Save to library** button.
-- **Import straight to StrongBox**: a file or an https link, kept short on purpose (no repository page, AOSP or paste there). The keybox is saved to the library and applied to StrongBox only, TEE is not changed.
+- The library is a collapsed dropdown ("Saved keyboxes (n of limit)") so it does not take over the tab.
+
+## StrongBox
+
+Optional, with its own library and its own import (file or link). An import there replaces the StrongBox keybox only; the TEE keybox is not touched. **Remove (follow TEE)** deletes the StrongBox keybox so StrongBox follows TEE again.
+
+What it is for: on a phone that really has a StrongBox chip, apps can ask for a StrongBox-backed key, and the strong Play Integrity verdict on such phones needs a valid StrongBox chain. This keybox answers those requests; without one, OMK uses the TEE keybox. Detectors such as Duck Detector also compare StrongBox answers with what the phone itself declares. OMK cannot add StrongBox to a phone that lacks it. If you read that a separate StrongBox keybox is needed to pass a particular Duck Detector version, note that no public source we could find confirms it, so treat it as unconfirmed.
+
+## Automatic clean-up
+
+Inside each library dropdown:
+
+- **Clean up automatically** (on by default) removes keyboxes that have not been used for more than 30 days, then the oldest ones beyond the limit. "Used" means applied; the age counts from when a keybox was last applied or replaced (or saved, if never applied).
+- **Keep at most** (default 5, 1 to 50, a number box with up and down arrows) is counted for the TEE library and the StrongBox library separately.
+- The keybox in use and the one you just added are never removed. A file whose date looks wrong (clock not set) is not removed for age.
+- It runs when the Keybox tab is opened, not in the background. The settings are in `/data/adb/omk_control/keybox_settings.json`.
 - The file is copied as it is. Which entry is in use is found by comparing hashes, so it still works if you replaced the file by hand.
 - Invalid files are rejected before they are saved.
 

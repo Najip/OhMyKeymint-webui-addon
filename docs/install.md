@@ -24,6 +24,13 @@ The check only reads `module.prop`, so a fork that copies the original's author 
 
 The WebUI follows the system language by default: English, Chinese (简体中文) or Indonesian (Bahasa Indonesia). Pick one manually under Settings. English is the fallback.
 
+## Questions during install
+
+The installer reads the volume keys (5 seconds each; no key press takes the default).
+
+- **Tricky Addon found** (module id `TA_utl`): *Remove it?* Volume DOWN = yes, Volume UP = no, no key = **yes**. Removal is the manager's own, so Tricky Addon goes away at the next reboot and can be undone before that (Main tab, or keep it with Volume UP now). Tricky Addon puts its own WebUI on the Oh My Keymint card, which gets in the way of this one.
+- **WebUI on the Oh My Keymint card.** Oh My Keymint has no WebUI of its own, so when its card is empty (or only holds Tricky Addon's link that is being removed) this WebUI is **linked there right away, without a question**. If something else is on the card, or you earlier chose to keep it separate: Volume UP = linked (also on the OMK card), Volume DOWN or no key = separate (only on this module's own card). Both ways the WebUI stays on this module's own card. You can change it later on the Main tab.
+
 ## Uninstall
 
-Remove the module in your manager and reboot. `uninstall.sh` then deletes `/data/adb/omk_control` (backups, keybox library, notes) and any leftover staging folders. OMK's own files in `/data/misc/keystore/omk/` are never touched, so your config and the active keybox stay as they are.
+Remove the module in your manager and reboot. `uninstall.sh` first gives the Oh My Keymint card back what it showed before (Tricky Addon's link, a WebUI OMK shipped itself, or nothing), then deletes `/data/adb/omk_control` (backups, keybox library, notes) and any leftover staging folders. OMK's own files in `/data/misc/keystore/omk/` are never touched, so your config and the active keybox stay as they are.

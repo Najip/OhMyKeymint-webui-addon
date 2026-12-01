@@ -28,6 +28,9 @@
 
   const state = { selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
   const CHECK = '/data/adb/modules/omk_control/omk_check.sh';
+  const PIF_CHECK = '/data/adb/modules/omk_control/pif_check.sh';
+  const LINK_SH = '/data/adb/modules/omk_control/link.sh';
+  const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
 
   // ---------- shell bridge ----------
   function sh(cmd) {
@@ -129,7 +132,7 @@
   const PROPS_CMD = 'for k in ' + PROP_NAMES.join(' ') + '; do printf "%s=%s\\n" "$k" "$(getprop $k)"; done';
 
   async function loadAll() {
-    const [c, i, o, pr] = await Promise.all([readFile(CFG), readFile(INJ), sh('sh ' + q(CHECK)), sh(PROPS_CMD)]);
+    const [c, i, o, pr, pf, lk] = await Promise.all([readFile(CFG), readFile(INJ), sh('sh ' + q(CHECK)), sh(PROPS_CMD), sh('sh ' + q(PIF_CHECK)), sh('sh ' + q(LINK_SH))]);
     state.props = {};
     if (pr.out) pr.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) state.props[l.slice(0, k)] = l.slice(k + 1).trim(); });
     const sv = await sh("sed -n 's/^version=//p' /data/adb/modules/omk_control/module.prop | head -n 1");
@@ -143,6 +146,25 @@
       state.omk = { status: m.OMK_STATUS || 'missing', reason: m.OMK_REASON || '', version: m.OMK_VERSION || '?', author: m.OMK_AUTHOR || '?',
         running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
         mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '' };
+    }
+    // Whose WebUI opens from the Oh My Keymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
+    state.link = null;
+    if (lk.ok && /^LINK_OMK=/m.test(lk.out)) {
+      const m = {};
+      lk.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) m[l.slice(0, k)] = l.slice(k + 1).trim(); });
+      state.link = { omk: m.LINK_OMK === 'present', kind: m.LINK_KIND || 'none', want: m.LINK_WANT === '1',
+        ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' } };
+    }
+    // Play Integrity provider (PIF Inject / PIF by KOWX712, Play Integrity Fork by osm0sis, ...) and Zygisk
+    state.pif = null;
+    if (pf.ok && /^PIF_STATUS=/m.test(pf.out)) {
+      const m = {};
+      pf.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) m[l.slice(0, k)] = l.slice(k + 1).trim(); });
+      const mods = pf.out.split('\n').filter((l) => l.startsWith('PIF_MOD=')).map((l) => {
+        const a = l.slice(8).split('|');
+        return { id: a[0], name: a[1] || a[0], version: a[2] || '', variant: a[3] || 'other', on: a[4] === '1', status: a[5] || 'inactive', reason: a[6] || '' };
+      });
+      state.pif = { status: m.PIF_STATUS, mods, conflict: m.PIF_CONFLICT || '', zygisk: m.ZYGISK_STATE === 'found' ? { name: m.ZYGISK_NAME || 'Zygisk', on: m.ZYGISK_ENABLED === '1' } : null };
     }
   }
 
@@ -716,8 +738,87 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       have ? null : h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => openExternal(MFR_RELEASES) }, t('rec.install'))));
   }
 
+  // Play Integrity provider health: which module, whether it is on, whether a restart is still needed, Zygisk.
+  function pifCard() {
+    const p = state.pif;
+    if (!p) return null;
+    const EM = { active: '✅', restart: '🔄', inactive: '💤', missing: '🟡' };
+    const KIND = { active: 'ok', restart: 'info', inactive: 'info', missing: 'warn' };
+    const rows = [];
+    if (!p.mods.length) {
+      rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('small', {}, t('pif.d.missing'))),
+        h('span', { class: 'pill warn' }, EM.missing + ' ' + t('pif.st.missing'))));
+    } else {
+      if (p.mods.length > 1) rows.push(h('p', { class: 'note' }, t('pif.multi', { n: p.mods.length })));
+      p.mods.forEach((m) => {
+        const known = ['inject', 'main', 'fork'].includes(m.variant);
+        rows.push(h('div', { class: 'rec-row' },
+          h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, known ? t('pif.v.' + m.variant) : m.name),
+            h('small', {}, [known && m.name !== t('pif.v.' + m.variant) ? m.name : '', m.version].filter(Boolean).join(' · '))),
+          h('span', { class: 'pill ' + (KIND[m.status] || 'warn') }, (EM[m.status] || '⚠️') + ' ' + t('pif.st.' + m.status))));
+        if (m.status === 'restart') rows.push(h('p', { class: 'note' }, t('pif.r.' + m.reason)));
+        else if (m.status === 'inactive' && p.mods.length === 1) rows.push(h('p', { class: 'note' }, t('pif.d.disabled')));
+      });
+    }
+    if (p.conflict) rows.push(h('p', { class: 'note warn' }, t('pif.conflict', { ids: p.conflict.split(' ').join(', ') })));
+    rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('small', {}, 'Zygisk' + (p.zygisk ? ': ' + p.zygisk.name : ''))),
+      h('span', { class: 'pill ' + (p.zygisk && p.zygisk.on ? 'ok' : 'warn') },
+        p.zygisk ? (p.zygisk.on ? '✅ ' + t('pif.zy.on') : '💤 ' + t('pif.zy.off')) : '🟡 ' + t('pif.zy.missing'))));
+    const actions = [];
+    if (p.mods.some((m) => m.status === 'restart')) actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+    if (!p.mods.length) {
+      actions.push(h('button', { class: 'btn primary', onclick: () => openExternal(PIF_RELEASES.kow) }, t('pif.get.kow')));
+      actions.push(h('button', { class: 'btn', onclick: () => openExternal(PIF_RELEASES.fork) }, t('pif.get.fork')));
+    }
+    return h('div', { class: 'card keep-active' },
+      h('div', { class: 'card-title' }, t('pif.title')),
+      h('p', { class: 'note' }, t('pif.desc')),
+      ...rows,
+      actions.length ? h('div', { class: 'actions' }, ...actions) : null);
+  }
+
+  // Which WebUI opens from the Oh My Keymint card. Ours can be linked there (link.sh), which also puts Tricky Addon's link
+  // (or whatever was there) back when it is switched off or this module is uninstalled.
+  function linkCard() {
+    const l = state.link;
+    if (!l || !l.omk) return null;
+    const ours = l.kind === 'ours';
+    const run = async (cmd, okMsg) => {
+      const r = await sh('sh ' + q(LINK_SH) + ' ' + cmd);
+      const res = (r.out.match(/^LINK_RESULT=(.*)$/m) || [])[1];
+      if (!r.ok || res !== 'ok') { toast(t('link.failed', { why: res || r.err || '?' }), true); return; }
+      toast(okMsg);
+      await loadAll(); render();
+    };
+    const cur = { ours: ['ok', '✅'], tricky: ['info', '🟡'], link: ['info', '🟡'], dir: ['info', 'ℹ️'], none: ['info', '💤'], other: ['warn', '⚠️'] }[l.kind] || ['warn', '⚠️'];
+    const rows = [
+      h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('small', {}, t('link.cur'))),
+        h('span', { class: 'pill ' + cur[0] }, cur[1] + ' ' + t('link.k.' + l.kind)))];
+    const actions = [];
+    if (ours) actions.push(confirmBtn(t('link.restore'), 'btn', () => run('off', t('link.undone'))));
+    else actions.push(h('button', { class: 'btn primary', onclick: () => run('on', t('link.done')) }, t('link.use')));
+    if (ours) rows.push(h('p', { class: 'note' }, t('link.oursNote')));
+    const ta = l.ta;
+    if (ta.state !== 'absent') {
+      rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, 'Tricky Addon'), h('small', {}, ta.version)),
+        h('span', { class: 'pill ' + (ta.state === 'removing' ? 'warn' : 'info') }, t('link.ta.' + ta.state))));
+      if (ta.state === 'removing') {
+        rows.push(h('p', { class: 'note' }, t('link.ta.removingNote')));
+        actions.push(h('button', { class: 'btn', onclick: () => run('ta-keep', t('link.ta.kept')) }, t('link.ta.keep')));
+        actions.push(confirmBtn(t('btn.rebootDevice'), 'btn', () => { sh('reboot'); }));
+      } else {
+        actions.push(confirmBtn(t('link.ta.remove'), 'btn', () => run('ta-remove', t('link.ta.marked'))));
+      }
+    }
+    return h('div', { class: 'card keep-active' },
+      h('div', { class: 'card-title' }, t('link.title')),
+      h('p', { class: 'note' }, t('link.desc')),
+      ...rows,
+      h('div', { class: 'actions' }, ...actions));
+  }
+
   function tabMain() {
-    return h('div', {}, omkCard(), recommendedCard(),
+    return h('div', {}, omkCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {
@@ -740,6 +841,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // keybox_strongbox.xml; StrongBox follows TEE while that file is absent. Applying copies the stored file byte for byte,
   // so the keybox in use is recognised by its sha256.
   const KB_LIB = HOME + '/keyboxes';
+  const KB_LIB_SB = HOME + '/keyboxes_strongbox';
+  const KB_SET = HOME + '/keybox_settings.json';   // {auto: bool, limit: n}: the library clean-up
+  const KB_DAY = 86400000, KB_MAX_AGE_DAYS = 30;
   const KB_SRC_FILE = HOME + '/keybox_sources.json';
   const KB_SLOTS = [
     { id: 'tee', path: KB_TEE, titleKey: 'keybox.tee' },
@@ -862,48 +966,142 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   function tabKeybox() {
     const wrap = h('div');
-    const libBox = h('div');
+    const teeBox = h('div');
+    const sbBox = h('div');
     const inUse = h('div');
-    const lib = { items: [], teeHash: '', sbHash: '' };
+    const lib = { tee: [], sb: [], teeHash: '', sbHash: '' };
+    const kset = { auto: true, limit: 5 };
+    let fresh = null;   // the keybox that was just added: never cleaned up in the same run
+    const DIR = { tee: KB_LIB, sb: KB_LIB_SB };
+    const SLOT = { tee: KB_SLOTS[0], sb: KB_SLOTS[1] };
 
-    const loadLib = async () => {
-      const r = await sh('mkdir -p ' + q(KB_LIB) + ' && chmod 700 ' + q(HOME) + ' ' + q(KB_LIB) + '; ' +
-        'for f in ' + q(KB_LIB) + '/*.xml; do [ -f "$f" ] || continue; echo "@@F|$(basename "$f")|$(sha256sum "$f" | cut -d" " -f1)"; cat "$f"; echo; done; ' +
+    const loadLib = async (skipTidy) => {
+      const r = await sh('mkdir -p ' + q(KB_LIB) + ' ' + q(KB_LIB_SB) + ' && chmod 700 ' + q(HOME) + ' ' + q(KB_LIB) + ' ' + q(KB_LIB_SB) + '; ' +
+        // StrongBox files saved by an earlier version sit in the TEE library: move them to the StrongBox one
+        'for f in ' + q(KB_LIB) + '/strongbox-*.xml ' + q(KB_LIB) + '/sb-current.xml; do [ -f "$f" ] && [ ! -e ' + q(KB_LIB_SB) + '/"$(basename "$f")" ] && mv "$f" ' + q(KB_LIB_SB) + '/; done; ' +
+        'for k in tee sb; do d=' + q(KB_LIB) + '; [ $k = sb ] && d=' + q(KB_LIB_SB) + '; ' +
+        'for f in "$d"/*.xml; do [ -f "$f" ] || continue; echo "@@F|$k|$(basename "$f")|$(sha256sum "$f" | cut -d" " -f1)|$(stat -c %Y "$f" 2>/dev/null)"; cat "$f"; echo; done; done; ' +
+        'echo "@@S|$(tr -d "\\n" < ' + q(KB_SET) + ' 2>/dev/null)"; ' +
         'echo "@@A|$(sha256sum ' + q(KB_TEE) + ' 2>/dev/null | cut -d" " -f1)|$(sha256sum ' + q(KB_SB) + ' 2>/dev/null | cut -d" " -f1)"');
-      lib.items = []; lib.teeHash = ''; lib.sbHash = '';
+      lib.tee = []; lib.sb = []; lib.teeHash = ''; lib.sbHash = '';
       let curItem = null;
       r.out.split('\n').forEach((line) => {
-        if (line.startsWith('@@F|')) { const p = line.split('|'); curItem = { name: p[1], hash: p[2], xml: '' }; lib.items.push(curItem); }
+        if (line.startsWith('@@F|')) { const p = line.split('|'); curItem = { slot: p[1] === 'sb' ? 'sb' : 'tee', name: p[2], hash: p[3], mtime: (parseInt(p[4], 10) || 0) * 1000, xml: '' }; lib[curItem.slot].push(curItem); }
+        else if (line.startsWith('@@S|')) {
+          curItem = null;
+          try { const j = JSON.parse(line.slice(4)); if (typeof j.auto === 'boolean') kset.auto = j.auto; if (Number.isInteger(j.limit) && j.limit >= 1 && j.limit <= 50) kset.limit = j.limit; } catch (e) { /* no settings yet: defaults */ }
+        }
         else if (line.startsWith('@@A|')) { const p = line.split('|'); lib.teeHash = p[1] || ''; lib.sbHash = p[2] || ''; curItem = null; }
         else if (curItem) curItem.xml += line + '\n';
       });
-      lib.items.forEach((it) => { it.info = kbInspect(it.xml); it.size = it.xml.length; });
-      drawInUse(); drawLib();
+      lib.tee.concat(lib.sb).forEach((it) => { it.info = kbInspect(it.xml); it.size = it.xml.length; });
+      if (!skipTidy && await tidy()) return;
+      drawInUse(); drawLib(teeBox, 'tee'); drawLib(sbBox, 'sb'); syncSettings();
     };
 
-    async function storeKeybox(name, xml) {
-      const dest = KB_LIB + '/' + name;
-      return sh('mkdir -p ' + q(KB_LIB) + ' && chmod 700 ' + q(HOME) + ' ' + q(KB_LIB) + '; echo ' + q(b64(xml)) + ' | base64 -d > ' + q(dest + '.tmp') +
+    // ---- clean-up: runs when this tab loads (there is no background job). Never touches the keybox in use or the one just added.
+    // 1) removes keyboxes not applied for more than 30 days, 2) then removes the oldest ones beyond the limit.
+    async function tidy() {
+      if (!kset.auto) return false;
+      const now = Date.now();
+      const inUse = (it) => (it.hash && (it.hash === lib.teeHash || it.hash === lib.sbHash)) || (fresh && fresh.slot === it.slot && fresh.name === it.name);
+      const doomed = [];
+      ['tee', 'sb'].forEach((slot) => {
+        // a clock that is off (before 2023 or in the future) must not wipe the library: such files are skipped for the age rule
+        const old = (it) => it.mtime > 1700000000000 && it.mtime <= now + KB_DAY && now - it.mtime > KB_MAX_AGE_DAYS * KB_DAY;
+        let keep = lib[slot].filter((it) => { if (!inUse(it) && old(it)) { doomed.push(it); return false; } return true; });
+        if (keep.length > kset.limit) {
+          // a file with an unreadable date counts as new, so it is the last to go
+          const when = (it) => (it.mtime > 1700000000000 && it.mtime <= now + KB_DAY ? it.mtime : now);
+          const evict = keep.filter((it) => !inUse(it)).sort((a, b) => when(a) - when(b)).slice(0, keep.length - kset.limit);
+          evict.forEach((it) => doomed.push(it));
+        }
+      });
+      if (!doomed.length) return false;
+      const r = await sh('rm -f ' + doomed.map((it) => q((it.slot === 'sb' ? KB_LIB_SB : KB_LIB) + '/' + it.name)).join(' '));
+      if (!r.ok) return false;
+      toast(t('keybox.tidied', { n: doomed.length }));
+      await loadLib(true);
+      return true;
+    }
+    async function saveSettings() {
+      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(JSON.stringify({ auto: kset.auto, limit: kset.limit }))) + ' | base64 -d > ' + q(KB_SET));
+      if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); }
+      await loadLib();
+    }
+    // The library sits in a collapsed dropdown; the clean-up switch and the limit are inside it (one setting for both libraries).
+    const setUIs = [];
+    const sums = {};
+    function syncSettings() {
+      setUIs.forEach((u) => { u.cb.checked = kset.auto; u.num.value = String(kset.limit); u.num.disabled = !kset.auto; });
+    }
+    function settingsBlock() {
+      const cb = h('input', { type: 'checkbox' });
+      const num = h('input', { type: 'number', class: 'num-input', min: '1', max: '50', step: '1', inputmode: 'numeric' });
+      cb.addEventListener('change', () => { kset.auto = cb.checked; saveSettings(); });
+      num.addEventListener('change', () => {
+        const n = Math.round(Number(num.value));
+        kset.limit = Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : kset.limit;
+        saveSettings();
+      });
+      setUIs.push({ cb, num });
+      return h('div', { class: 'lib-settings' },
+        h('div', { class: 'setting-row' },
+          h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('keybox.cleanTitle')), h('small', {}, t('keybox.cleanDesc', { days: KB_MAX_AGE_DAYS }))),
+          h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }))),
+        h('div', { class: 'setting-row' },
+          h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('keybox.limitTitle')), h('small', {}, t('keybox.limitDesc'))),
+          num));
+    }
+    function libDetails(slotId, box) {
+      const sum = h('summary', {}, t('keybox.libShort', { n: 0, max: kset.limit }));
+      sums[slotId] = sum;
+      return h('details', { class: 'grp lib-card' }, sum, settingsBlock(), box);
+    }
+
+    async function storeKeybox(slot, name, xml) {
+      const dest = DIR[slot] + '/' + name;
+      return sh('mkdir -p ' + q(DIR[slot]) + ' && chmod 700 ' + q(HOME) + ' ' + q(DIR[slot]) + '; echo ' + q(b64(xml)) + ' | base64 -d > ' + q(dest + '.tmp') +
         ' && chmod 600 ' + q(dest + '.tmp') + ' && mv -f ' + q(dest + '.tmp') + ' ' + q(dest));
     }
-    // Everything imported goes through here: decode, validate, store under a safe unique name.
-    async function addToLibrary(rawText, suggested) {
+    // Decode, validate and keep a copy in that slot's library. The same name replaces the older copy (so a new download
+    // from the same place does not pile up), and a keybox that is already in the library under another name is not stored twice.
+    async function addToLibrary(rawText, suggested, slot) {
       let xml;
       try { xml = kbNormalize(kbAutoDecode(rawText)); } catch (e) { toast((e && e.message) || t('keybox.badXml'), true); return null; }
-      const name = kbUnique(kbSafeName(suggested) || 'keybox.xml', lib.items.map((x) => x.name));
-      const r = await storeKeybox(name, xml);
+      const name = kbSafeName(suggested) || 'keybox.xml';
+      fresh = { slot, name };
+      const r = await storeKeybox(slot, name, xml);
       if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return null; }
-      toast(t('keybox.added', { name }));
       await loadLib();
-      return name;
+      let item = lib[slot].find((x) => x.name === name);
+      const dup = item && lib[slot].find((x) => x !== item && x.hash === item.hash);
+      if (dup) { await sh('rm -f ' + q(DIR[slot] + '/' + name)); await loadLib(); item = lib[slot].find((x) => x.name === dup.name); }
+      return item || null;
     }
-    async function useFor(item, slots) {
-      for (const slot of slots) {
-        const r = await atomicReplace(slot.path, 'cat ' + q(KB_LIB + '/' + item.name));
-        if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
-      }
-      toast(t('keybox.installed'));
+    // Copy a library file over the keybox OMK reads (TEE or StrongBox).
+    async function useFor(item, doneMsg) {
+      // The age of a keybox counts from when it was last in use: stamp the one being replaced and the one being applied.
+      const curHash = item.slot === 'tee' ? lib.teeHash : lib.sbHash;
+      const stamp1 = lib[item.slot].filter((x) => x.hash === curHash || x === item).map((x) => q(DIR[item.slot] + '/' + x.name));
+      if (stamp1.length) await sh('touch ' + stamp1.join(' '));
+      fresh = { slot: item.slot, name: item.name };
+      const r = await atomicReplace(SLOT[item.slot].path, 'cat ' + q(DIR[item.slot] + '/' + item.name));
+      if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
+      toast(doneMsg || t('keybox.installed'));
       await loadLib();
+    }
+    const verdictText = (info) => info.verdict === 'valid' ? t('keybox.v.valid', { date: fmtDay(info.until) })
+      : info.verdict === 'expired' ? t('keybox.v.expired', { date: fmtDay(info.until) }) : t('keybox.v.' + info.verdict);
+    // Every import goes here: it replaces the keybox in use (TEE, or StrongBox in its own section) right away.
+    // One that is expired, incomplete or unreadable is only saved in the library; the Use button can still apply it.
+    async function importTo(slot, rawText, suggested) {
+      const it = await addToLibrary(rawText, suggested, slot);
+      if (!it) return false;
+      if (it.info.verdict !== 'valid') { toast(t('keybox.notApplied', { name: it.name, why: verdictText(it.info) }), true); return true; }
+      if (it.hash === (slot === 'tee' ? lib.teeHash : lib.sbHash)) { toast(t('keybox.alreadyInUse', { name: it.name })); return true; }
+      await useFor(it, t(slot === 'tee' ? 'keybox.importedTee' : 'keybox.importedSb', { name: it.name }));
+      return true;
     }
 
     // ---- what is in use right now
@@ -911,7 +1109,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       inUse.textContent = '';
       KB_SLOTS.forEach((slot) => {
         const hash = slot.id === 'tee' ? lib.teeHash : lib.sbHash;
-        const match = hash ? lib.items.find((x) => x.hash === hash) : null;
+        const match = hash ? (slot.id === 'sb' ? lib.sb.concat(lib.tee) : lib.tee.concat(lib.sb)).find((x) => x.hash === hash) : null;
         const line = h('div', { class: 'in-use' }, h('div', { class: 'lbl' }, t(slot.titleKey)));
         const where = h('small', { class: 'dim mono path' }, slot.path);
         if (!hash) line.appendChild(h('small', { class: 'dim' }, t(slot.id === 'sb' ? 'keybox.sbNone' : 'keybox.teeNone')));
@@ -920,7 +1118,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           line.appendChild(h('small', {}, t('keybox.inUseCustom')));
           line.appendChild(h('button', { class: 'btn small', onclick: async () => {
             const r = await sh('cat ' + q(slot.path));
-            if (r.ok) await addToLibrary(r.out, slot.id + '-current');
+            if (r.ok && await addToLibrary(r.out, slot.id + '-current', slot.id)) toast(t('keybox.added', { name: slot.id + '-current.xml' }));
           } }, t('keybox.saveCurrent')));
         }
         if (slot.id === 'sb' && hash) {
@@ -939,9 +1137,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // ---- the library
     function verdictPill(info) {
       const kind = info.verdict === 'valid' ? 'ok' : info.verdict === 'expired' ? 'bad' : 'warn';
-      const txt = info.verdict === 'valid' ? t('keybox.v.valid', { date: fmtDay(info.until) })
-        : info.verdict === 'expired' ? t('keybox.v.expired', { date: fmtDay(info.until) }) : t('keybox.v.' + info.verdict);
-      return h('span', { class: 'pill ' + kind }, txt);
+      return h('span', { class: 'pill ' + kind }, verdictText(info));
     }
     function inspectBody(info) {
       const rows = [h('div', { class: 'kv' }, h('span', { class: 'dim' }, t('keybox.i.device')), h('span', { class: 'mono' }, info.deviceId || '-'))];
@@ -953,13 +1149,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       });
       return h('div', { class: 'inspect' }, ...rows);
     }
-    function drawLib() {
-      libBox.textContent = '';
-      if (!lib.items.length) { libBox.appendChild(h('p', { class: 'note' }, t('keybox.libEmpty'))); return; }
-      lib.items.forEach((it) => {
+    function drawLib(box, slotId) {
+      box.textContent = '';
+      const items = lib[slotId];
+      if (sums[slotId]) sums[slotId].textContent = t('keybox.libShort', { n: items.length, max: kset.limit });
+      if (!items.length) { box.appendChild(h('p', { class: 'note' }, t(slotId === 'sb' ? 'keybox.sbLibEmpty' : 'keybox.libEmpty'))); return; }
+      items.forEach((it) => {
         const badges = h('span', { class: 'badges' });
-        if (it.hash === lib.teeHash) badges.appendChild(h('span', { class: 'pill info' }, t('keybox.applyTee')));
-        if (it.hash === lib.sbHash) badges.appendChild(h('span', { class: 'pill info' }, t('keybox.applySb')));
+        if (it.hash === (slotId === 'sb' ? lib.sbHash : lib.teeHash)) badges.appendChild(h('span', { class: 'pill info' }, t('keybox.inUseBadge')));
         const detail = h('div', {});
         const renameRow = h('div', { class: 'addrow', style: 'display:none' });
         const nameIn = h('input', { type: 'text', autocapitalize: 'off', spellcheck: 'false' });
@@ -969,30 +1166,25 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           const nn = kbSafeName(nameIn.value);
           if (!nn) { toast(t('keybox.nameInvalid'), true); return; }
           if (nn === it.name) { renameRow.style.display = 'none'; return; }
-          if (lib.items.some((x) => x.name === nn)) { toast(t('keybox.nameExists'), true); return; }
-          const r = await sh('mv ' + q(KB_LIB + '/' + it.name) + ' ' + q(KB_LIB + '/' + nn));
+          if (items.some((x) => x.name === nn)) { toast(t('keybox.nameExists'), true); return; }
+          const r = await sh('mv ' + q(DIR[slotId] + '/' + it.name) + ' ' + q(DIR[slotId] + '/' + nn));
           if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
           loadLib();
         } }, t('btn.save')));
-        const tee = [KB_SLOTS[0]], sb = [KB_SLOTS[1]];
-        wrapItem(it, badges, detail, renameRow, tee, sb);
+        box.appendChild(h('div', { class: 'kb-item' },
+          h('div', { class: 'kb-head' }, h('span', { class: 'app-pkg' }, it.name), badges),
+          h('div', { class: 'kb-meta' }, verdictPill(it.info), h('small', { class: 'dim' }, (it.info.deviceId ? it.info.deviceId + ' · ' : '') + it.size + ' B')),
+          h('div', { class: 'presets' },
+            confirmBtn(t(slotId === 'sb' ? 'keybox.useSb' : 'keybox.useTee'), 'btn small primary', () => useFor(it)),
+            h('button', { class: 'btn small', onclick: () => { detail.textContent = ''; if (!detail.dataset.open) { detail.appendChild(inspectBody(it.info)); detail.dataset.open = '1'; } else delete detail.dataset.open; } }, t('keybox.inspect')),
+            h('button', { class: 'btn small', onclick: () => { renameRow.style.display = renameRow.style.display === 'none' ? '' : 'none'; } }, t('keybox.rename')),
+            confirmBtn(t('keybox.delete'), 'btn small', async () => {
+              const r = await sh('rm -f ' + q(DIR[slotId] + '/' + it.name));
+              if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
+              loadLib();
+            })),
+          renameRow, detail));
       });
-    }
-    function wrapItem(it, badges, detail, renameRow, tee, sb) {
-      libBox.appendChild(h('div', { class: 'kb-item' },
-        h('div', { class: 'kb-head' }, h('span', { class: 'app-pkg' }, it.name), badges),
-        h('div', { class: 'kb-meta' }, verdictPill(it.info), h('small', { class: 'dim' }, (it.info.deviceId ? it.info.deviceId + ' · ' : '') + it.size + ' B')),
-        h('div', { class: 'presets' },
-          confirmBtn(t('keybox.useTee'), 'btn small primary', () => useFor(it, tee)),
-          confirmBtn(t('keybox.useSb'), 'btn small', () => useFor(it, sb)),
-          h('button', { class: 'btn small', onclick: () => { detail.textContent = ''; if (!detail.dataset.open) { detail.appendChild(inspectBody(it.info)); detail.dataset.open = '1'; } else delete detail.dataset.open; } }, t('keybox.inspect')),
-          h('button', { class: 'btn small', onclick: () => { renameRow.style.display = renameRow.style.display === 'none' ? '' : 'none'; } }, t('keybox.rename')),
-          confirmBtn(t('keybox.delete'), 'btn small', async () => {
-            const r = await sh('rm -f ' + q(KB_LIB + '/' + it.name));
-            if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
-            loadLib();
-          })),
-        renameRow, detail));
     }
 
     // ---- import
@@ -1001,7 +1193,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     fileIn.addEventListener('change', async () => {
       const f = fileIn.files && fileIn.files[0];
       if (!f) return;
-      try { await addToLibrary(await f.text(), f.name); } catch (e) { toast(t('keybox.badXml'), true); }
+      try { await importTo('tee', await f.text(), f.name); } catch (e) { toast(t('keybox.badXml'), true); }
       fileIn.value = '';
     });
     // ---- sources: saved links that return a keybox (like Tricky Addon's custom source). Tap one to add its keybox to the library.
@@ -1027,7 +1219,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     async function fetchSource(src) {
       toast(t('keybox.fetching'));
-      try { await addToLibrary(await kbFetch(src.url), src.name); } catch (e) { toast(String((e && e.message) || e), true); }
+      try { await importTo('tee', await kbFetch(src.url), src.name); } catch (e) { toast(String((e && e.message) || e), true); }
     }
     function drawSources() {
       srcList.textContent = '';
@@ -1066,18 +1258,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       srcEditor.appendChild(nameIn); srcEditor.appendChild(urlIn2); srcEditor.appendChild(actions);
     }
 
-    // StrongBox: its own small import. File or link only, saved to the library and applied to StrongBox right away.
-    async function importToStrongBox(rawText, suggested) {
-      const name = await addToLibrary(rawText, suggested);
-      if (!name) return;
-      const item = lib.items.find((x) => x.name === name);
-      if (item) await useFor(item, [KB_SLOTS[1]]);
-    }
+    // StrongBox has its own library and its own import (file or link); an import replaces the StrongBox keybox, TEE is not touched.
     const sbFileIn = h('input', { type: 'file', accept: '.xml,text/xml,application/xml', class: 'sb-file', style: 'display:none' });
     sbFileIn.addEventListener('change', async () => {
       const f = sbFileIn.files && sbFileIn.files[0];
       if (!f) return;
-      try { await importToStrongBox(await f.text(), 'strongbox-' + f.name); } catch (e) { toast(t('keybox.badXml'), true); }
+      try { await importTo('sb', await f.text(), f.name); } catch (e) { toast(t('keybox.badXml'), true); }
       sbFileIn.value = '';
     });
     const sbUrlIn = h('input', { type: 'url', placeholder: t('keybox.urlPlaceholder'), autocapitalize: 'off', spellcheck: 'false' });
@@ -1088,13 +1274,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       try {
         const txt = await kbFetch(url);
         const seg = url.split('?')[0].split('/').pop().replace(/^\./, '');
-        await importToStrongBox(txt, 'strongbox-' + (seg || 'download'));
-        sbUrlIn.value = '';
+        if (await importTo('sb', txt, (seg || 'download') + (/\.xml$/i.test(seg) ? '' : '-url'))) sbUrlIn.value = '';
       } catch (e) { toast(String((e && e.message) || e), true); }
     }
-    const sbImport = h('div', { class: 'card sb-import' },
-      h('div', { class: 'card-title' }, t('keybox.sbImportTitle')),
-      h('small', { class: 'dim' }, t('keybox.sbImportNote')),
+    const sbCard = h('div', { class: 'card sb-import' },
+      h('div', { class: 'card-title' }, t('keybox.sbTitle')),
+      h('p', { class: 'note' }, t('keybox.sbNote')),
+      libDetails('sb', sbBox),
+      h('div', { class: 'dim small-label' }, t('keybox.sbImportTitle')),
       h('div', { class: 'presets' }, h('button', { class: 'btn small', onclick: () => sbFileIn.click() }, t('keybox.impFile')), sbFileIn),
       h('div', { class: 'addrow' }, sbUrlIn, h('button', { class: 'btn', onclick: sbImportUrl }, t('keybox.urlGo'))));
     const pasteName = h('input', { type: 'text', placeholder: t('keybox.pasteName'), autocapitalize: 'off', spellcheck: 'false' });
@@ -1106,7 +1293,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       try {
         const txt = await kbFetch(url);
         const seg = url.split('?')[0].split('/').pop().replace(/^\./, '');
-        if (await addToLibrary(txt, (seg || 'download') + (/\.xml$/i.test(seg) ? '' : '-url'))) urlIn.value = '';
+        if (await importTo('tee', txt, (seg || 'download') + (/\.xml$/i.test(seg) ? '' : '-url'))) urlIn.value = '';
       } catch (e) { toast(String((e && e.message) || e), true); }
     }
     // Public repository page (same handshake protocol as Tricky Addon). The keybox lands in the library.
@@ -1123,7 +1310,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (ev.data.type === 'download' && typeof ev.data.url === 'string') {
           stop();
           toast(t('keybox.fetching'));
-          kbFetch(ev.data.url).then((txt) => addToLibrary(txt, 'repo-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')))
+          kbFetch(ev.data.url).then((txt) => importTo('tee', txt, 'repo'))
             .catch((e) => toast(String((e && e.message) || e), true));
         }
       }
@@ -1137,7 +1324,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
       h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse));
-    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.libTitle')), h('p', { class: 'note' }, t('keybox.libNote')), libBox));
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.libTitle')), h('p', { class: 'note' }, t('keybox.libNote')), libDetails('tee', teeBox)));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.importTitle')),
       h('div', { class: 'presets' },
         h('button', { class: 'btn', onclick: () => fileIn.click() }, t('keybox.impFile')),
@@ -1145,7 +1332,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           let text = '';
           try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
           if (!text) { toast(t('keybox.badXml'), true); return; }
-          await addToLibrary(text, 'aosp');
+          await importTo('tee', text, 'aosp');
         } }, t('keybox.impAosp')),
         h('button', { class: 'btn', onclick: openRepo }, t('keybox.impRepo')), fileIn),
       h('div', { class: 'dim small-label' }, t('keybox.srcTitle')),
@@ -1155,10 +1342,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'addrow' }, urlIn, h('button', { class: 'btn', onclick: importUrl }, t('keybox.urlGo'))),
       h('details', { class: 'grp' }, h('summary', {}, t('keybox.pasteTitle')), pasteName, pasteXml,
         h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => {
-          if (await addToLibrary(pasteXml.value, pasteName.value || 'pasted')) { pasteXml.value = ''; pasteName.value = ''; }
+          if (await importTo('tee', pasteXml.value, pasteName.value || 'pasted')) { pasteXml.value = ''; pasteName.value = ''; }
         } }, t('keybox.pasteGo')))),
       h('p', { class: 'note warn' }, t('keybox.srcWarn'))));
-    wrap.appendChild(sbImport);
+    wrap.appendChild(sbCard);
 
     loadLib();
     loadSources();
@@ -1287,8 +1474,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   // ---------- shell ----------
   const TABS = [
-    ['main', tabMain], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
-    ['filter', tabFilter], ['keybox', tabKeybox], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
+    ['main', tabMain], ['keybox', tabKeybox], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
+    ['filter', tabFilter], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
   ];
   let active = 'main';
 

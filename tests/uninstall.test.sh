@@ -7,6 +7,11 @@ mkdir -p "$T/adb/omk_control/backup" "$T/adb/omk_control/keyboxes" "$T/adb/modul
 : > "$T/adb/omk_control/backup/config.toml.1"; : > "$T/adb/omk_control/keyboxes/a.xml"
 for f in config.toml injector.toml keybox.xml keybox_strongbox.xml; do echo keep > "$T/cfg/$f"; done
 for f in keybox.xml.incoming.tmp keybox_strongbox.xml.incoming.tmp config.toml.new injector.toml.new; do : > "$T/cfg/$f"; done
+# our WebUI is linked on the OMK card over Tricky Addon's: uninstalling must give the card back to Tricky Addon's link
+M="$T/adb/modules"; mkdir -p "$M/oh_my_keymint" "$M/TA_utl/webui" "$M/omk_control/webroot"
+: > "$M/omk_control/webroot/index.html"; : > "$M/TA_utl/webui/index.html"
+ln -s "$M/TA_utl/webui" "$M/oh_my_keymint/webroot"
+sh module/link.sh on >/dev/null
 # a running monitor must be stopped by the uninstall
 sh -c 'sleep 60 & wait' autotarget & FAKE=$!
 echo "$FAKE" > "$T/adb/omk_control/autotarget.pid"
@@ -15,6 +20,7 @@ sh module/uninstall.sh; rc=$?
 sleep 1
 chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 chk "monitor process stopped" '! kill -0 "$FAKE" 2>/dev/null || grep -q "^State:.Z" /proc/$FAKE/status 2>/dev/null'
+chk "OMK card back to its previous WebUI link" '[ "$(readlink "$M/oh_my_keymint/webroot")" = "$M/TA_utl/webui" ]'
 chk "exit code 0" '[ $rc -eq 0 ]'
 chk "backups and keybox library removed" '[ ! -e "$T/adb/omk_control" ]'
 chk "temp leftovers removed" '[ -z "$(ls "$T"/cfg/*.tmp "$T"/cfg/*.new 2>/dev/null)" ]'

@@ -1,11 +1,17 @@
 #!/system/bin/sh
-# Boot: (1) refresh the status shown in the module manager once OMK has had time to start,
-# (2) start the small monitor that adds newly installed apps to the target list (autotarget.sh,
-# switched on/off in the Targets tab). The module has no mounts and no native code.
+# Boot: (1) put our WebUI back on the Oh My Keymint card if that was chosen (link.sh, in case OMK or Tricky Addon replaced it),
+# (2) refresh the status shown in the module manager once OMK has had time to start,
+# (3) record the boot state of the Play Integrity provider, (4) start the small monitor that adds newly installed apps
+# to the target list (autotarget.sh, switched on/off in the Targets tab). The module has no mounts and no native code.
 MODDIR="${0%/*}"
+[ -f "$MODDIR/link.sh" ] && sh "$MODDIR/link.sh" sync >/dev/null 2>&1
 [ -f "$MODDIR/autotarget.sh" ] && sh "$MODDIR/autotarget.sh" start >/dev/null 2>&1
+# Remember which Play Integrity / Zygisk modules are enabled at boot, so the WebUI can tell when a restart is needed.
+[ -f "$MODDIR/pif_check.sh" ] && sh "$MODDIR/pif_check.sh" snapshot >/dev/null 2>&1
 (
   until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 5; done
+  # Other modules (Tricky Addon) may link their own WebUI a little later; ours wins when it is chosen.
+  [ -f "$MODDIR/link.sh" ] && sh "$MODDIR/link.sh" sync
   sleep 40
   sh "$MODDIR/status.sh"
   sleep 120
