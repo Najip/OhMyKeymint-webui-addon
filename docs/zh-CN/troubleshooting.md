@@ -1,0 +1,168 @@
+# 故障排查
+
+[README](../../README.zh-CN.md) · [English](../troubleshooting.md) · **简体中文**
+
+WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个错误都有一个代码。点按写有 **点击查看帮助** 的错误提示（或更新窗口中的 **帮助** 按钮），会打开该代码的帮助：Oh My Keymint 本身的问题会打开 qwq233 的 [Oh My Keymint 常见问题](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md)（英文），与本 WebUI 有关的问题会打开下面对应的小节。所有代码都列在这里，并附有相同的外部链接。
+
+仍然无法解决？开启调试日志（设置 > 调试日志），重现问题，点 **抓取快照**，再点 **反馈问题**：会打开预填的 GitHub 问题页面。请在那里反馈，不要在聊天中发送。
+
+| 代码 | 范围 |
+| --- | --- |
+| [UPD-01 至 UPD-08](#upd-01) | 更新本模块（设置 > 更新） |
+| [INS-01 至 INS-08](#ins-01) | 在主页安装 Oh My Keymint 或 RKP-Mfr-Auto-Match |
+| [LNK-01 至 LNK-04](#lnk-01) | 本 WebUI 位于 Oh My Keymint 卡片上 |
+| [CFG-01、CFG-02](#cfg-01) | 保存或恢复 OMK 的设置 |
+| [KBX-01 至 KBX-06](#kbx-01) | Keybox |
+| [DEV-01](#dev-01) | 开发者选项 |
+| [HC-01 至 HC-10](#hc-01) | 健康检查（操作按钮） |
+
+## 更新（UPD）
+
+### UPD-01
+**下载链接被拒绝。** 更新器只从本模块自己的 GitHub 发布页下载。链接不同说明发布列表看起来不对。请再次点 **检查更新**；如果反复出现，请反馈。
+
+### UPD-02
+**手机上没有下载工具。** 本模块自带下载器（`bin/dl.jar`，通过 Android 的 `app_process` 运行）。如果缺失，说明模块是用旧压缩包安装的：请手动刷入一次最新压缩包，之后即可在 WebUI 中更新。健康检查中显示为 [HC-09](#hc-09)。
+
+### UPD-03
+**下载失败。** 更新窗口会显示每个下载工具的结果。通常是网络问题：没有网络，或 VPN、私人 DNS、广告拦截器或防火墙拦截了 `github.com` 或 `objects.githubusercontent.com`。更新器会自动尝试 3 次；之后请排除网络问题再点 **重试**。如果网络正常（其他应用和浏览器能打开 GitHub），请点 **网络正常？反馈给我们**。
+
+### UPD-04
+**下载的文件与 GitHub 公布的 SHA-256 不一致。** 文件已删除，未安装任何内容。文件在传输中损坏或被改动（代理、认证页面、网络不稳定）。请重试，最好换一个网络。如果再次出现，请反馈。
+
+### UPD-05
+**下载的文件不是本模块。** 未安装任何内容。通常是返回了网页（登录或认证页面）而不是压缩包。请换一个网络重试；如果反复出现，请反馈。
+
+### UPD-06
+**找不到 Root 管理器的安装程序。** 更新器使用 KernelSU（`ksud`）、APatch（`apd`）或 Magisk 安装。如果都找不到，请在管理器中手动安装压缩包，并附上管理器名称和版本进行反馈。
+
+### UPD-07
+**安装程序失败。** 更新窗口显示了安装程序自己的输出，最后几行说明了原因。常见原因：空间不足、管理器正忙时拒绝安装，或模块已被管理器标记为移除。请重启后重试；如果再次失败，请点 **反馈问题**（会附上这些输出）。
+
+### UPD-08
+**无法向 GitHub 检查更新。** 没有网络，或达到了 GitHub API 的次数限制（未登录时每个网络每小时 60 次）。请稍后再检查。
+
+## 安装 Oh My Keymint 或 RKP-Mfr-Auto-Match（INS）
+
+### INS-01
+**下载链接被拒绝。** 只会下载 qwq233/OhMyKeymint 或 Najip/RKP-Mfr-Auto-Match 的最新发布。请稍后重试；如果反复出现，请反馈。
+
+### INS-02
+**手机上没有下载工具。** 同 [UPD-02](#upd-02)：手动刷入一次本模块的最新压缩包。
+
+### INS-03
+**无法从 GitHub 读取最新发布。** 没有网络，或达到了 GitHub API 的次数限制。请稍后重试。
+
+### INS-04
+**最新发布中没有可安装的压缩包。** 发布可能仍在上传。请稍后重试，或从该项目的 Releases 页面手动安装。
+
+### INS-05
+**下载失败。** 见 [UPD-03](#upd-03)。
+
+### INS-06
+**下载的文件不是预期的模块。** Oh My Keymint 必须是 qwq233 的原版（会检查作者和更新链接）；RKP-Mfr-Auto-Match 必须是 Najip 的版本。未安装任何内容。请重试；如果反复出现，请反馈。
+
+### INS-07
+**找不到 Root 管理器的安装程序。** 见 [UPD-06](#upd-06)。
+
+### INS-08
+**安装程序失败。** 其他内容都没有改变（其他密钥库注入模块只在安装成功后才会被关闭）。请查看 `/data/adb/omk_control/tee_setup.log`，重启后重试。
+
+## Oh My Keymint 卡片上的 WebUI（LNK）
+
+### LNK-01
+**未安装 Oh My Keymint。** 没有可放置本 WebUI 的卡片。请先安装 Oh My Keymint（主页）。
+
+### LNK-02
+**本模块的 WebUI 文件缺失。** 请重新刷入本模块的压缩包。
+
+### LNK-03
+**Oh My Keymint 卡片上已有其他 WebUI，且无法移开。** 通常是 Tricky Addon 的。请关闭再打开链接开关；如果仍然这样，重启后重试。
+
+### LNK-04
+**链接失败。** 有程序拒绝修改卡片（常见于管理器同时在安装模块）。请重启后重试。
+
+## 保存设置（CFG）
+
+### CFG-01
+**文件无法写入。** OMK 的配置文件由 OMK 在首次启动时创建：如果 OMK 还没运行过，请先启动它（重启）。否则请检查 `/data/misc/keystore/omk` 是否存在，以及手机空间是否已满。
+
+### CFG-02
+**无法恢复备份。** 备份可能已被删除。请在 Raw 页查看当前文件，或重新保存设置。
+
+## Keybox（KBX）
+
+### KBX-01
+**Keybox 无法写入。** 见 [CFG-01](#cfg-01)；keybox 保存在 `/data/misc/keystore/omk`。
+
+### KBX-02
+**这不是 WebUI 能读取的 keybox。** 必须是含私钥和证书链的 keybox XML（纯文本、base64 或 hex）。请确认选择了正确的文件。
+
+更多：[Oh My Keymint 常见问题：What makes a keybox valid?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid)
+
+### KBX-03
+**Keybox 仓库页面报告了错误。** 请稍后重试，或从文件导入。
+
+### KBX-04
+**无法从库中删除该 keybox。** 请重启后重试。
+
+### KBX-05
+**Keybox 已保存但未启用**，因为它已过期、被吊销或不完整（提示中会说明）。请换一个 keybox。
+
+更多：[Oh My Keymint 常见问题：Why does a detector say that the certificate is expired or revoked?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#why-does-a-detector-say-that-the-certificate-is-expired-or-revoked) · [Android 密钥认证](https://developer.android.com/privacy-and-security/security-key-attestation?hl=zh-cn)
+
+### KBX-06
+**从链接或已保存的来源下载 keybox 失败。** 请在浏览器中检查该链接，并检查网络。
+
+## 开发者选项（DEV）
+
+### DEV-01
+**无法把日志保存到 Download。** 请检查手机空间是否已满，以及 `/sdcard/Download` 是否存在。
+
+## 健康检查（HC）
+
+### HC-01
+**未安装 Oh My Keymint。** 请在主页安装（**安装** 按钮会从 GitHub 下载原版）。
+
+更多：[Oh My Keymint 常见问题：How should I install OMK?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#how-should-i-install-omk)
+
+### HC-02
+**Oh My Keymint 在模块管理器中被关闭。** 请打开它并重启。
+
+更多：[Oh My Keymint 常见问题：What happens if I disable or uninstall OMK?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-happens-if-i-disable-or-uninstall-omk)
+
+### HC-03
+**Oh My Keymint 已开启，但其服务没有运行。** 请重启。如果仍不运行，请确认没有其他密钥库注入模块开启（[HC-08](#hc-08)），并查看 OMK 自己的日志。
+
+更多：[Oh My Keymint 常见问题：What should I check first when OMK appears not to work?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-should-i-check-first-when-omk-appears-not-to-work)
+
+### HC-04
+**Oh My Keymint 还没有创建配置。** 它会在首次启动时创建：安装后请重启一次。
+
+更多：[Oh My Keymint 常见问题：Where are the active settings?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#where-are-the-active-settings)
+
+### HC-05
+**缺少配置文件**（`config.toml` 或 `injector.toml`）。请重启让 OMK 重新创建；如果仍然缺失，请重新安装 OMK。
+
+更多：[Oh My Keymint 常见问题：Where are the active settings?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#where-are-the-active-settings)
+
+### HC-06
+**TEE keybox 文件看起来不完整。** 请在 Keybox 页重新导入。
+
+更多：[Oh My Keymint 常见问题：What makes a keybox valid?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid)
+
+### HC-07
+**StrongBox keybox 文件看起来不完整。** 请重新导入，或删除它让 StrongBox 沿用 TEE keybox（这很正常，也是可选的）。
+
+更多：[Oh My Keymint 常见问题：What makes a keybox valid?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid) · [Android 密钥库与 StrongBox](https://developer.android.com/privacy-and-security/keystore?hl=zh-cn)
+
+### HC-08
+**另一个密钥库注入模块已开启**（Tricky Store、TEESimulator 等）。两个注入模块会互相冲突：请在主页关闭另一个并重启。
+
+更多：[Oh My Keymint 常见问题：Can I use OMK with other root or KeyStore modules?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#can-i-use-omk-with-other-root-or-keystore-modules)
+
+### HC-09
+**内置下载器缺失。** 见 [UPD-02](#upd-02)。
+
+### HC-10
+**本模块的部分文件缺失。** 请重新刷入本模块的压缩包。

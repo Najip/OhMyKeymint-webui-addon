@@ -6,7 +6,27 @@ on:
       - main
     tags:
       - "v*"
+    # Changes that are not part of the module (docs, READMEs, changelog, issue forms, licence, repo metadata) build
+    # nothing. A push that also touches the module still builds; tags and manual runs always build.
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - 'LICENSE'
+      - 'update.json'
+      - 'module.yaml'
+      - 'module.json'
   pull_request:
+    # Same for pull requests. Changes that are not part of the module (docs, READMEs, changelog, issue forms, licence, repo metadata) build
+    # nothing. A push that also touches the module still builds; tags and manual runs always build.
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - 'LICENSE'
+      - 'update.json'
+      - 'module.yaml'
+      - 'module.json'
   workflow_dispatch:
     inputs:
       mode:

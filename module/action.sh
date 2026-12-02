@@ -25,7 +25,23 @@ pace() {
 pass=0; warn=0; failc=0
 ok()   { pace; echo "✅ $1"; pass=$((pass + 1)); }
 wrn()  { pace; echo "⚠️ $1"; warn=$((warn + 1)); }
-bad()  { pace; echo "❌ $1"; failc=$((failc + 1)); }
+# Help for a code: problems of Oh My Keymint itself point to OMK's own FAQ (by qwq233), the rest to our troubleshooting page.
+help_url() {
+  case "$1" in
+    HC-01) echo "https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#how-should-i-install-omk" ;;
+    HC-02) echo "https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-happens-if-i-disable-or-uninstall-omk" ;;
+    HC-03) echo "https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-should-i-check-first-when-omk-appears-not-to-work" ;;
+    HC-04) echo "https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#where-are-the-active-settings" ;;
+    HC-05) echo "https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#where-are-the-active-settings" ;;
+    HC-06) echo "https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid" ;;
+    HC-07) echo "https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid" ;;
+    HC-08) echo "https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#can-i-use-omk-with-other-root-or-keystore-modules" ;;
+    *) echo "https://github.com/Najip/OhMyKeymint-webui-addon/blob/main/docs/troubleshooting.md#$(printf '%s' "$1" | tr 'A-Z' 'a-z')" ;;
+  esac
+}
+# bad CODE "text": a failed check, with its error code; the help links for all codes are printed at the end
+HELP_CODES=""
+bad()  { pace; echo "❌ $2 [$1]"; failc=$((failc + 1)); HELP_CODES="$HELP_CODES $1"; }
 info() { pace; echo "➖ $1"; }
 kv()   { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
 # a keybox file that looks complete (never printed: only checked)
@@ -44,7 +60,7 @@ case "$st" in
   ok)         ok "OhMyKeymint $ver is installed (original by qwq233)" ;;
   unverified) wrn "OhMyKeymint $ver is installed, but it has no update link to check it is the original" ;;
   fork)       wrn "An OhMyKeymint fork is installed ($ver); this addon is made for the original" ;;
-  *)          bad "OhMyKeymint is not installed (install it from the Main tab)" ;;
+  *)          bad HC-01 "OhMyKeymint is not installed (install it from the Main tab)" ;;
 esac
 
 # 2. running
@@ -53,20 +69,20 @@ if [ "$st" != missing ] && [ -n "$st" ]; then
     active)  ok "OhMyKeymint is running" ;;
     restart) wrn "OhMyKeymint was just installed or updated: it starts after a reboot" ;;
     inactive)
-      if [ "$reason" = disabled ]; then bad "OhMyKeymint is switched off in the module manager"
-      else bad "OhMyKeymint is switched on but its service is not running (reboot, or check the module)"; fi ;;
-    *)       [ "$reason" = noconfig ] && bad "OhMyKeymint has not created its config yet (it does on its first start)" || wrn "OhMyKeymint state: ${status:-unknown}" ;;
+      if [ "$reason" = disabled ]; then bad HC-02 "OhMyKeymint is switched off in the module manager"
+      else bad HC-03 "OhMyKeymint is switched on but its service is not running (reboot, or check the module)"; fi ;;
+    *)       [ "$reason" = noconfig ] && bad HC-04 "OhMyKeymint has not created its config yet (it does on its first start)" || wrn "OhMyKeymint state: ${status:-unknown}" ;;
   esac
 fi
 
 # 3. config files
 if [ -r "$CFGDIR/config.toml" ] && [ -r "$CFGDIR/injector.toml" ]; then ok "Config files are there (config.toml, injector.toml)"
-elif [ -d "$CFGDIR" ]; then bad "A config file is missing in $CFGDIR"
+elif [ -d "$CFGDIR" ]; then bad HC-05 "A config file is missing in $CFGDIR"
 else info "No OhMyKeymint config folder yet"; fi
 
 # 4. TEE keybox
 if kb_ok "$CFGDIR/keybox.xml"; then ok "TEE keybox is set and looks complete"
-elif [ -e "$CFGDIR/keybox.xml" ]; then bad "TEE keybox file looks incomplete (import it again on the Keybox tab)"
+elif [ -e "$CFGDIR/keybox.xml" ]; then bad HC-06 "TEE keybox file looks incomplete (import it again on the Keybox tab)"
 else wrn "No TEE keybox yet: OhMyKeymint uses its bundled template (import one on the Keybox tab)"; fi
 
 # 5. StrongBox keybox (optional)
@@ -74,13 +90,13 @@ if [ -e "$CFGDIR/keybox_strongbox.xml" ]; then
   if kb_ok "$CFGDIR/keybox_strongbox.xml"; then
     ok "StrongBox keybox is set and looks complete 💪🏼 Apps that ask for StrongBox by name get it too."
     echo "   Not a promise for detectors: apps like Duck Detector also check that its chain really is a StrongBox one."
-  else bad "StrongBox keybox file looks incomplete (import it again, or remove it to follow TEE)"; fi
+  else bad HC-07 "StrongBox keybox file looks incomplete (import it again, or remove it to follow TEE)"; fi
 else ok "StrongBox keybox not set: optional. Play Integrity only needs the TEE keybox; only apps that ask for StrongBox by name would use one."; fi
 PACE_NEXT=2.5   # the StrongBox line is long: more time to read it before the next check
 
 # 6. only one keystore injector
 others=$(sh "$D/tee_setup.sh" scan 2>/dev/null | sed -n 's/^TEE_OTHER=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
-if [ -n "$others" ]; then bad "Another keystore injector is switched on: $others (switch it off on the Main tab)"
+if [ -n "$others" ]; then bad HC-08 "Another keystore injector is switched on: $others (switch it off on the Main tab)"
 else ok "No other keystore injector is switched on"; fi
 
 # 7. this WebUI on the OhMyKeymint card
@@ -94,7 +110,7 @@ esac
 # 8. downloader for updates and installs
 if [ -f "$DL_JAR" ] && [ -x "$DL_APP" ]; then ok "Built-in downloader is ready (updates and installs work without curl)"
 elif command -v curl >/dev/null 2>&1; then wrn "Built-in downloader missing, curl is used instead (flash the latest zip to fix)"
-else bad "Built-in downloader missing (flash the latest zip): updates and installs cannot download"; fi
+else bad HC-09 "Built-in downloader missing (flash the latest zip): updates and installs cannot download"; fi
 
 # 9. module files
 # The WebUI folder is "webroot", or "webui" while it is linked to the OhMyKeymint card (so this card shows no second
@@ -102,7 +118,7 @@ else bad "Built-in downloader missing (flash the latest zip): updates and instal
 web=webroot; [ -f "$D/webroot/index.html" ] || { [ -f "$D/webui/index.html" ] && web=webui; }
 missing=""
 for f in $web/index.html $web/app.js omk_check.sh link.sh status.sh tee_setup.sh selfupdate.sh; do [ -e "$D/$f" ] || missing="$missing $f"; done
-if [ -z "$missing" ]; then ok "Module files are complete"; else bad "Module files missing:$missing (flash the zip again)"; fi
+if [ -z "$missing" ]; then ok "Module files are complete"; else bad HC-10 "Module files missing:$missing (flash the zip again)"; fi
 
 # 10. recommended pair
 case "$(kv MFR_STATE "$OMK")" in
@@ -114,7 +130,11 @@ esac
 pace
 echo ""
 echo "Result: $pass passed, $warn to check, $failc failed"
-[ "$failc" -gt 0 ] && echo "Details and fixes: open this module's WebUI."
+if [ "$failc" -gt 0 ]; then
+  echo ""
+  echo "Help for each problem:"
+  for c in $HELP_CODES; do echo "  $c: $(help_url "$c")"; done
+fi
 
 # Close by itself, counting from the moment the checks are done.
 # APatch shows the output while the script runs and closes the screen by itself when the script ends successfully,

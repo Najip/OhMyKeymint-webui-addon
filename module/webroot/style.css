@@ -350,3 +350,6 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 /* the faded page cannot be tapped even on a WebView without "inert" */
 .upd-dim { pointer-events: none; user-select: none; }
 @media (prefers-reduced-motion: reduce) { .prog-cli { scroll-behavior: auto; } }
+
+/* an error toast with a code can be tapped: it opens that error's section of the troubleshooting page */
+#toast.help { pointer-events: auto; cursor: pointer; }

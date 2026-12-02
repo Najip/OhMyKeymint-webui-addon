@@ -106,14 +106,39 @@
     return el;
   }
 
-  let toastTimer;
-  function toast(msg, bad, ms) {
+  let toastTimer, toastCode = '';
+  // code: an error code (e.g. UPD-03). The toast then says "Tap for help" and a tap opens that section of the
+  // troubleshooting page (docs/troubleshooting.md#upd-03, in Chinese when the WebUI is in Chinese).
+  function toast(msg, bad, ms, code) {
     const el = document.getElementById('toast');
-    el.textContent = msg;
-    el.className = 'show' + (bad ? ' bad' : '');
+    el.textContent = msg + (code ? ' · ' + t('err.tapHelp', { code }) : '');
+    toastCode = code || '';
+    el.className = 'show' + (bad ? ' bad' : '') + (code ? ' help' : '');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.className = ''; }, ms || 3200);
+    toastTimer = setTimeout(() => { el.className = ''; toastCode = ''; }, ms || (code ? 9000 : 3200));
   }
+  const toastErr = (code, msg) => toast(msg, true, 9000, code);
+  // ---- Error codes: every failure has one, and each points to its own section of docs/troubleshooting.md.
+  const UPD_CODE = { badurl: 'UPD-01', nodownloader: 'UPD-02', nodownload: 'UPD-03', badhash: 'UPD-04', badzip: 'UPD-05', nomanager: 'UPD-06', failed: 'UPD-07' };
+  const INS_CODE = { badurl: 'INS-01', nodownloader: 'INS-02', noapi: 'INS-03', noasset: 'INS-04', nodownload: 'INS-05', badzip: 'INS-06', nomanager: 'INS-07', failed: 'INS-08' };
+  const LNK_CODE = { noomk: 'LNK-01', noweb: 'LNK-02', blocked: 'LNK-03', failed: 'LNK-04' };
+  // Where each code's help is: problems of Oh My Keymint itself open OMK's own FAQ (by qwq233); everything about this
+  // WebUI opens our troubleshooting page (docs/troubleshooting.md, in Chinese when the WebUI is). Our page lists every
+  // code too, with the same outside links.
+  const HELP_EXT = {
+    'HC-01': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#how-should-i-install-omk',
+    'HC-02': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-happens-if-i-disable-or-uninstall-omk',
+    'HC-03': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-should-i-check-first-when-omk-appears-not-to-work',
+    'HC-04': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#where-are-the-active-settings',
+    'HC-05': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#where-are-the-active-settings',
+    'HC-06': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid',
+    'HC-07': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid',
+    'HC-08': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#can-i-use-omk-with-other-root-or-keystore-modules',
+    'KBX-02': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid',
+    'KBX-05': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#why-does-a-detector-say-that-the-certificate-is-expired-or-revoked'
+  };
+  const helpUrl = (code) => HELP_EXT[code] || (REPO_URL + '/blob/main/docs/' + (I.getLang() === 'zh' ? 'zh-CN/' : '') + 'troubleshooting.md#' + String(code || '').toLowerCase());
+  document.getElementById('toast').addEventListener('click', () => { if (toastCode) openExternal(helpUrl(toastCode)); });
 
   // Button that needs a second tap within 3s.
   function confirmBtn(label, cls, action) {
@@ -386,7 +411,7 @@
       if (inj !== state.inj) jobs.push(['inj', INJ, inj]);
       for (const j of jobs) {
         const r = await writeFile(j[1], j[2]);
-        if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); return; }
+        if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
         state[j[0]] = j[2];
       }
       if (needReboot) state.needReboot = true;
@@ -608,7 +633,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       }
       const next = T.set(base, '', 'scoop', T.arrayLiteral(list, true));
       const r = await writeFile(INJ, next);
-      if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); return; }
+      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
       state.inj = next;
       baseline = JSON.stringify(list);
       refreshDirty();
@@ -648,7 +673,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       autoCb.disabled = true;
       const on = autoCb.checked;
       const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + (on ? '1' : '0') + ' > ' + q(AUTO_FLAG) + (on ? '; sh ' + q(AUTO_SH) + ' start' : ''));
-      if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); autoCb.checked = !on; }
+      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); autoCb.checked = !on; }
       else toast(t(on ? 'targets.auto.onToast' : 'targets.auto.offToast'));
       await loadAuto();
     });
@@ -814,7 +839,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   async function checkUpdate() {
     toast(t('omk.checking'));
     let rel;
-    try { rel = await latestFullRelease('qwq233/OhMyKeymint'); } catch (e) { toast(t('omk.checkFailed'), true); return; }
+    try { rel = await latestFullRelease('qwq233/OhMyKeymint'); } catch (e) { toastErr('UPD-08', t('omk.checkFailed')); return; }
     if (!rel) { toast(t('upd.noFull'), true); return; }
     // The installed OMK version may carry a build suffix, so only the numbers are compared.
     const cmp = window.OMKVer.isNewer(state.omk.version, rel.tag, true);
@@ -856,7 +881,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const repo = REPO_URL.replace('https://github.com/', '');
     const V = window.OMKVer;
     let list;
-    try { list = await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=30'); } catch (e) { toast(t('omk.checkFailed') + ' (' + ((e && e.message) || '?') + ')', true); return; }
+    try { list = await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=30'); } catch (e) { toastErr('UPD-08', t('omk.checkFailed') + ' (' + ((e && e.message) || '?') + ')'); return; }
     let cj = null;
     try { cj = await ghJson('https://api.github.com/repos/' + repo + '/releases/tags/canary'); } catch (e) { cj = null; }
     const dl = 'https://github.com/' + repo + '/releases/download/';
@@ -948,7 +973,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       toast(t('tee.working'));
       const r = await sh('sh ' + q(TEE_SH) + ' ' + args);
       const res = (r.out.match(/^TEE_RESULT=(.*)$/m) || [])[1];
-      if (res !== 'ok') { toast(t('tee.failed', { why: withDetail(res || r.err || '?', r.out, 'TEE') }), true, 9000); return; }
+      if (res !== 'ok') { toastErr(INS_CODE[res] || 'INS-08', t('tee.failed', { why: withDetail(res || r.err || '?', r.out, 'TEE') })); return; }
       toast(t(doneKey));
       await sh('sh /data/adb/modules/omk_control/status.sh');
     } finally { teeUi.busy = false; await loadAll(); render(); }
@@ -991,7 +1016,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const run = async (cmd, okMsg) => {
       const r = await sh('sh ' + q(LINK_SH) + ' ' + cmd);
       const res = (r.out.match(/^LINK_RESULT=(.*)$/m) || [])[1];
-      if (!r.ok || res !== 'ok') { toast(t('link.failed', { why: res || r.err || '?' }), true); render(); return; }
+      if (!r.ok || res !== 'ok') { toastErr(LNK_CODE[res] || 'LNK-04', t('link.failed', { why: res || r.err || '?' })); render(); return; }
       toast(okMsg);
       await loadAll(); render();
     };
@@ -1095,7 +1120,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const r = await sh('sh ' + q(DBG_SH) + ' export ' + q(b64(L.join('\n'))));
     const f = ((r.out || '').match(/^EXPORT_FILE=(.*)$/m) || [])[1];
     if (f) toast(t('dev.saved', { file: f.replace(/^\/(sdcard|storage\/emulated\/0)\//, '') }), false, 9000);
-    else toast(t('dev.failed', { why: (r.err || r.out || '?').trim().slice(0, 80) }), true);
+    else toastErr('DEV-01', t('dev.failed', { why: (r.err || r.out || '?').trim().slice(0, 80) }));
     return f;
   }
 
@@ -1223,6 +1248,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return;
     }
     if (selfUi.failed) {
+      updWin.notes.appendChild(h('button', { class: 'btn small', onclick: () => openExternal(helpUrl(selfUi.failCode)) }, t('err.help', { code: selfUi.failCode })));
       if (selfUi.conn) {
         // all tries failed: Try again unlocks after RETRY_LOCK seconds; a quiet report link in case the internet is fine
         updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.connGiveUp', { m: NET_TRIES })));
@@ -1391,11 +1417,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const fail = (res, out) => {
       const detail = detailOf(out);
       selfUi.failed = res + (detail ? ': ' + detail : '');
+      selfUi.failCode = UPD_CODE[res] || 'UPD-07';
       selfUi.conn = isConnFail(res, detail);
       selfUi.failCount = selfUi.conn ? failCount() : failCount() + 1;
       setFailCount(selfUi.failCount);
-      progSet(t('prog.failed', { why: res }), tw.shown, 'bad');
-      toast(t('self.failed', { why: withDetail(res || '?', out, 'UPD') }), true, 9000);
+      progSet(t('prog.failed', { why: res }) + ' [' + (UPD_CODE[res] || 'UPD-07') + ']', tw.shown, 'bad');
+      toastErr(UPD_CODE[res] || 'UPD-07', t('self.failed', { why: withDetail(res || '?', out, 'UPD') }));
     };
     try {
       let r, res;
@@ -1642,7 +1669,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const btn = acked ? null : h('button', { class: 'btn', id: 'sbwDismiss', onclick: async () => {
           if (!cb.checked) return;
           const w = await sh('mkdir -p ' + q(HOME) + ' && touch ' + q(SB_ACK));
-          if (w.ok) draw(true); else toast(w.err || t('err.noBridge'), true);
+          if (w.ok) draw(true); else toastErr('CFG-01', w.err || t('err.noBridge'));
         } }, t('sbw.dismiss'));
         if (btn) btn.disabled = !ticked;
         cb.addEventListener('change', () => { ticked = cb.checked; if (btn) btn.disabled = !ticked; onGate(ticked); });
@@ -1726,7 +1753,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     async function saveSettings() {
       const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(JSON.stringify({ auto: kset.auto, limit: kset.limit }))) + ' | base64 -d > ' + q(KB_SET));
-      if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); }
+      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); }
       await loadLib();
     }
     // The library sits in a collapsed dropdown; the clean-up switch and the limit are inside it (one setting for both libraries).
@@ -1780,11 +1807,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // from the same place does not pile up), and a keybox that is already in the library under another name is not stored twice.
     async function addToLibrary(rawText, suggested, slot) {
       let xml;
-      try { xml = kbNormalize(kbAutoDecode(rawText)); } catch (e) { toast((e && e.message) || t('keybox.badXml'), true); return null; }
+      try { xml = kbNormalize(kbAutoDecode(rawText)); } catch (e) { toastErr('KBX-02', (e && e.message) || t('keybox.badXml')); return null; }
       const name = kbSafeName(suggested) || 'keybox.xml';
       fresh = { slot, name };
       const r = await storeKeybox(slot, name, xml);
-      if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return null; }
+      if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: r.err })); return null; }
       await loadLib();
       let item = lib[slot].find((x) => x.name === name);
       const dup = item && lib[slot].find((x) => x !== item && x.hash === item.hash);
@@ -1799,7 +1826,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (stamp1.length) await sh('touch ' + stamp1.join(' '));
       fresh = { slot: item.slot, name: item.name };
       const r = await atomicReplace(SLOT[item.slot].path, 'cat ' + q(DIR[item.slot] + '/' + item.name));
-      if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
+      if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: r.err })); return; }
       toast(doneMsg || t('keybox.installed'));
       await loadLib();
     }
@@ -1810,7 +1837,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     async function importTo(slot, rawText, suggested) {
       const it = await addToLibrary(rawText, suggested, slot);
       if (!it) return false;
-      if (it.info.verdict !== 'valid') { toast(t('keybox.notApplied', { name: it.name, why: verdictText(it.info) }), true); return true; }
+      if (it.info.verdict !== 'valid') { toastErr('KBX-05', t('keybox.notApplied', { name: it.name, why: verdictText(it.info) })); return true; }
       if (it.hash === (slot === 'tee' ? lib.teeHash : lib.sbHash)) { toast(t('keybox.alreadyInUse', { name: it.name })); return true; }
       await useFor(it, t(slot === 'tee' ? 'keybox.importedTee' : 'keybox.importedSb', { name: it.name }));
       return true;
@@ -1845,7 +1872,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (slot.id === 'sb' && hash) {
           line.appendChild(confirmBtn(t('keybox.remove'), 'btn small', async () => {
             const r = await sh('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; [ -f ' + q(KB_SB) + ' ] || exit 3; cp ' + q(KB_SB) + ' ' + q(BK + '/keybox_strongbox.xml.' + stamp()) + ' && rm -f ' + q(KB_SB));
-            if (!r.ok) { toast(t('keybox.removeFailed'), true); return; }
+            if (!r.ok) { toastErr('KBX-04', t('keybox.removeFailed')); return; }
             toast(t('keybox.removed'));
             loadLib();
           }));
@@ -1889,7 +1916,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (nn === it.name) { renameRow.style.display = 'none'; return; }
           if (items.some((x) => x.name === nn)) { toast(t('keybox.nameExists'), true); return; }
           const r = await sh('mv ' + q(DIR[slotId] + '/' + it.name) + ' ' + q(DIR[slotId] + '/' + nn));
-          if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
+          if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: r.err })); return; }
           loadLib();
         } }, t('btn.save')));
         box.appendChild(h('div', { class: 'kb-item' },
@@ -1901,7 +1928,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
             h('button', { class: 'btn small', onclick: () => { renameRow.style.display = renameRow.style.display === 'none' ? '' : 'none'; } }, t('keybox.rename')),
             confirmBtn(t('keybox.delete'), 'btn small', async () => {
               const r = await sh('rm -f ' + q(DIR[slotId] + '/' + it.name));
-              if (!r.ok) { toast(t('keybox.installFailed', { err: r.err }), true); return; }
+              if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: r.err })); return; }
               loadLib();
             })),
           renameRow, detail));
@@ -1914,7 +1941,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     fileIn.addEventListener('change', async () => {
       const f = fileIn.files && fileIn.files[0];
       if (!f) return;
-      try { await importTo('tee', await f.text(), f.name); } catch (e) { toast(t('keybox.badXml'), true); }
+      try { await importTo('tee', await f.text(), f.name); } catch (e) { toastErr('KBX-02', t('keybox.badXml')); }
       fileIn.value = '';
     });
     // ---- sources: saved links that return a keybox (like Tricky Addon's custom source). Tap one to add its keybox to the library.
@@ -1935,12 +1962,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     async function saveSources() {
       const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(JSON.stringify(customSrc))) + ' | base64 -d > ' + q(KB_SRC_FILE + '.tmp') +
         ' && chmod 600 ' + q(KB_SRC_FILE + '.tmp') + ' && mv -f ' + q(KB_SRC_FILE + '.tmp') + ' ' + q(KB_SRC_FILE));
-      if (!r.ok) toast(t('keybox.installFailed', { err: r.err }), true);
+      if (!r.ok) toastErr('KBX-01', t('keybox.installFailed', { err: r.err }));
       return r.ok;
     }
     async function fetchSource(src) {
       toast(t('keybox.fetching'));
-      try { await importTo('tee', await kbFetch(src.url), src.name); } catch (e) { toast(String((e && e.message) || e), true); }
+      try { await importTo('tee', await kbFetch(src.url), src.name); } catch (e) { toastErr('KBX-06', String((e && e.message) || e)); }
     }
     function drawSources() {
       srcList.textContent = '';
@@ -1984,7 +2011,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     sbFileIn.addEventListener('change', async () => {
       const f = sbFileIn.files && sbFileIn.files[0];
       if (!f) return;
-      try { await importTo('sb', await f.text(), f.name); } catch (e) { toast(t('keybox.badXml'), true); }
+      try { await importTo('sb', await f.text(), f.name); } catch (e) { toastErr('KBX-02', t('keybox.badXml')); }
       sbFileIn.value = '';
     });
     const sbUrlIn = h('input', { type: 'url', placeholder: t('keybox.urlPlaceholder'), autocapitalize: 'off', spellcheck: 'false' });
@@ -1996,7 +2023,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const txt = await kbFetch(url);
         const seg = url.split('?')[0].split('/').pop().replace(/^\./, '');
         if (await importTo('sb', txt, (seg || 'download') + (/\.xml$/i.test(seg) ? '' : '-url'))) sbUrlIn.value = '';
-      } catch (e) { toast(String((e && e.message) || e), true); }
+      } catch (e) { toastErr('KBX-06', String((e && e.message) || e)); }
     }
     // Import buttons: stacked top to bottom, each with an icon (own drawings; static strings only).
     const IMP_ICON = {
@@ -2023,7 +2050,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         impBtn('aosp', t('keybox.impAosp'), go(async () => {
           let text = '';
           try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
-          if (!text) { toast(t('keybox.badXml'), true); return; }
+          if (!text) { toastErr('KBX-02', t('keybox.badXml')); return; }
           await importTo(slot, text, 'aosp');
         })),
         fileInput);
@@ -2058,7 +2085,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const txt = await kbFetch(url);
         const seg = url.split('?')[0].split('/').pop().replace(/^\./, '');
         if (await importTo('tee', txt, (seg || 'download') + (/\.xml$/i.test(seg) ? '' : '-url'))) urlIn.value = '';
-      } catch (e) { toast(String((e && e.message) || e), true); }
+      } catch (e) { toastErr('KBX-06', String((e && e.message) || e)); }
     }
     // Public repository page (same handshake protocol as Tricky Addon). The keybox lands in the library.
     function openRepo(slot) {
@@ -2070,12 +2097,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       function onMsg(ev) {
         if (ev.origin !== REPO_KB_URL || ev.source !== iframe.contentWindow || !ev.data) return;
         if (ev.data.type === 'handshake_ack') { if (timer) { clearInterval(timer); timer = null; } return; }
-        if (ev.data.type === 'error') { stop(); toast(t('keybox.repoError'), true); return; }
+        if (ev.data.type === 'error') { stop(); toastErr('KBX-03', t('keybox.repoError')); return; }
         if (ev.data.type === 'download' && typeof ev.data.url === 'string') {
           stop();
           toast(t('keybox.fetching'));
           kbFetch(ev.data.url).then((txt) => importTo(slot || 'tee', txt, 'repo'))
-            .catch((e) => toast(String((e && e.message) || e), true));
+            .catch((e) => toastErr('KBX-06', String((e && e.message) || e)));
         }
       }
       window.addEventListener('message', onMsg);
@@ -2121,7 +2148,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const save = confirmBtn(t('btn.saveFile'), 'btn primary', async () => {
       const k = sel.value, path = k === 'cfg' ? CFG : INJ;
       const r = await writeFile(path, ta.value.replace(/\r\n/g, '\n'));
-      if (!r.ok) { toast(t('toast.writeFailed', { err: r.err }), true); return; }
+      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
       state[k] = ta.value; toast(t('toast.saveFileDone'));
     });
     wrap.appendChild(sel); wrap.appendChild(h('div', { style: 'height:8px' })); wrap.appendChild(ta);
@@ -2153,7 +2180,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const row = h('div', { class: 'brow' }, h('span', { class: 'mono' }, f));
         if (target) row.appendChild(confirmBtn(t('btn.restore'), 'btn small', async () => {
           const rr = await atomicReplace(target, 'cat ' + q(BK + '/' + f));
-          if (!rr.ok) { toast(t('toast.restoreFailed', { err: rr.err }), true); return; }
+          if (!rr.ok) { toastErr('CFG-02', t('toast.restoreFailed', { err: rr.err })); return; }
           await loadAll(); toast(t('toast.restored', { name: base })); render();
         }));
         list.appendChild(row);
@@ -2218,6 +2245,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'setting-desc' }, t('settings.linksDesc')),
       h('div', { class: 'actions', style: 'margin-top:0' },
         h('button', { class: 'btn primary', onclick: () => openExternal(REPO_URL) }, t('link.repo')),
+        h('button', { class: 'btn', onclick: () => openExternal(helpUrl('').replace(/#$/, '')) }, t('err.docs')),
         h('button', { class: 'btn', onclick: () => openExternal(UPSTREAM_URL) }, t('link.upstream')),
         h('button', { class: 'btn', onclick: () => openExternal(USER_URL) }, t('link.profile')))));
     return wrap;

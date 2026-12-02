@@ -24,6 +24,7 @@ Found a problem? In the WebUI open **Settings > Debug log > Report Issue**: it o
 | [Tabs](docs/tabs.md) | What each tab does |
 | [Keybox](docs/keybox.md) | Keybox library, sources, inspect, risks |
 | [Notes](docs/notes.md) | Safety notes, reboots, hot install, what runs at boot |
+| [Troubleshooting](docs/troubleshooting.md) | Every error code (UPD, INS, LNK, CFG, KBX, DEV, HC) and what to do |
 | [Build and release](docs/build.md) | CI, releases, tests |
 | [Submit to a module list](docs/submit.md) | Preparing for the KernelSU Modules Repo and the KernelSU Next list (English) |
 

@@ -1,0 +1,168 @@
+# Troubleshooting
+
+[README](../README.md) · **English** · [简体中文](zh-CN/troubleshooting.md)
+
+Every error in the WebUI and in the health check (the **Action** button on this module's card) has a code. Tap an error message that says **Tap for help** (or the **Help** button in the update window) and it opens the help for that code: problems of Oh My Keymint itself open [Oh My Keymint's own FAQ](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md) by qwq233, everything about this WebUI opens the matching section below. Every code is listed here, with the same outside links.
+
+Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong again, tap **Capture Snapshot**, then **Report Issue**: it opens a pre-filled GitHub issue. Please report there rather than in chats.
+
+| Codes | Area |
+| --- | --- |
+| [UPD-01 to UPD-08](#upd-01) | Updating this module (Settings > Updates) |
+| [INS-01 to INS-08](#ins-01) | Installing Oh My Keymint or RKP-Mfr-Auto-Match from the Main tab |
+| [LNK-01 to LNK-04](#lnk-01) | This WebUI on the Oh My Keymint card |
+| [CFG-01, CFG-02](#cfg-01) | Saving or restoring OMK's settings |
+| [KBX-01 to KBX-06](#kbx-01) | Keyboxes |
+| [DEV-01](#dev-01) | Developer option |
+| [HC-01 to HC-10](#hc-01) | Health check (Action button) |
+
+## Updates (UPD)
+
+### UPD-01
+**The download link was refused.** The updater only downloads from this module's own GitHub releases. A different link means the release list looked wrong. Press **Check for update** again; if it keeps happening, report it.
+
+### UPD-02
+**No downloader on this phone.** The module brings its own (`bin/dl.jar`, run with Android's `app_process`). If it is missing, the module was installed from an old zip: flash the latest zip once by hand, then updates work from the WebUI again. The health check shows this as [HC-09](#hc-09).
+
+### UPD-03
+**The download failed.** The update window says what each downloader answered. Usually a connection problem: no internet, a VPN, private DNS or an ad blocker or firewall that blocks `github.com` or `objects.githubusercontent.com`. The updater tries 3 times by itself; after that, fix the connection and press **Try again**. If your internet works fine (other apps and the browser load GitHub), use **Internet works fine? Report it**.
+
+### UPD-04
+**The downloaded file does not match the SHA-256 GitHub publishes for it.** The file was deleted and nothing was installed. It was damaged on the way or changed in between (a proxy, a captive portal page, a bad connection). Try again, on another network if you can. If it happens again, report it.
+
+### UPD-05
+**The downloaded file is not this module.** Nothing was installed. Usually a web page (login or captive portal) came back instead of the zip. Try again on another network; if it keeps happening, report it.
+
+### UPD-06
+**No root manager installer found.** The updater installs with KernelSU (`ksud`), APatch (`apd`) or Magisk. If none of them is found, install the zip by hand from your manager, and report it with your manager's name and version.
+
+### UPD-07
+**The installer failed.** The update window shows its own output: the last lines say why. Common causes: not enough space, a manager that refuses to install while it is busy, or a module the manager has marked for removal. Reboot and try again; if it fails again, use **Report bug** (it attaches that output).
+
+### UPD-08
+**Could not check GitHub for updates.** No internet, or GitHub's API limit was reached (60 checks per hour per network without a login). Wait a while and check again.
+
+## Installing Oh My Keymint or RKP-Mfr-Auto-Match (INS)
+
+### INS-01
+**The download link was refused.** Only the latest release of qwq233/OhMyKeymint or Najip/RKP-Mfr-Auto-Match is downloaded. Try again later; if it keeps happening, report it.
+
+### INS-02
+**No downloader on this phone.** Same as [UPD-02](#upd-02): flash the latest zip of this module once by hand.
+
+### INS-03
+**Could not read the latest release from GitHub.** No internet, or GitHub's API limit was reached. Wait a while and try again.
+
+### INS-04
+**The latest release has no zip to install.** The release may still be uploading. Try again later, or install it by hand from the project's Releases page.
+
+### INS-05
+**The download failed.** See [UPD-03](#upd-03).
+
+### INS-06
+**The downloaded file is not the expected module.** For Oh My Keymint it must be the original by qwq233 (author and update link are checked); for RKP-Mfr-Auto-Match the one by Najip. Nothing was installed. Try again; if it keeps happening, report it.
+
+### INS-07
+**No root manager installer found.** See [UPD-06](#upd-06).
+
+### INS-08
+**The installer failed.** Nothing else was changed (another keystore injector is only switched off after a successful install). Check `/data/adb/omk_control/tee_setup.log`, reboot and try again.
+
+## WebUI on the Oh My Keymint card (LNK)
+
+### LNK-01
+**Oh My Keymint is not installed.** There is no card to put this WebUI on. Install Oh My Keymint first (Main tab).
+
+### LNK-02
+**This module's WebUI files are missing.** Flash this module's zip again.
+
+### LNK-03
+**Another WebUI is on the Oh My Keymint card and could not be moved aside.** Usually Tricky Addon's. Switch the link off and on again; if it stays, reboot and try again.
+
+### LNK-04
+**Linking failed.** Something refused to change the card (often a manager that was installing at the same time). Reboot and try again.
+
+## Saving settings (CFG)
+
+### CFG-01
+**A file could not be written.** OMK's config files are created by OMK on its first start: if OMK has not run yet, start it (reboot) first. Otherwise check that `/data/misc/keystore/omk` exists and that the phone is not out of space.
+
+### CFG-02
+**A backup could not be restored.** The backup may have been removed. Open the Raw tab to check the current file, or save your settings again.
+
+## Keyboxes (KBX)
+
+### KBX-01
+**The keybox could not be written.** See [CFG-01](#cfg-01); the keybox goes to `/data/misc/keystore/omk`.
+
+### KBX-02
+**This is not a keybox the WebUI can read.** It must be a keybox XML (plain, base64 or hex) with a private key and a certificate chain. Check that you picked the right file.
+
+More: [Oh My Keymint FAQ: What makes a keybox valid?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid)
+
+### KBX-03
+**The keybox repository page reported an error.** Try again later, or import from a file.
+
+### KBX-04
+**The keybox could not be removed from the library.** Reboot and try again.
+
+### KBX-05
+**The keybox was saved but not used**, because it is expired, revoked or incomplete (the message says which). Pick another keybox.
+
+More: [Oh My Keymint FAQ: Why does a detector say that the certificate is expired or revoked?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#why-does-a-detector-say-that-the-certificate-is-expired-or-revoked) · [Android key attestation](https://developer.android.com/privacy-and-security/security-key-attestation)
+
+### KBX-06
+**Downloading a keybox from a link or a saved source failed.** Check the link in a browser, and your connection.
+
+## Developer option (DEV)
+
+### DEV-01
+**The log could not be saved to Download.** Check that the phone is not out of space and that `/sdcard/Download` exists.
+
+## Health check (HC)
+
+### HC-01
+**Oh My Keymint is not installed.** Install it from the Main tab (the **Install** button downloads the original from GitHub).
+
+More: [Oh My Keymint FAQ: How should I install OMK?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#how-should-i-install-omk)
+
+### HC-02
+**Oh My Keymint is switched off** in the module manager. Switch it on and reboot.
+
+More: [Oh My Keymint FAQ: What happens if I disable or uninstall OMK?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-happens-if-i-disable-or-uninstall-omk)
+
+### HC-03
+**Oh My Keymint is on, but its service is not running.** Reboot. If it still does not run, check that no other keystore injector is on ([HC-08](#hc-08)) and look at OMK's own log.
+
+More: [Oh My Keymint FAQ: What should I check first when OMK appears not to work?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-should-i-check-first-when-omk-appears-not-to-work)
+
+### HC-04
+**Oh My Keymint has not created its config yet.** It does on its first start: reboot once after installing it.
+
+More: [Oh My Keymint FAQ: Where are the active settings?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#where-are-the-active-settings)
+
+### HC-05
+**A config file is missing** (`config.toml` or `injector.toml`). Reboot so OMK creates it again; if it stays missing, reinstall OMK.
+
+More: [Oh My Keymint FAQ: Where are the active settings?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#where-are-the-active-settings)
+
+### HC-06
+**The TEE keybox file looks incomplete.** Import it again on the Keybox tab.
+
+More: [Oh My Keymint FAQ: What makes a keybox valid?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid)
+
+### HC-07
+**The StrongBox keybox file looks incomplete.** Import it again, or remove it so StrongBox follows the TEE keybox (that is normal and optional).
+
+More: [Oh My Keymint FAQ: What makes a keybox valid?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid) · [Android Keystore, StrongBox](https://developer.android.com/privacy-and-security/keystore)
+
+### HC-08
+**Another keystore injector is switched on** (Tricky Store, TEESimulator, ...). Two injectors fight each other: switch the other one off on the Main tab and reboot.
+
+More: [Oh My Keymint FAQ: Can I use OMK with other root or KeyStore modules?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#can-i-use-omk-with-other-root-or-keystore-modules)
+
+### HC-09
+**The built-in downloader is missing.** See [UPD-02](#upd-02).
+
+### HC-10
+**Some of this module's files are missing.** Flash this module's zip again.
