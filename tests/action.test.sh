@@ -18,7 +18,10 @@ OUT=$(sh "$M/omk_control/action.sh" 2>&1)
 chk "healthy: no failures" 'echo "$OUT" | grep -q "failed" && echo "$OUT" | grep -q ", 0 failed" && ! echo "$OUT" | grep -q "^❌"'
 chk "healthy: OMK installed and running" 'echo "$OUT" | grep -q "^✅ OhMyKeymint v1.0 is installed" && echo "$OUT" | grep -q "^✅ OhMyKeymint is running"'
 chk "healthy: keybox and downloader pass" 'echo "$OUT" | grep -q "^✅ TEE keybox" && echo "$OUT" | grep -q "^✅ Built-in downloader"'
-chk "StrongBox not set is information only" 'echo "$OUT" | grep -q "^➖ StrongBox keybox not set"'
+chk "StrongBox not set: passed, says it is optional" 'echo "$OUT" | grep -q "^✅ StrongBox keybox not set: StrongBox follows the TEE keybox. It is optional"'
+cp "$T/cfg/keybox.xml" "$T/cfg/keybox_strongbox.xml"
+chk "StrongBox set and complete: passed with 💪🏼" 'sh "$M/omk_control/action.sh" 2>&1 | grep -q "^✅ StrongBox keybox is set and looks complete 💪🏼$"'
+rm -f "$T/cfg/keybox_strongbox.xml"
 chk "says it closes in 0 seconds here, and ends" 'echo "$OUT" | grep -q "This screen closes in 0 seconds"'
 chk "keybox contents are never printed" '! echo "$OUT" | grep -q "BEGIN"'
 # linked to the OhMyKeymint card: the WebUI folder is called webui then, and that is fine

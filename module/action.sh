@@ -64,9 +64,9 @@ else wrn "No TEE keybox yet: OhMyKeymint uses its bundled template (import one o
 
 # 5. StrongBox keybox (optional)
 if [ -e "$CFGDIR/keybox_strongbox.xml" ]; then
-  if kb_ok "$CFGDIR/keybox_strongbox.xml"; then ok "StrongBox keybox is set and looks complete"
+  if kb_ok "$CFGDIR/keybox_strongbox.xml"; then ok "StrongBox keybox is set and looks complete 💪🏼"
   else bad "StrongBox keybox file looks incomplete (import it again, or remove it to follow TEE)"; fi
-else info "StrongBox keybox not set: StrongBox follows the TEE keybox (normal)"; fi
+else ok "StrongBox keybox not set: StrongBox follows the TEE keybox. It is optional and not needed for strong integrity at the moment"; fi
 
 # 6. only one keystore injector
 others=$(sh "$D/tee_setup.sh" scan 2>/dev/null | sed -n 's/^TEE_OTHER=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
