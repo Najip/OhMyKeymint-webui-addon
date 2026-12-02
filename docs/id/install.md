@@ -14,7 +14,7 @@ Pemeriksaan hanya membaca `module.prop`, jadi fork yang menyalin author dan taut
 ## Pasang
 
 1. Ambil zip dari rilis atau GitHub Actions (lihat [Build dan rilis](build.md)), atau jalankan `./build.sh`.
-2. Flash zip di KernelSU (atau Magisk dengan host WebUI seperti WebUI X). Terpasang langsung: WebUI tersedia segera setelah instalasi pertama, dan pembaruan juga berlaku langsung.
+2. Flash zip di KernelSU (atau Magisk dengan host WebUI seperti WebUI X). Terpasang langsung: WebUI tersedia segera setelah instalasi pertama, dan pembaruan juga berlaku langsung. Manajer menyimpan tampilan daftar modulnya sendiri yang tidak bisa disegarkan oleh skrip, jadi setelah pembaruan ia mungkin masih menampilkan versi atau WebUI lama: tutup lalu buka kembali manajer, kemudian tarik ke bawah di halaman Modul untuk menyegarkan. Pemasang dan pembaru WebUI sama-sama menyebutkannya.
 3. Buka WebUI modul dari daftar modul.
 
 ## Bahasa

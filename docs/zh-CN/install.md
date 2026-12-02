@@ -14,7 +14,7 @@
 ## 安装
 
 1. 从发布页或 GitHub Actions 获取 zip（见[构建与发布](build.md)），或运行 `./build.sh`。
-2. 在 KernelSU（或带 WebUI 宿主如 WebUI X 的 Magisk）中刷入 zip。它是热安装：首次安装后 WebUI 立即可用，更新也会即时生效。
+2. 在 KernelSU（或带 WebUI 宿主如 WebUI X 的 Magisk）中刷入 zip。它是热安装：首次安装后 WebUI 立即可用，更新也会即时生效。管理器自己缓存着模块列表，脚本无法刷新它，所以更新后它可能仍显示旧版本或旧 WebUI：请关闭并重新打开管理器，然后在模块页面下拉刷新。安装程序和 WebUI 更新器都会提示这一点。
 3. 在模块列表中打开该模块的 WebUI。
 
 ## 语言

@@ -14,7 +14,7 @@ The check only reads `module.prop`, so a fork that copies the original's author 
 ## Install
 
 1. Get a zip from a release or GitHub Actions (see [Build and release](build.md)), or run `./build.sh`.
-2. Flash the zip in KernelSU (or Magisk with a WebUI host such as WebUI X). It installs hot: the WebUI is available right after the first install, and updates apply live too.
+2. Flash the zip in KernelSU (or Magisk with a WebUI host such as WebUI X). It installs hot: the WebUI is available right after the first install, and updates apply live too. The manager keeps its own cached view of the module list, which a script cannot refresh, so after an update it may still show the old version or WebUI: close and reopen the manager, then pull down on the Modules page to refresh. The installer and the WebUI updater both say so.
 3. Open the module's WebUI from the module list.
 
 ## Languages

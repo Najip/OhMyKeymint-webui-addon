@@ -317,6 +317,8 @@ fi
 
 if [ "$HOT_OK" = "1" ]; then
   ui_print "- Hot-install complete (WebUI ready immediately, no reboot required)"
+  ui_print "- If the manager still shows the old version or WebUI: close and reopen the manager,"
+  ui_print "  then pull down on the Modules page to refresh it"
 else
   ui_print "- Reboot required for the manager to finish the install"
 fi
