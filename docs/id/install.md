@@ -19,7 +19,7 @@ Pemeriksaan hanya membaca `module.prop`, jadi fork yang menyalin author dan taut
 
 ## Bahasa
 
-WebUI mengikuti bahasa sistem secara default: Inggris, Mandarin (简体中文) atau Indonesia. Pilih manual di Settings. Bahasa Inggris adalah cadangan.
+WebUI mengikuti bahasa sistem secara default: Inggris atau Mandarin (简体中文). Pilih manual di Settings. Bahasa Inggris adalah cadangan.
 
 ## Pertanyaan saat instalasi
 

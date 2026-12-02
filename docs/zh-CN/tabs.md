@@ -15,7 +15,7 @@
 | 过滤 | injector 的 `[main]`（injector 自己的日志级别，与主页的 keymint 日志级别不同）、`[filter]`、`[intercept]` |
 | 原始 | 以文本方式编辑任一文件 |
 | 工具 | 重启 keymint / injector，恢复备份 |
-| 设置 | 语言（跟随系统、English、简体中文、Bahasa Indonesia）、颜色主题（跟随系统、浅色、深色、AMOLED）、**更新**（通道：正式版 / 预发布 / Canary (CI)，检查更新，更新；见[备注](notes.md)）、链接、**调试日志**（见[说明](notes.md)） |
+| 设置 | 语言（跟随系统、English、简体中文）、颜色主题（跟随系统、浅色、深色、AMOLED）、**更新**（通道：正式版 / 预发布 / Canary (CI)，检查更新，更新；见[备注](notes.md)）、链接、**调试日志**（见[说明](notes.md)） |
 
 两个日志级别是不同的设置（keymint 守护进程用 `config.toml [main]`，injector 用 `injector.toml [main]`），所以都保留。
 

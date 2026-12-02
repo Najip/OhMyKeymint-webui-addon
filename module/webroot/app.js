@@ -1672,7 +1672,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function tabSettings() {
     const wrap = h('div');
 
-    const langOpts = [['system', 'swatch swatch-system'], ['en'], ['zh'], ['id']];
+    const langOpts = [['system', 'swatch swatch-system'], ['en'], ['zh']];
     const langGrid = h('div', { class: 'theme-grid' });
     langOpts.forEach(([code, swatch]) => {
       const b = h('button', { type: 'button', class: 'theme-opt' + (I.getMode() === code ? ' active' : '') },

@@ -15,7 +15,7 @@ The addon edits `/data/misc/keystore/omk/config.toml` (trust, device identity) a
 | Filter | injector `[main]` (the injector's own log level, separate from the keymint one in Main), `[filter]`, `[intercept]` |
 | Raw | Edit either file as text |
 | Tools | Restart keymint / injector, restore backups |
-| Settings | Language (System, English, 简体中文, Bahasa Indonesia), color theme (System, Light, Dark, AMOLED), **Updates** (channel Release / Pre-release / Canary (CI), check for updates, update; see [Notes](notes.md)), **Debug log** (see [Notes](notes.md)), links |
+| Settings | Language (System, English, 简体中文), color theme (System, Light, Dark, AMOLED), **Updates** (channel Release / Pre-release / Canary (CI), check for updates, update; see [Notes](notes.md)), **Debug log** (see [Notes](notes.md)), links |
 
 The two log levels are different settings (`config.toml [main]` for the keymint daemon, `injector.toml [main]` for the injector), so both are kept.
 

@@ -19,7 +19,7 @@ The check only reads `module.prop`, so a fork that copies the original's author 
 
 ## Languages
 
-The WebUI follows the system language by default: English, Chinese (简体中文) or Indonesian (Bahasa Indonesia). Pick one manually under Settings. English is the fallback.
+The WebUI follows the system language by default: English or Chinese (简体中文). Pick one manually under Settings. English is the fallback.
 
 ## Questions during install
 
