@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.." || exit 1
 fail=0
 chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 T=$(mktemp -d)
-export OMK_TEST_ADB="$T/adb" OMK_TEST_CFG="$T/cfg" OMK_TEST_CLOSE_SECS=0
+export OMK_TEST_ADB="$T/adb" OMK_TEST_CFG="$T/cfg" OMK_TEST_CLOSE_SECS=0 OMK_TEST_STEP=0
 M="$T/adb/modules"
 mkdir -p "$M/oh_my_keymint" "$M/omk_control/bin" "$T/adb/omk" "$T/cfg" "$T/adb/omk_control"
 cp -r module/. "$M/omk_control/"
@@ -21,6 +21,14 @@ chk "healthy: keybox and downloader pass" 'echo "$OUT" | grep -q "^✅ TEE keybo
 chk "StrongBox not set is information only" 'echo "$OUT" | grep -q "^➖ StrongBox keybox not set"'
 chk "says it closes in 0 seconds here, and ends" 'echo "$OUT" | grep -q "This screen closes in 0 seconds"'
 chk "keybox contents are never printed" '! echo "$OUT" | grep -q "BEGIN"'
+# linked to the OhMyKeymint card: the WebUI folder is called webui then, and that is fine
+mv "$M/omk_control/webroot" "$M/omk_control/webui"
+OUT2=$(sh "$M/omk_control/action.sh" 2>&1)
+chk "linked (webui folder): module files still complete" 'echo "$OUT2" | grep -q "^✅ Module files are complete"'
+mv "$M/omk_control/webui" "$M/omk_control/webroot"
+# started as "sh action.sh" from inside the module folder (no path in $0)
+OUT3=$(cd "$M/omk_control" && sh action.sh 2>&1)
+chk "started without a path: still finds its files" 'echo "$OUT3" | grep -q "^✅ Module files are complete" && echo "$OUT3" | grep -q "^✅ OhMyKeymint is running"'
 # broken: another injector on, broken keybox, OMK switched off, no downloader
 mkdir -p "$M/tricky_store"; printf 'id=tricky_store\nname=Tricky Store\nversion=v1\n' > "$M/tricky_store/module.prop"
 echo "<Keybox>" > "$T/cfg/keybox.xml"; : > "$M/oh_my_keymint/disable"; rm -f "$M/omk_control/bin/dl.jar"

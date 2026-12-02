@@ -3,18 +3,23 @@
 # Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information.
 # Then the screen closes by itself after 10 seconds (or right away with the manager's Close / Back).
 ADB="${OMK_TEST_ADB:-/data/adb}"
-D="${0%/*}"
 MODS="$ADB/modules"
+# this module's folder, however the manager started the script
+D="${0%/*}"; [ "$D" = "$0" ] && D=.
+[ -f "$D/omk_check.sh" ] || D="$MODS/omk_control"
 CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 CLOSE_SECS="${OMK_TEST_CLOSE_SECS:-10}"
 DL_JAR="${DL_JAR:-$D/bin/dl.jar}"
 DL_APP="${DL_APP:-/system/bin/app_process}"
 
+# One result line per second, so the checks show up one by one.
+STEP_SECS="${OMK_TEST_STEP:-1}"
+pace() { [ "$STEP_SECS" -gt 0 ] 2>/dev/null && sleep "$STEP_SECS"; return 0; }
 pass=0; warn=0; failc=0
-ok()   { echo "✅ $1"; pass=$((pass + 1)); }
-wrn()  { echo "⚠️ $1"; warn=$((warn + 1)); }
-bad()  { echo "❌ $1"; failc=$((failc + 1)); }
-info() { echo "➖ $1"; }
+ok()   { pace; echo "✅ $1"; pass=$((pass + 1)); }
+wrn()  { pace; echo "⚠️ $1"; warn=$((warn + 1)); }
+bad()  { pace; echo "❌ $1"; failc=$((failc + 1)); }
+info() { pace; echo "➖ $1"; }
 kv()   { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
 # a keybox file that looks complete (never printed: only checked)
 kb_ok() { [ -s "$1" ] && grep -q '<Keybox' "$1" 2>/dev/null && grep -q 'BEGIN CERTIFICATE' "$1" 2>/dev/null && grep -qi 'PRIVATE KEY' "$1" 2>/dev/null; }
@@ -22,6 +27,7 @@ kb_ok() { [ -s "$1" ] && grep -q '<Keybox' "$1" 2>/dev/null && grep -q 'BEGIN CE
 echo "OhMyKeymint-webui-addon: health check"
 echo "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)"
 echo ""
+echo "Checking..."
 
 OMK=$(sh "$D/omk_check.sh" 2>/dev/null)
 st=$(kv OMK_STATE "$OMK"); status=$(kv OMK_STATUS "$OMK"); reason=$(kv OMK_REASON "$OMK"); ver=$(kv OMK_VERSION "$OMK")
@@ -81,8 +87,11 @@ elif command -v curl >/dev/null 2>&1; then wrn "Built-in downloader missing, cur
 else bad "Built-in downloader missing (flash the latest zip): updates and installs cannot download"; fi
 
 # 9. module files
+# The WebUI folder is "webroot", or "webui" while it is linked to the OhMyKeymint card (so this card shows no second
+# WebUI button); either one counts.
+web=webroot; [ -f "$D/webroot/index.html" ] || { [ -f "$D/webui/index.html" ] && web=webui; }
 missing=""
-for f in webroot/index.html webroot/app.js omk_check.sh link.sh status.sh tee_setup.sh selfupdate.sh; do [ -e "$D/$f" ] || missing="$missing $f"; done
+for f in $web/index.html $web/app.js omk_check.sh link.sh status.sh tee_setup.sh selfupdate.sh; do [ -e "$D/$f" ] || missing="$missing $f"; done
 if [ -z "$missing" ]; then ok "Module files are complete"; else bad "Module files missing:$missing (flash the zip again)"; fi
 
 # 10. recommended pair
@@ -92,23 +101,31 @@ case "$(kv MFR_STATE "$OMK")" in
   *)         info "RKP-Mfr-Auto-Match is not installed (optional, recommended)" ;;
 esac
 
+pace
 echo ""
 echo "Result: $pass passed, $warn to check, $failc failed"
 [ "$failc" -gt 0 ] && echo "Details and fixes: open this module's WebUI."
 
-# Close by itself. APatch closes this screen on its own when the script ends successfully. KernelSU, KernelSU Next,
-# SukiSU, Magisk and MMRL keep it open, so one Back press is sent, but only while that manager is still in front.
+# Close by itself, counting from the moment the checks are done.
+# APatch shows the output while the script runs and closes the screen by itself when the script ends successfully,
+# so the script waits there. KernelSU, KernelSU Next, SukiSU, Magisk and MMRL may show the output only once the script
+# has ended, and they keep the screen open: so the script ends right away and a background step waits, then sends one
+# Back press, but only while that manager is still the app in front.
 echo ""
 echo "This screen closes in $CLOSE_SECS seconds. To close it now, tap Close or press Back."
-[ "$CLOSE_SECS" -gt 0 ] 2>/dev/null && sleep "$CLOSE_SECS"
-if [ "$APATCH" = true ] && [ "$MMRL" != true ]; then exit 0; fi
+if [ "$APATCH" = true ] && [ "$MMRL" != true ]; then
+  [ "$CLOSE_SECS" -gt 0 ] 2>/dev/null && sleep "$CLOSE_SECS"
+  exit 0
+fi
 [ -n "$OMK_TEST_CLOSE_SECS" ] && exit 0
-(
-  sleep 1
-  focus=$(dumpsys window 2>/dev/null | grep -m 1 mCurrentFocus)
-  case "$focus" in
-    *me.weishu.kernelsu/*|*com.rifsxd.ksunext/*|*com.sukisu.ultra/*|*com.topjohnwu.magisk/*|*com.dergoogler.mmrl/*|*com.dergoogler.mmrl.wx/*)
-      input keyevent 4 ;;
-  esac
-) >/dev/null 2>&1 &
+CLOSER='sleep "$1"; f=$(dumpsys window 2>/dev/null | grep -m 1 mCurrentFocus)
+case "$f" in
+  *me.weishu.kernelsu/*|*com.rifsxd.ksunext/*|*com.sukisu.ultra/*|*com.topjohnwu.magisk/*|*com.dergoogler.mmrl/*|*com.dergoogler.mmrl.wx/*) input keyevent 4 ;;
+esac'
+# detached, so it keeps running after this script (and the manager's shell for it) has ended
+if command -v setsid >/dev/null 2>&1; then
+  setsid sh -c "$CLOSER" closer "$CLOSE_SECS" </dev/null >/dev/null 2>&1 &
+else
+  ( trap '' HUP; sh -c "$CLOSER" closer "$CLOSE_SECS" ) </dev/null >/dev/null 2>&1 &
+fi
 exit 0
