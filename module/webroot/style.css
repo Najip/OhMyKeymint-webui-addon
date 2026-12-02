@@ -340,3 +340,13 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .upd-win .prog-cli { flex: 1 1 auto; max-height: none; height: 40vh; min-height: 120px; }
 .upd-win .actions:empty { display: none; }
 .upd-win-notes .note { margin: 10px 0 0; }
+
+/* gliding bar drawn by the GPU (transform), smooth-scrolling live output */
+.prog-fill { width: 100%; transform: scaleX(0); transform-origin: left center; will-change: transform; transition: background-color .3s ease; border-radius: 0; }
+.prog-cli { scroll-behavior: smooth; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.btn.locked { opacity: .45; }
+.link-quiet { background: transparent; border-color: transparent; color: var(--text-muted); text-decoration: underline; padding-left: 0; margin-top: 6px; }
+
+/* the faded page cannot be tapped even on a WebView without "inert" */
+.upd-dim { pointer-events: none; user-select: none; }
+@media (prefers-reduced-motion: reduce) { .prog-cli { scroll-behavior: auto; } }

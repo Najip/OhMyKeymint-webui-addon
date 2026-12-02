@@ -1206,7 +1206,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function renderUpdWin() {
     updWin.title.textContent = t('upd.title');
     updWin.notes.textContent = ''; updWin.actions.textContent = '';
-    const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); updWinOpen(false); render(); } }, t('btn.close'));
+    const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t('btn.close'));
     if (selfUi.busy) return;
     if (selfUi.updated) {
       if (selfUi.apply === 'reboot') {
@@ -1223,25 +1223,81 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return;
     }
     if (selfUi.failed) {
-      if (selfUi.conn) updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.connHint')));
-      else if (selfUi.failCount >= 2) {
+      if (selfUi.conn) {
+        // all tries failed: Try again unlocks after RETRY_LOCK seconds; a quiet report link in case the internet is fine
+        updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.connGiveUp', { m: NET_TRIES })));
+        const again = h('button', { class: 'btn primary', onclick: () => { if (Date.now() >= (selfUi.retryAt || 0)) installSelfUpdate(selfUi.lastSl); } });
+        const paint = () => {
+          const left = Math.ceil(((selfUi.retryAt || 0) - Date.now()) / 1000);
+          again.textContent = left > 0 ? t('prog.tryAgainIn', { n: left }) : t('prog.tryAgainBtn');
+          again.classList.toggle('locked', left > 0);
+          if (left <= 0) stopRetryTimer();
+        };
+        stopRetryTimer(); paint(); retryTimer = setInterval(paint, 1000);
+        updWin.actions.appendChild(again);
+        updWin.actions.appendChild(closeBtn());
+        updWin.notes.appendChild(h('button', { class: 'btn small link-quiet', onclick: reportUpdateBug }, t('prog.reportConn')));
+        return;
+      }
+      if (selfUi.failCount >= 2) {
         updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.reportAsk', { n: selfUi.failCount })));
         updWin.actions.appendChild(h('button', { class: 'btn primary', onclick: reportUpdateBug }, t('prog.reportBtn')));
       } else updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.tryAgain')));
       updWin.actions.appendChild(closeBtn());
     }
   }
-  function progSet(text, percent, kind, slow) {
-    prog.label.textContent = text;
-    prog.pct.textContent = percent == null ? '' : Math.round(percent) + '%';
-    prog.wrap.className = 'prog' + (kind ? ' ' + kind : '');
-    prog.fill.style.transition = slow ? 'width 1s linear' : '';
-    prog.fill.style.width = Math.max(0, Math.min(100, percent || 0)) + '%';
+  // Bar animation. A small module can download in a blink, so the shown value never jumps: it glides towards the real one
+  // at a capped speed (fast when far, gentle when close). It is drawn with transform: scaleX, which the GPU composites,
+  // and the close countdown drains it continuously. progWait() resolves once the bar has caught up.
+  // Lighter on modest phones: 30 frames per second instead of 60 when the phone has few cores or little memory, and no
+  // smooth scrolling when the system asks for less motion ("Remove animations").
+  const LITE = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 2;
+  const LESS_MOTION = (() => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+  const tw = { shown: 0, target: 0, raf: 0, last: 0, count: null, pct: true, waiters: [] };
+  function twFrame(now) {
+    if (LITE && tw.last && now - tw.last < 30) { tw.raf = requestAnimationFrame(twFrame); return; }
+    const dt = tw.last ? Math.min(0.1, (now - tw.last) / 1000) : 0;
+    tw.last = now;
+    if (tw.count) tw.shown = 100 * Math.max(0, tw.count.end - now) / tw.count.dur;
+    else {
+      const d = tw.target - tw.shown;
+      const speed = Math.min(70, Math.max(10, Math.abs(d) * 3));   // % per second
+      tw.shown += Math.sign(d) * Math.min(Math.abs(d), speed * dt);
+    }
+    prog.fill.style.transform = 'scaleX(' + (tw.shown / 100).toFixed(4) + ')';
+    if (!tw.count && tw.pct) prog.pct.textContent = Math.round(tw.shown) + '%';
+    const settled = tw.count ? now >= tw.count.end : Math.abs(tw.target - tw.shown) < 0.05;
+    if (settled) {
+      if (!tw.count) { tw.shown = tw.target; tw.waiters.splice(0).forEach((w) => w()); }
+      tw.raf = 0; tw.last = 0;
+      return;
+    }
+    tw.raf = requestAnimationFrame(twFrame);
   }
+  function twKick() { if (!tw.raf) { tw.last = 0; tw.raf = requestAnimationFrame(twFrame); } }
+  function progWait() {
+    if (!tw.count && Math.abs(tw.target - tw.shown) < 0.05) return Promise.resolve();
+    return new Promise((res) => { tw.waiters.push(res); twKick(); });
+  }
+  // text, percent (null: no number), kind (run | ok | bad), instant (jump, e.g. back to 0 for a new update)
+  function progSet(text, percent, kind, instant) {
+    prog.label.textContent = text;
+    prog.wrap.className = 'prog' + (kind ? ' ' + kind : '');
+    tw.count = null;
+    tw.pct = percent != null;
+    if (!tw.pct) prog.pct.textContent = '';
+    tw.target = Math.max(0, Math.min(100, percent == null ? tw.shown : percent));
+    if (instant) { tw.shown = tw.target; prog.fill.style.transform = 'scaleX(' + (tw.shown / 100) + ')'; if (tw.pct) prog.pct.textContent = Math.round(tw.shown) + '%'; }
+    twKick();
+  }
+  function progCountdown(secs) { tw.count = { end: performance.now() + secs * 1000, dur: secs * 1000 }; twKick(); }
+  // live output: follows new lines with a smooth scroll while you are at the bottom; left alone when you scrolled up
   function progCli(text) {
-    const atEnd = prog.cli.scrollTop + prog.cli.clientHeight >= prog.cli.scrollHeight - 8;
-    prog.cli.textContent = text || '';
-    if (atEnd) prog.cli.scrollTop = prog.cli.scrollHeight;
+    const c = prog.cli, txt = text || '';
+    if (c.textContent === txt) return;
+    const atEnd = c.scrollTop + c.clientHeight >= c.scrollHeight - 24;
+    c.textContent = txt;
+    if (atEnd) { try { c.scrollTo({ top: c.scrollHeight, behavior: LESS_MOTION ? 'auto' : 'smooth' }); } catch (e) { c.scrollTop = c.scrollHeight; } }
   }
 
   let closeTimer = null;
@@ -1259,13 +1315,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     stopClose();
     selfUi.count = CLOSE_SECS;
     renderUpdWin();   // the Close now / Cancel buttons; the bar itself is only updated from here on
-    const tick = (pct) => { progSet(t('prog.closing', { n: selfUi.count }), pct, 'ok', true); prog.pct.textContent = selfUi.count + 's'; };
-    tick(100);
-    requestAnimationFrame(() => tick((selfUi.count - 1) / CLOSE_SECS * 100));
+    const label = () => { prog.label.textContent = t('prog.closing', { n: selfUi.count }); prog.pct.textContent = selfUi.count + 's'; };
+    progSet(t('prog.closing', { n: selfUi.count }), null, 'ok');
+    tw.shown = 100; progCountdown(CLOSE_SECS); label();
     closeTimer = setInterval(() => {
       selfUi.count -= 1;
-      if (selfUi.count <= 0) { progSet(t('prog.closingNow'), 0, 'ok', true); closeManager(); return; }
-      tick((selfUi.count - 1) / CLOSE_SECS * 100);
+      if (selfUi.count <= 0) { prog.label.textContent = t('prog.closingNow'); prog.pct.textContent = ''; closeManager(); return; }
+      label();
     }, 1000);
   }
   const selfResult = (out) => ((out || '').match(/^UPD_RESULT=(.*)$/m) || [])[1] || '';
@@ -1285,21 +1341,33 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     openExternal(buildIssueUrl(head + '\nLOG_BEGIN\n' + log));
   }
 
+  // Connection trouble is retried by itself (3 tries in all, with a short wait shown in the bar). If all 3 fail, the window
+  // says so and "Try again" unlocks after 30 seconds, to give time to fix what blocks it (internet, VPN, DNS, ad blocker).
+  const NET_TRIES = 3, NET_WAIT = [5, 10], RETRY_LOCK = 30;
+  let retryTimer = null;
+  function stopRetryTimer() { if (retryTimer) { clearInterval(retryTimer); retryTimer = null; } }
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
   async function installSelfUpdate(sl) {
     if (selfUi.busy) return;
-    stopClose();
-    selfUi.busy = true; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false;
-    progCli(''); progShow(true); progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run');
+    stopClose(); stopRetryTimer();
+    selfUi.busy = true; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false; selfUi.lastSl = sl;
+    let cliPrefix = '';
+    progCli(''); progShow(true); progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run', true);
     renderUpdWin(); updWinOpen(true);
-    let phase = 'download', t0 = Date.now(), done = false;
+    let phase = 'download', t0 = Date.now(), done = false, poller = null;
     // While the download / install runs (one root shell), a second one reads the progress every 400 ms.
+    // The interval follows the phone: 2.5 x the time the last read took, between 0.4 and 1.5 s, so a slow phone is not
+    // kept busy reading progress while its installer runs.
+    let pollGap = 400;
     const poll = async () => {
       while (!done) {
+        const pt0 = Date.now();
         const r = await sh('for f in ' + q(ZIP_FILE + '.part') + ' ' + q(ZIP_FILE) + '; do [ -f "$f" ] && { echo "SIZE=$(wc -c < "$f")"; break; }; done; echo "@@"; cat ' + q(PROG_FILE) + ' 2>/dev/null | tail -n 200');
         if (done) break;
         const out = String(r.out || '');
         const size = parseInt(((out.match(/^SIZE=\s*(\d+)/m) || [])[1]) || '0', 10);
-        progCli(out.split('@@\n').slice(1).join('@@\n').trimEnd());
+        progCli(cliPrefix + out.split('@@\n').slice(1).join('@@\n').trimEnd());
         if (phase === 'download') {
           const p = sl.size > 0 ? Math.min(99, size / sl.size * 100) : 95 * (1 - Math.exp(-(Date.now() - t0) / 4000));
           progSet(t('prog.downloading', { tag: sl.tag }) + (sl.size > 0 && size ? ' (' + (size / 1048576).toFixed(1) + ' / ' + (sl.size / 1048576).toFixed(1) + ' MB)' : ''), p * 0.6, 'run');
@@ -1309,46 +1377,58 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           const p = 97 * (1 - Math.exp(-((Date.now() - t0) / 5000 + lines / 40)));
           progSet(t('prog.installing'), 60 + p * 0.4, 'run');
         }
-        await new Promise((res) => setTimeout(res, 400));
+        pollGap = Math.max(400, Math.min(1500, (Date.now() - pt0) * 2.5));
+        await sleep(pollGap);
       }
     };
+    const stopPoll = async () => {
+      done = true; if (poller) await poller;
+      const r = await sh('cat ' + q(PROG_FILE) + ' 2>/dev/null | tail -n 200');
+      progCli(cliPrefix + String(r.out || '').trimEnd());
+    };
+    const startPoll = () => { done = false; poller = poll(); };
+    const detailOf = (out) => (String(out || '').match(/^UPD_DETAIL=(.*)$/m) || [])[1] || '';
     const fail = (res, out) => {
-      const detail = (String(out || '').match(/^UPD_DETAIL=(.*)$/m) || [])[1] || '';
+      const detail = detailOf(out);
       selfUi.failed = res + (detail ? ': ' + detail : '');
       selfUi.conn = isConnFail(res, detail);
       selfUi.failCount = selfUi.conn ? failCount() : failCount() + 1;
       setFailCount(selfUi.failCount);
-      progSet(t('prog.failed', { why: res }), parseFloat(prog.fill.style.width) || 0, 'bad');
+      progSet(t('prog.failed', { why: res }), tw.shown, 'bad');
       toast(t('self.failed', { why: withDetail(res || '?', out, 'UPD') }), true, 9000);
     };
     try {
-      const poller = poll();
-      let r = await sh('sh ' + q(SELFUPD) + ' fetch ' + q(sl.zip) + (sl.sha ? ' ' + q(sl.sha) : ''));
-      let res = selfResult(r.out);
-      if (res !== 'ok') { done = true; await poller; await finalCli(); fail(res || r.err || '?', r.out); return; }
+      let r, res;
+      for (let tryNo = 1; ; tryNo++) {
+        t0 = Date.now(); startPoll();
+        r = await sh('sh ' + q(SELFUPD) + ' fetch ' + q(sl.zip) + (sl.sha ? ' ' + q(sl.sha) : ''));
+        res = selfResult(r.out);
+        await stopPoll();
+        if (res === 'ok' || !isConnFail(res, detailOf(r.out)) || tryNo >= NET_TRIES) break;
+        // connection trouble: wait a little and try again, counting down in the bar
+        const wait = NET_WAIT[tryNo - 1] || 10;
+        cliPrefix = prog.cli.textContent + '\n- No connection (try ' + tryNo + ' of ' + NET_TRIES + '), trying again in ' + wait + 's\n\n';
+        progCli(cliPrefix);
+        for (let n = wait; n > 0; n--) { progSet(t('prog.retryIn', { n, k: tryNo + 1, m: NET_TRIES }), tw.shown, 'run'); await sleep(1000); }
+        progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run', true);   // a new try starts from zero (no sliding back)
+      }
+      if (res !== 'ok') { fail(res || r.err || '?', r.out); if (selfUi.conn) selfUi.retryAt = Date.now() + RETRY_LOCK * 1000; return; }
       phase = 'install'; t0 = Date.now();
       progSet(t('prog.installing'), 60, 'run');
+      startPoll();
       r = await sh('sh ' + q(SELFUPD) + ' install');
       res = selfResult(r.out);
-      done = true; await poller; await finalCli();
+      await stopPoll();
       if (res !== 'ok') { fail(res || r.err || '?', r.out); return; }
       setFailCount(0); selfUi.failCount = 0;
       await sh('rm -f /data/adb/omk_control/self_update.note; sh /data/adb/modules/omk_control/status.sh');
       selfUi.updated = sl.tag;
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
-      if (selfUi.apply === 'reboot') {
-        progSet(t('prog.doneReboot', { tag: sl.tag }), 100, 'ok');
-        toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
-      } else {
-        progSet(t('prog.doneHot', { tag: sl.tag }), 100, 'ok');
-        toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000);
-        setTimeout(startClose, 900);
-      }
+      progSet(t(selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot', { tag: sl.tag }), 100, 'ok');
+      await progWait();   // let the bar reach 100 % before anything else
+      if (selfUi.apply === 'reboot') toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
+      else { toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000); setTimeout(startClose, 700); }
     } finally { done = true; selfUi.busy = false; renderUpdWin(); render(); }
-  }
-  async function finalCli() {
-    const r = await sh('cat ' + q(PROG_FILE) + ' 2>/dev/null | tail -n 200');
-    if (r.out) progCli(String(r.out).trimEnd());
   }
   function updateCard() {
     const removing = !!(state.link && state.link.selfRemoving);
