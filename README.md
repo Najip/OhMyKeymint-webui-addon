@@ -4,14 +4,16 @@
 
 A small KernelSU WebUI addon for the **original** [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK) by qwq233 (module author: James Clef). It is a separate module: it only reads and writes OMK's own config files, shows OMK's status on the first page and in the module manager, and installs hot (no reboot).
 
+**You can install it even without OMK.** It is a separate module and does not need OMK at install time: the WebUI simply stays greyed out until OMK is there, and the installer (or the Main tab) can download and install the original for you. OMK is installed exactly as released, nothing in it is modified, and it keeps updating from qwq233. See [Install](docs/install.md).
+
 Found a problem? In the WebUI open **Settings > Debug log > Report Issue**: it opens a pre-filled GitHub bug report. If another keystore engine does not work next to it, please report that too.
 
 ## Recommended
 
 | Module | Why |
 | --- | --- |
-| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (James Clef) | **Required: the original OMK.** This addon only works with the original. Forks (for example ITxiao6666's) are not supported: the WebUI installs but stays greyed out. If another keystore injector (Tricky Store, TEESimulator) is on, the installer and the Main tab can install the original and switch the other one off (never removed). |
-| [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | The recommended pair. The Main tab shows 🟢 when it is installed and 🟡 with an Install button when it is not. |
+| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (James Clef) | **Required to use it: the original OMK** (not to install it: the WebUI installs without it and stays greyed out until OMK is there). This addon only works with the original. Forks (for example ITxiao6666's) are not supported: the WebUI installs but stays greyed out. If another keystore injector (Tricky Store, TEESimulator) is on, the installer and the Main tab can install the original and switch the other one off (never removed). |
+| [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | The recommended pair. The Main tab shows 🟢 when it is installed and 🟡 with an Install button when it is not: the button downloads its latest release from GitHub and installs it right there, no browser needed. |
 
 ## Docs
 

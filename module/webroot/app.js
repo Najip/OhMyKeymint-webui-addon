@@ -25,7 +25,6 @@
   const USER_URL = 'https://github.com/Najip';
   const OMK_RELEASES = UPSTREAM_URL + '/releases/latest';
   const MFR_URL = 'https://github.com/Najip/RKP-Mfr-Auto-Match';
-  const MFR_RELEASES = MFR_URL + '/releases/latest';
   const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
   const state = { selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
@@ -792,7 +791,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'rec-row' },
         h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, 'RKP-Mfr-Auto-Match'), h('small', {}, t('rec.mfr.desc'))),
         h('span', { class: 'pill ' + (have ? 'ok' : 'warn') }, (have ? '\uD83D\uDFE2 ' : '\uD83D\uDFE1 ') + label)),
-      have ? null : h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => openExternal(MFR_RELEASES) }, t('rec.install'))));
+      have ? null : h('div', { class: 'actions' }, h('button', { class: 'btn primary', disabled: teeUi.busy ? 'disabled' : null, onclick: () => teeRun('rkp', 'rec.done') }, teeUi.busy ? t('tee.working') : t('rec.install'))),
+      have ? null : h('p', { class: 'note' }, t('rec.note')));
   }
 
   // Play Integrity provider health: which module, whether it is on, whether a restart is still needed, Zygisk.

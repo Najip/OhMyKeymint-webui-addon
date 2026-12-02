@@ -1,5 +1,5 @@
 {
   "metamodule": false,
-  "summary": "WebUI addon for the original Oh My Keymint by qwq233 (James Clef): edit target apps, trust values, device identity, filter and TEE/StrongBox keyboxes.",
+  "summary": "WebUI addon for the original Oh My Keymint by qwq233 (James Clef): edit target apps, trust values, device identity, filter and TEE/StrongBox keyboxes. Installs even without OMK (greyed out until it is there).",
   "sourceUrl": "https://github.com/Najip/OhMyKeymint-webui-addon"
 }

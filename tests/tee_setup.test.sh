@@ -89,5 +89,44 @@ chk "success: installed, other injectors disabled not removed" '[ "$(W "$T/omk.z
 chk "replace also switched Tricky Addon off, not removed" '[ -f "$M/TA_utl/disable" ] && [ ! -f "$M/TA_utl/remove" ]'
 chk "no manager: reported" '[ "$(OMK_TEST_MANAGER= PATH="/usr/bin:/bin" W "$T/omk.zip" 0 replace)" = nomanager ] || true'
 
+# --- after installing OMK from here, our WebUI becomes the default on its card; OMK's own files stay as released
+L() { sh "$M/omk_control/link.sh" status | sed -n "s/^$1=//p"; }
+lk() { printf '%s\n' "$1" | sed -n 's/^TEE_LINK=//p'; }
+mkdir -p "$M/omk_control/webroot"; : > "$M/omk_control/webroot/index.html"; cp module/link.sh module/tee_setup.sh "$M/omk_control/"
+rm -rf "$M/oh_my_keymint"; rm -f "$T/adb/omk_control/link_omk" "$T/adb/omk_control/link_after_omk"
+TS() { sh "$M/omk_control/tee_setup.sh" "$@"; }
+O=$(OMK_TEST_DL="$T/omk.zip" FAKE_RC=0 TS replace)
+chk "OMK folder not there yet: link is pending, marker left" '[ "$(lk "$O")" = pending ] && [ -f "$T/adb/omk_control/link_after_omk" ] && [ ! -e "$M/oh_my_keymint/webroot" ]'
+mkdir -p "$M/oh_my_keymint"; printf 'id=oh_my_keymint\nupdateJson=https://raw.githubusercontent.com/qwq233/OhMyKeymint/main/update.json\n' > "$M/oh_my_keymint/module.prop"
+P0=$(cat "$M/oh_my_keymint/module.prop")
+sh "$M/omk_control/link.sh" sync >/dev/null
+chk "next boot (sync): linked, marker gone, wish stored" '[ "$(L LINK_KIND)" = ours ] && [ ! -f "$T/adb/omk_control/link_after_omk" ] && [ "$(cat "$T/adb/omk_control/link_omk")" = 1 ]'
+chk "OMK's own files untouched (module.prop and its update link as released)" '[ "$(cat "$M/oh_my_keymint/module.prop")" = "$P0" ] && grep -q "^updateJson=https://raw.githubusercontent.com/qwq233/OhMyKeymint/" "$M/oh_my_keymint/module.prop"'
+sh "$M/omk_control/link.sh" off >/dev/null; rm -f "$T/adb/omk_control/link_after_omk" "$T/adb/omk_control/link_omk"
+O=$(OMK_TEST_DL="$T/omk.zip" FAKE_RC=0 TS replace)
+chk "OMK folder already there: linked right away" '[ "$(lk "$O")" = ok ] && [ "$(L LINK_KIND)" = ours ] && [ ! -f "$T/adb/omk_control/link_after_omk" ]'
+chk "... and the original module.prop is still as released" '[ "$(cat "$M/oh_my_keymint/module.prop")" = "$P0" ]'
+sh "$M/omk_control/link.sh" off >/dev/null     # off writes the "separate" choice
+O=$(OMK_TEST_DL="$T/omk.zip" FAKE_RC=0 TS replace)
+chk "earlier choice was separate: not linked, no marker" '[ "$(lk "$O")" = separate ] && [ "$(L LINK_KIND)" = none ] && [ ! -f "$T/adb/omk_control/link_after_omk" ]'
+O=$(OMK_TEST_DL="$T/omk.zip" FAKE_RC=1 TS replace); rm -f "$T/adb/omk_control/link_omk"
+chk "failed install: no link, no marker" '[ -z "$(lk "$O")" ] && [ ! -f "$T/adb/omk_control/link_after_omk" ]'
+O=$(OMK_TEST_DL="$T/omk.zip" FAKE_RC=0 TS fetch >/dev/null; FAKE_RC=0 TS install)
+chk "install (Main tab button) links too" '[ "$(lk "$O")" = ok ] && [ "$(L LINK_KIND)" = ours ]'
+chk "sync with no marker and no wish does nothing" 'sh "$M/omk_control/link.sh" off >/dev/null; rm -f "$T/adb/omk_control/link_omk"; sh "$M/omk_control/link.sh" sync >/dev/null; [ "$(L LINK_KIND)" = none ]'
+
+# --- RKP-Mfr-Auto-Match: own repository only, checked to be that module, nothing else touched
+printf 'id=rkp_mfr_auto\nauthor=Najip\nversion=v0.4.0\nupdateJson=https://raw.githubusercontent.com/Najip/RKP-Mfr-Auto-Match/main/update.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && rm -f "$T/rkp.zip" && zip -q "$T/rkp.zip" module.prop)
+printf 'id=rkp_mfr_auto\nauthor=Someone\nversion=v1\nupdateJson=https://example.com/u.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && rm -f "$T/rkpfork.zip" && zip -q "$T/rkpfork.zip" module.prop)
+rm -f "$M"/*/disable "$M"/*/remove
+rel "https://github.com/Najip/RKP-Mfr-Auto-Match/releases/download/v0.4.0/rkp-mfr-auto-v0.4.0.zip"
+chk "rkp: installed, TEE_TAG reported, no injector touched" 'O=$(OMK_TEST_DL="$T/rkp.zip" FAKE_RC=0 S rkp); [ "$(val "$O")" = ok ] && printf "%s\n" "$O" | grep -q "^TEE_TAG=v9$" && ! ls "$M"/*/disable >/dev/null 2>&1 && grep -q installing "$T/adb/omk_control/tee_setup.log"'
+chk "rkp: a fork with the same id is refused" '[ "$(W "$T/rkpfork.zip" 0 rkp)" = badzip ]'
+chk "rkp: the OhMyKeymint zip is refused" '[ "$(W "$T/omk.zip" 0 rkp)" = badzip ]'
+chk "rkp: installer failure reported" '[ "$(W "$T/rkp.zip" 1 rkp)" = failed ]'
+rel "https://github.com/qwq233/OhMyKeymint/releases/download/v9/a.zip"
+chk "rkp: another repository's url is refused" '[ "$(W "$T/rkp.zip" 0 rkp)" = badurl ]'
+chk "omk fetch still refuses the RKP zip" '[ "$(W "$T/rkp.zip" 0 fetch)" = badzip ]'
+
 rm -rf "$T"
 exit $fail

@@ -78,5 +78,13 @@ reset; inj tricky_store "Tricky Store"
 OUT=$(run fork 0 "up")
 chk "a fork of OMK is installed -> no automatic replace question" '! echo "$OUT" | grep -q "Replace it" && echo "$OUT" | grep -q "TEE_ACT=none"'
 
+# --- OMK is installed right after: no "where" question, no unlink; the link comes from tee_setup.sh afterwards
+reset; rm -f "$T/adb/omk_control/link_omk"; rm -rf "$M/oh_my_keymint"
+OUT=$(run missing 0 "")
+chk "OMK missing + install: WebUI will be default on its card, unmodified OMK, no link question" 'echo "$OUT" | grep -q "becomes the default WebUI" && echo "$OUT" | grep -q "nothing in it" && echo "$OUT" | grep -q "qwq233" && ! echo "$OUT" | grep -q "Where should this WebUI"'
+reset; echo 0 > "$T/adb/omk_control/link_omk"; rm -rf "$M/oh_my_keymint"
+OUT=$(run missing 0 "")
+chk "... but an earlier 'separate' choice is respected (asked as before)" '! echo "$OUT" | grep -q "becomes the default WebUI" && echo "$OUT" | grep -q "Where should this WebUI"'
+
 rm -rf "$T"
 exit $fail

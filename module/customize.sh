@@ -195,7 +195,15 @@ if [ ! -e "$OMK_W" ] && [ ! -L "$OMK_W" ]; then
 fi
 ui_print " "
 ui_print "*********************************************************"
-if [ "$LINK_WANT" = 1 ]; then
+if [ "$TEE_ACT" = replace ] && [ "$LINK_WANT" != 0 ]; then
+  # OhMyKeymint is installed right after this: nothing to link to yet, so it is done as soon as it is there
+  LINK_ACT=later
+  ui_print " WebUI: it becomes the default WebUI on the"
+  ui_print " OhMyKeymint card as soon as OhMyKeymint is installed."
+  ui_print " OhMyKeymint itself is installed as released (nothing in it"
+  ui_print " is modified) and keeps updating from qwq233."
+  ui_print " (change it on the Main tab)"
+elif [ "$LINK_WANT" = 1 ]; then
   LINK_ACT=link
   ui_print " WebUI: staying linked on the OhMyKeymint card"
   ui_print " (change it on the Main tab)"
@@ -285,6 +293,8 @@ if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
       ok) ui_print "- Linked: this WebUI is now also on the OhMyKeymint card" ;;
       *)  ui_print "! Could not link the WebUI to the OhMyKeymint card (it stays on this module's card)" ;;
     esac
+  elif [ "$LINK_ACT" = later ]; then
+    :  # tee_setup.sh links it right after OhMyKeymint is installed
   else
     sh "$LIVE_DIR/link.sh" off >/dev/null 2>&1
   fi

@@ -6,6 +6,20 @@
 
 WebUI ini mengedit modul asli [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (pengguna GitHub qwq233, pembuat modul James Clef). **WebUI tetap dipasang**; installer menampilkan status yang terdeteksi (lihat [Status](status.md)), dan selama yang asli belum ada (atau dijadwalkan dihapus), yang terpasang adalah fork, atau tidak bisa dipastikan sebagai yang asli (tidak ada tautan update di `module.prop`-nya), WebUI tetap berwarna abu-abu. Anda bisa memasang yang asli dari tab Utama (lihat di bawah) atau lewat manajer.
 
+### Mengapa bisa dipasang tanpa OMK
+
+- **Ini modul terpisah.** Punya file dan kartu sendiri, dan tidak pernah mengganti atau menambal apa pun di OMK. Jadi pemasangannya sendiri tidak butuh OMK; menolak memasang hanya membuat Anda harus mencari yang asli dulu.
+- **Urutan tidak masalah.** Pasang ini dulu, OMK belakangan (atau sebaliknya). WebUI memeriksa OMK setiap kali dibuka, jadi otomatis aktif begitu OMK ada (OMK membuat file konfigurasinya saat pertama berjalan, perlu reboot sekali).
+- **Tidak ada yang setengah jadi.** Selama OMK belum ada, WebUI abu-abu dan semua tab pengeditan terkunci, sehingga tidak ada file konfigurasi yang ditulis padahal belum dimiliki OMK.
+
+### OMK yang dipasang dari sini: WebUI jadi bawaannya, OMK tidak diubah
+
+Saat installer atau tab Main memasang yang asli untuk Anda (*Replace it with the original Oh My Keymint?* / tombol Install), WebUI ini juga dipasang di kartu OMK sebagai WebUI bawaannya (pilihan "tertaut", lihat [Catatan](notes.md)), kecuali Anda sebelumnya memilih "terpisah". Bila folder OMK belum ada saat pemasangan selesai, tautan dibuat pada boot berikutnya.
+
+- OMK diunduh hanya dari rilis GitHub miliknya (`qwq233/OhMyKeymint`), dipastikan asli, lalu dipasang manajer Anda **persis seperti rilisnya**. Tidak ada yang diubah di dalam OMK.
+- **OMK tetap diperbarui dari qwq233.** `module.prop` dan tautan update-nya dibiarkan, jadi manajer tetap memeriksa repositori qwq233 untuk versi OMK baru. Tautan update modul ini hanya untuk WebUI ini.
+- Yang berubah di kartu OMK hanya entri `webroot` (tautan ke WebUI ini; OMK tidak punya) dan baris `description=` (baris status kami di depan teks asli OMK). Keduanya dikembalikan saat Anda mematikan tautan di tab Main, atau menghapus modul ini.
+
 
 OMK yang baru dipasang di sesi yang sama tetap dihitung, bahkan sebelum reboot: installer juga memeriksa folder update tertunda milik manajer. WebUI langsung siap, tetapi OMK baru membuat `config.toml` dan `injector.toml` saat pertama kali berjalan, jadi semua tab pengeditan tetap abu-abu dan terkunci sampai Anda reboot sekali.
 

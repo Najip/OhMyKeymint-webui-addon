@@ -4,14 +4,16 @@
 
 Addon WebUI KernelSU untuk [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK) **asli** oleh qwq233 (pembuat modul: James Clef). Ini modul terpisah: hanya membaca dan menulis file konfigurasi milik OMK, menampilkan status OMK di halaman pertama dan di manajer modul, dan terpasang langsung (hot install) tanpa reboot.
 
+**Bisa dipasang meski tanpa OMK.** Ini modul terpisah dan tidak membutuhkan OMK saat dipasang: WebUI hanya tetap abu-abu sampai OMK ada, dan installer (atau tab Main) bisa mengunduh dan memasang yang asli untuk Anda. OMK dipasang persis seperti rilisnya, tidak ada yang diubah di dalamnya, dan tetap diperbarui dari qwq233. Lihat [Instalasi](docs/id/install.md).
+
 Menemukan masalah? Di WebUI buka **Pengaturan > Log debug > Laporkan Masalah**: formulir laporan bug GitHub yang sudah terisi akan terbuka. Bila mesin keystore lain tidak berfungsi di sampingnya, mohon laporkan juga.
 
 ## Direkomendasikan
 
 | Modul | Keterangan |
 | --- | --- |
-| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (James Clef) | **Wajib: OMK asli.** Addon ini hanya bekerja dengan yang asli. Fork (misalnya milik ITxiao6666) ditolak. |
-| [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | Pasangan yang direkomendasikan. Tab Main menampilkan 🟢 jika terpasang dan 🟡 dengan tombol Install jika belum. |
+| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (James Clef) | **Wajib untuk dipakai: OMK asli** (bukan untuk dipasang: WebUI terpasang tanpanya dan tetap abu-abu sampai OMK ada). Addon ini hanya bekerja dengan yang asli. Fork (misalnya milik ITxiao6666) ditolak. |
+| [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | Pasangan yang direkomendasikan. Tab Main menampilkan 🟢 jika terpasang dan 🟡 dengan tombol Install jika belum: tombol itu mengunduh rilis terbarunya dari GitHub dan memasangnya langsung di situ, tanpa browser. |
 
 ## Dokumen
 

@@ -6,6 +6,20 @@
 
 This WebUI edits the original [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) module (GitHub user qwq233, module author James Clef). **The WebUI is installed anyway**; the installer prints the detected state (see [Status](status.md)), and while the original is missing (or scheduled for removal), a fork is installed, or it cannot be verified as the original (no update link in its `module.prop`) the WebUI stays greyed out. You can install the original from the Main tab (see below) or with the manager.
 
+### Why it installs without OMK
+
+- **It is a separate module.** It has its own files and card, and it never replaces or patches anything in OMK. So nothing in the install needs OMK to exist, and refusing to install would only make you find the original first.
+- **Order does not matter.** Install this one first, OMK later (or the other way round). The WebUI checks for OMK every time it opens, so it simply wakes up once OMK is there (and OMK's first start has created its config files, which needs one reboot).
+- **Nothing is left half-done.** While OMK is missing, the WebUI is greyed out and every editing tab is locked, so nothing can write a config file that OMK does not own yet.
+
+### OMK installed from here: the WebUI becomes its default, OMK stays untouched
+
+When the installer or the Main tab installs the original for you (*Replace it with the original Oh My Keymint?* / the Install button), this WebUI is also put on OMK's card as its default WebUI (the "linked" choice, see [Notes](notes.md)), unless you chose "separate" earlier. If OMK's folder is not there yet when the install finishes, the link is made at the next boot.
+
+- OMK is downloaded from its own GitHub releases (`qwq233/OhMyKeymint` only), checked to be the original, and installed by your manager **as released**. Nothing inside OMK is modified.
+- **OMK keeps updating from qwq233.** Its `module.prop` and its update link are left as they are, so the manager still checks qwq233's repository for new OMK versions. This module's own update link only covers this WebUI.
+- What changes on OMK's card is only the `webroot` entry (a link to this WebUI, OMK ships none) and the `description=` line (our status line in front of OMK's own text). Both are put back when you switch the link off on the Main tab, or uninstall this module.
+
 
 OMK installed in the same session still counts, even before the reboot: the installer also looks at the manager's pending-update folder. The WebUI is then ready right away, but OMK only creates `config.toml` and `injector.toml` on its first start, so every editing tab stays greyed out and locked until you reboot once.
 

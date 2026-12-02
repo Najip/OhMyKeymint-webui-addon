@@ -160,6 +160,11 @@ off() {
 # At boot: if the link is wanted but something else is on the card now (OMK or Tricky Addon was updated), put ours back.
 sync() {
   ta_check
+  # OMK was installed from our installer / Main tab while it was still missing: link now that its folder exists
+  if [ -f "$HOME_DIR/link_after_omk" ] && [ -d "$OMK" ]; then
+    rm -f "$HOME_DIR/link_after_omk"
+    [ "$(cat "$FLAG" 2>/dev/null)" = 0 ] || on >/dev/null
+  fi
   [ "$(cat "$FLAG" 2>/dev/null)" = 1 ] || return 0
   # OMK is gone: our WebUI goes back on its own card so it stays reachable
   [ -d "$OMK" ] || { to_webroot; return 0; }

@@ -10,19 +10,32 @@
 #             off also switches Tricky Addon off (it has nothing to manage without Tricky Store).
 #   fetch     downloads the latest release zip of the original OhMyKeymint (qwq233/OhMyKeymint, GitHub only) and checks
 #             that it really is that module
-#   install   runs the manager's own installer on the downloaded zip
+#   install   runs the manager's own installer on the downloaded zip. Afterwards our WebUI is linked on OMK's card
+#             (TEE_LINK=ok|pending|separate), unless you chose "separate" earlier
 #   replace   fetch + install, and only when that worked, disable the other injectors. A failed download changes nothing,
 #             so you are never left without any injector.
+#   rkp       downloads the latest release of RKP-Mfr-Auto-Match (Najip/RKP-Mfr-Auto-Match, GitHub only), checks that it
+#             really is that module and installs it. Nothing else is changed.
 # Prints TEE_RESULT=ok|<reason>. Details of the installer run: /data/adb/omk_control/tee_setup.log
 ADB="${OMK_TEST_ADB:-/data/adb}"
 TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
 HOME_DIR="$ADB/omk_control"
 dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"; return 0; }
 MODS="$ADB/modules"
-ZIP="$TMPD/omk_original.zip"
+LINKSH="$MODS/omk_control/link.sh"
 LOG="$HOME_DIR/tee_setup.log"
+# What fetch/install work on: the original OhMyKeymint by default, RKP-Mfr-Auto-Match with "rkp". Each one is only ever
+# downloaded from its own GitHub repository (latest release) and checked against its module.prop before it is installed.
+ZIP="$TMPD/omk_original.zip"
 API="https://api.github.com/repos/qwq233/OhMyKeymint/releases/latest"
 BASE="https://github.com/qwq233/OhMyKeymint/releases/download/"
+WHAT=omk
+use_rkp() {
+  WHAT=rkp
+  ZIP="$TMPD/rkp_mfr_auto.zip"
+  API="https://api.github.com/repos/Najip/RKP-Mfr-Auto-Match/releases/latest"
+  BASE="https://github.com/Najip/RKP-Mfr-Auto-Match/releases/download/"
+}
 
 prop() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1 | tr -d '\r'; }
 
@@ -118,6 +131,12 @@ download() {  # url out
 is_original() {
   [ -f "$1" ] || return 1
   p=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r') || return 1
+  if [ "$WHAT" = rkp ]; then
+    printf '%s\n' "$p" | grep -q '^id=rkp_mfr_auto$' || return 1
+    printf '%s\n' "$p" | grep -q '^author=Najip$' || return 1
+    printf '%s\n' "$p" | tr 'A-Z' 'a-z' | grep -q '^updatejson=https://raw.githubusercontent.com/najip/rkp-mfr-auto-match/'
+    return
+  fi
   printf '%s\n' "$p" | grep -q '^id=oh_my_keymint$' || return 1
   printf '%s\n' "$p" | grep -qE '^author=(James Clef|qwq233)$' || return 1
   printf '%s\n' "$p" | tr 'A-Z' 'a-z' | grep -q '^updatejson=https://raw.githubusercontent.com/qwq233/ohmykeymint/'
@@ -151,11 +170,35 @@ install_zip() {
   if [ $rc -eq 0 ]; then echo "TEE_RESULT=ok"; else echo "TEE_RESULT=failed"; return 1; fi
 }
 
+# After OMK was installed from here: our WebUI becomes the default on its card (same as the "linked" choice), unless
+# you chose "separate" earlier. OMK itself is the unmodified release and keeps its own update link (qwq233 upstream);
+# only the card's webroot link and its description line change, and both are put back on unlink or uninstall.
+# If OMK's folder is not there yet (the manager finishes at reboot), link.sh sync does it at the next boot.
+link_after() {
+  [ -f "$LINKSH" ] || return 0
+  if [ "$(cat "$HOME_DIR/link_omk" 2>/dev/null)" = 0 ]; then echo "TEE_LINK=separate"; return 0; fi
+  if [ -d "$MODS/oh_my_keymint" ] && [ "$(sh "$LINKSH" on 2>/dev/null | sed -n 's/^LINK_RESULT=//p')" = ok ]; then
+    echo "TEE_LINK=ok"; return 0
+  fi
+  mkdir -p "$HOME_DIR" && : > "$HOME_DIR/link_after_omk"
+  echo "TEE_LINK=pending"
+}
+
 replace() {
   r=$(fetch) || { echo "$r"; return 1; }
   printf '%s\n' "$r" | grep '^TEE_TAG='
   r=$(install_zip) || { echo "$r"; return 1; }
+  link_after
   disable_ids
+  echo "TEE_RESULT=ok"
+}
+
+# Install RKP-Mfr-Auto-Match (the recommended pair): fetch + install, nothing else is touched.
+rkp() {
+  use_rkp
+  r=$(fetch) || { echo "$r"; return 1; }
+  printf '%s\n' "$r" | grep '^TEE_TAG='
+  r=$(install_zip) || { echo "$r"; return 1; }
   echo "TEE_RESULT=ok"
 }
 
@@ -163,8 +206,10 @@ case "$1" in
   scan)    scan; echo "TEE_RESULT=ok" ;;
   disable) shift; r=$(disable_ids "$@"); echo "$r"; dlog tee "disable $* -> $(printf '%s' "$r" | tr '\n' ' ')"; echo "TEE_RESULT=ok" ;;
   fetch)   r=$(fetch); echo "$r"; dlog tee "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
-  install) r=$(install_zip); echo "$r"; dlog tee "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  install) r=$(install_zip) && r="$r
+$(link_after)"; echo "$r"; dlog tee "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   replace) r=$(replace); echo "$r"; dlog tee "replace -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
-  *)       echo "usage: tee_setup.sh scan | disable [id...] | fetch | install | replace" ;;
+  rkp)     r=$(rkp); echo "$r"; dlog tee "rkp -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  *)       echo "usage: tee_setup.sh scan | disable [id...] | fetch | install | replace | rkp" ;;
 esac
 exit 0
