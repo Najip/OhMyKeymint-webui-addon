@@ -288,3 +288,14 @@ small.cue { color: var(--text-muted); word-break: break-all; }
   background: var(--surface-alt); border-radius: 10px; padding: 10px 12px;
   font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-muted);
 }
+
+/* StrongBox keybox notice */
+.sb-warn.bad { border-color: var(--bad); background: rgba(198, 40, 40, 0.10); }
+.sb-warn.warn { border-color: var(--warn); background: var(--warn-soft); }
+.sb-warn-title { font-size: 14px; font-weight: 700; margin: 0 0 6px; }
+.sb-warn.bad .sb-warn-title { color: var(--bad); }
+.sb-warn.warn .sb-warn-title { color: var(--warn); }
+.sb-warn .note { color: var(--text); margin-bottom: 8px; }
+.sb-warn-ack { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; font-size: 14px; font-weight: 600; }
+.sb-warn-ack input { width: 20px; height: 20px; accent-color: var(--bad); flex: none; }
+.sb-warn .btn:disabled { opacity: 0.45; }

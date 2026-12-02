@@ -15,6 +15,7 @@
   const BK = HOME + '/backup';
   const AUTO_FLAG = HOME + '/auto_target';
   const AUTO_LOG = HOME + '/auto_target.log';
+  const SB_ACK = HOME + '/strongbox_ack';
   const AUTO_SH = '/data/adb/modules/omk_control/autotarget.sh';
 
   const THEME_KEY = 'omk_control_theme';
@@ -1195,6 +1196,41 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return out;
   }
 
+  // StrongBox keybox notice (Keybox tab). Only on a phone that has StrongBox. Red until "I understand." is ticked and
+  // Dismiss is pressed (remembered in a file); after that it stays as a shorter yellow reminder, it never goes away.
+  function sbWarnCard() {
+    const box = h('div');
+    sh('sb=0; case "$(pm has-feature android.hardware.strongbox_keystore 2>/dev/null || cmd package has-feature android.hardware.strongbox_keystore 2>/dev/null)" in *true*) sb=1;; esac; ' +
+      '[ "$sb" = 0 ] && ls /vendor/etc/permissions /system/etc/permissions /odm/etc/permissions 2>/dev/null | grep -qi strongbox && sb=1; ' +
+      'ack=0; [ -f ' + q(SB_ACK) + ' ] && ack=1; echo "SB=$sb ACK=$ack"').then((r) => {
+      if (!/SB=1/.test(r.out)) return;
+      const draw = (acked) => {
+        box.textContent = '';
+        if (acked) {
+          box.appendChild(h('div', { class: 'card sb-warn warn', role: 'note' },
+            h('div', { class: 'sb-warn-title' }, t('sbw.doneTitle')),
+            h('p', { class: 'note' }, t('sbw.done'))));
+          return;
+        }
+        const cb = h('input', { type: 'checkbox', id: 'sbwAck' });
+        const btn = h('button', { class: 'btn', id: 'sbwDismiss', onclick: async () => {
+          if (!cb.checked) return;
+          const w = await sh('mkdir -p ' + q(HOME) + ' && touch ' + q(SB_ACK));
+          if (w.ok) draw(true); else toast(w.err || t('err.noBridge'), true);
+        } }, t('sbw.dismiss'));
+        btn.disabled = true;
+        cb.addEventListener('change', () => { btn.disabled = !cb.checked; });
+        box.appendChild(h('div', { class: 'card sb-warn bad', role: 'alert' },
+          h('div', { class: 'sb-warn-title' }, t('sbw.title')),
+          h('p', { class: 'note' }, t('sbw.body')),
+          h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('sbw.ack'))),
+          h('div', { class: 'actions' }, btn)));
+      };
+      draw(/ACK=1/.test(r.out));
+    });
+    return box;
+  }
+
   function tabKeybox() {
     const wrap = h('div');
     const teeBox = h('div');
@@ -1573,6 +1609,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       document.body.appendChild(overlay);
     }
 
+    wrap.appendChild(sbWarnCard());
     wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
       h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse));
