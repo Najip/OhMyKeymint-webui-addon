@@ -25,11 +25,11 @@ WebUI 默认跟随系统语言：英语、简体中文或印尼语。也可以�
 
 安装程序会读取音量键（每个问题 10 秒，从问题显示出来的那一刻起在屏幕上倒计时；不按键则采用默认值）。`[+]` 表示音量上，`[-]` 表示音量下。
 
-- **另一个密钥库注入模块已启用**（Tricky Store、TEESimulator 或改名的分支；Tricky Addon 不算）。两个注入模块同时运行会互相冲突，所以：
+- **另一个密钥库注入模块已启用**（[TrickyStore](https://github.com/5ec1cff/TrickyStore)、[TrickyStore OSS](https://github.com/beakthoven/TrickyStoreOSS) 和 [TEESimulator-RS](https://github.com/Enginex0/TEESimulator-RS)，它们共用 id `tricky_store`；[TEESimulator](https://github.com/JingMatrix/TEESimulator)，id `teesim`；其他 id 的副本通过其特有库文件或确切名称识别，其他 id 的 Oh My Keymint 副本也算。与 Najip/RKP-Mfr-Auto-Match 认识的家族相同。Tricky Addon、OMK 的 WebUI 以及 HMA-OSS 之类相似名称都不算注入模块）。两个注入模块同时运行会互相冲突，所以：
   - **未安装**原版 Oh My Keymint：*用原版 Oh My Keymint 替换它吗？* 音量上 `[+]` = 替换，音量下 `[-]` 或不按键（10 秒）= **否**。替换会从 GitHub 的 `qwq233/OhMyKeymint`（仅此仓库，并确认确为原版）下载最新发布版，在本次安装结束后立即安装，只有成功后才把另一个注入模块**关闭**。下载或安装失败不会改变任何东西。另一个模块不会被删除，需要时可在模块管理器里重新启用。之后请重启。
   - 原版**已安装且启用**，另一个也启用：*关闭另一个吗？* 音量上 = 关闭（仅禁用），音量下或不按键 = 保持。如果是你自己关闭了 Oh My Keymint，则不会询问：你是有意在使用另一个。
   - 从 WebUI 的更新按钮启动：从不询问，不做任何更改。
-  - **Tricky Addon** 只能配合 Tricky Store 工作，所以关闭 Tricky Store 时 Tricky Addon 也会一并关闭（仅禁用，不会删除）。关闭其他注入模块（如 TEESimulator）则不影响它。安装程序会在你回答之前说明；想恢复时在模块管理器里把两者重新启用即可。
+  - **Tricky Addon** 只能配合 Tricky Store 工作，所以关闭 Tricky Store 时 Tricky Addon 也会一并关闭（仅禁用，不会删除）。关闭 TEESimulator（`teesim`）或其他 id 的 Oh My Keymint 副本则不影响它。安装程序会在你回答之前说明；想恢复时在模块管理器里把两者重新启用即可。
   主页标签有同样功能的 **密钥库注入模块** 卡片（安装 / 替换 / 关闭，需点按两次），仅在有需要决定时显示。
 - **Oh My Keymint 卡片上的 WebUI。** Oh My Keymint 自带没有 WebUI，所以当它的卡片为空时，本 WebUI 会**直接链接过去，不再提问**。如果卡片上有别的东西，或你之前选择过保持独立：音量上 `[+]` = 链接（作为 OMK 卡片的默认 WebUI），音量下 `[-]` 或不按键 = 独立（只在本模块自己的卡片上）。链接期间，本模块自己的卡片没有“打开”按钮，只显示一行简短文字：它是 Oh My Keymint 的默认 WebUI、请从该卡片打开，并附状态；关闭链接后“打开”按钮恢复。之后可以在主页更改。
 

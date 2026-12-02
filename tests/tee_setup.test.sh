@@ -44,6 +44,29 @@ touch "$M/tricky_store/disable" "$M/weird/disable"
 chk "no enabled Tricky Store -> TEE_TA=0" 'S scan | grep -q "^TEE_TA=0$"'
 rm -f "$M"/*/disable
 
+# --- families, same as RKP-Mfr-Auto-Match: ids, provider files, exact names; no bare "OSS" match
+FX="$T/fx"; M0="$M"; M="$FX/modules"; mkdir -p "$M"; ADBX="$FX"
+fam() { rm -rf "$FX"; mkdir -p "$M"; OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | sed -n 's/^TEE_OTHER=\([^|]*\)|.*/\1/p' | tr '\n' ' '; }
+fmod() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=v1\n' "$1" "$2" > "$M/$1/module.prop"; [ -n "$3" ] && : > "$M/$1/$3"; return 0; }
+rm -rf "$FX"; mkdir -p "$M"
+fmod teesim "TEESimulator" ""
+chk "TEESimulator by id (teesim)" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER=teesim|"'
+rm -rf "$FX"; mkdir -p "$M"; fmod tricky_store "Tricky Store OSS" libTrickyStoreOSS.so
+chk "TrickyStore OSS by its library" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER=tricky_store|"'
+rm -rf "$FX"; mkdir -p "$M"; fmod tricky_store "TEESimulator-RS" supervisor
+chk "TEESimulator-RS (shares the tricky_store id) found" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER=tricky_store|TEESimulator-RS|"'
+rm -rf "$FX"; mkdir -p "$M"; fmod ts_custom "Whatever" libTrickyStore.so
+chk "a custom id is found through the provider library" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER=ts_custom|"'
+rm -rf "$FX"; mkdir -p "$M"; fmod hma_oss "HMA-OSS Zygisk" ""; fmod something "Open Source Stuff OSS" ""; fmod omk_ui "Oh My Keymint WebUI by someone" ""; fmod other_ui "OMK addon" ""
+chk "HMA-OSS, other OSS modules and WebUIs for OMK are not injectors" '! OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER="'
+rm -rf "$FX"; mkdir -p "$M"; fmod omk_copy "Oh My Keymint (copy)" ""
+chk "an Oh My Keymint copy under another id counts as another injector" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER=omk_copy|"'
+rm -rf "$FX"; mkdir -p "$M"; fmod teesim "TEESimulator" ""; fmod TA_utl "Tricky Addon" ""
+chk "TEESimulator (teesim) off does not take Tricky Addon with it" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_TA=0$" && OMK_TEST_ADB="$FX" sh module/tee_setup.sh disable >/dev/null && [ -f "$M/teesim/disable" ] && [ ! -f "$M/TA_utl/disable" ]'
+rm -rf "$FX"; mkdir -p "$M"; fmod tricky_store "TEESimulator-RS" supervisor; fmod TA_utl "Tricky Addon" ""
+chk "TEESimulator-RS off takes Tricky Addon with it" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_TA=1$" && OMK_TEST_ADB="$FX" sh module/tee_setup.sh disable >/dev/null && [ -f "$M/TA_utl/disable" ]'
+M="$M0"; rm -rf "$FX"
+
 # release data + zips
 printf 'id=oh_my_keymint\nname=Oh My Keymint\nauthor=James Clef\nversion=v9\nupdateJson=https://raw.githubusercontent.com/qwq233/OhMyKeymint/main/update.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/omk.zip" module.prop)
 printf 'id=oh_my_keymint\nauthor=Someone\nversion=v9\nupdateJson=https://example.com/u.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/fork.zip" module.prop)

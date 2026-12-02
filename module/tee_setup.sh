@@ -25,17 +25,43 @@ BASE="https://github.com/qwq233/OhMyKeymint/releases/download/"
 
 prop() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1 | tr -d '\r'; }
 
-# Known injectors by module id, and by name for the ones with other ids. Never Oh My Keymint, this module or Tricky Addon.
-is_injector() {  # id name
-  case "$1" in oh_my_keymint|omk_control|TA_utl) return 1 ;; esac
-  case "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" in tricky_store|tee_simulator|teesimulator|trickystore*|tricky-store*) return 0 ;; esac
-  case "$(printf '%s' "$2" | tr 'A-Z' 'a-z')" in *"tricky store"*|*trickystore*|*"tee simulator"*|*teesimulator*) return 0 ;; esac
+# Which keystore injector a module directory is (same families as RKP-Mfr-Auto-Match), or nothing.
+#   TrickyStore, TrickyStoreOSS and TEESimulatorRS share the id tricky_store; TEESimulator (JingMatrix) is teesim.
+# Known ids are certain; for other ids a provider-specific file or an exact name is needed. There is deliberately no
+# bare "*OSS*" match (HMA-OSS Zygisk and friends are not keystore modules). Never Oh My Keymint itself, this module or
+# Tricky Addon.
+family() {  # dir id name
+  d="$1"; id="$2"; nm=$(printf '%s' "$3" | tr 'A-Z' 'a-z')
+  case "$id" in oh_my_keymint|omk_control|TA_utl) return 1 ;; esac
+  case "$id" in
+    teesim) echo TEESimulator; return 0 ;;
+    tricky_store)
+      if [ -f "$d/libTrickyStoreOSS.so" ]; then echo TrickyStoreOSS
+      elif [ -f "$d/libcertgen.so" ] || [ -f "$d/supervisor" ]; then echo TEESimulatorRS
+      else
+        case "$nm" in *"tricky"*"store"*"oss"*|*trickystore*oss*) echo TrickyStoreOSS ;;
+          *"teesimulator"*"rs"*) echo TEESimulatorRS ;; *) echo TrickyStore ;; esac
+      fi
+      return 0 ;;
+  esac
+  [ -f "$d/libTrickyStoreOSS.so" ] && { echo TrickyStoreOSS; return 0; }
+  if [ -f "$d/libcertgen.so" ] || [ -f "$d/supervisor" ]; then echo TEESimulatorRS; return 0; fi
+  [ -f "$d/libTrickyStore.so" ] && { echo TrickyStore; return 0; }
+  case "$nm" in
+    *"tricky"*"store"*"oss"*|*trickystoreoss*) echo TrickyStoreOSS; return 0 ;;
+    *"teesimulator"*"rs"*|*"teesimulator-rs"*) echo TEESimulatorRS; return 0 ;;
+    *teesimulator*|*"tee simulator"*|*teesim*) echo TEESimulator; return 0 ;;
+    *"tricky"*"store"*|*trickystore*) echo TrickyStore; return 0 ;;
+    *"oh my keymint"*|*ohmykeymint*)   # an Oh My Keymint copy under another id, but not a WebUI / addon for it
+      case "$nm" in *webui*|*addon*|*"web ui"*) return 1 ;; esac
+      echo OhMyKeymint; return 0 ;;
+  esac
   return 1
 }
 
-is_tricky() {  # id name
-  case "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" in tricky_store|trickystore*|tricky-store*) return 0 ;; esac
-  case "$(printf '%s' "$2" | tr 'A-Z' 'a-z')" in *"tricky store"*|*trickystore*) return 0 ;; esac
+# Tricky Addon works with the tricky_store folder, so these families take it with them when they go off.
+is_tricky() {  # family
+  case "$1" in TrickyStore|TrickyStoreOSS|TEESimulatorRS) return 0 ;; esac
   return 1
 }
 
@@ -49,10 +75,11 @@ scan() {
     [ -f "$d/remove" ] && continue
     id=$(prop id "$d/module.prop"); [ -n "$id" ] || id="${d##*/}"
     name=$(prop name "$d/module.prop")
-    is_injector "$id" "$name" || continue
+    fam=$(family "$d" "$id" "$name") || continue
+    [ -n "$name" ] || name="$fam"
     en=1; [ -f "$d/disable" ] && en=0
     printf 'TEE_OTHER=%s|%s|%s|%s\n' "$id" "$name" "$(prop version "$d/module.prop")" "$en"
-    [ "$en" = 1 ] && is_tricky "$id" "$name" && ta=1
+    [ "$en" = 1 ] && is_tricky "$fam" && ta=1
   done
   # Tricky Addon that goes off together with Tricky Store: installed, still on, and an enabled Tricky Store is there
   if [ "$ta" = 1 ] && ta_here && [ ! -f "$TA/disable" ]; then echo "TEE_TA=1"; else echo "TEE_TA=0"; fi
@@ -67,7 +94,7 @@ disable_ids() {
     scan | grep -q "^TEE_OTHER=$id|" || continue
     [ -d "$MODS/$id" ] || continue
     : > "$MODS/$id/disable" && n=$((n + 1))
-    is_tricky "$id" "$(prop name "$MODS/$id/module.prop")" && ta=1
+    is_tricky "$(family "$MODS/$id" "$id" "$(prop name "$MODS/$id/module.prop")")" && ta=1
   done
   # Tricky Addon only works with Tricky Store: switched off with it, never removed
   if [ "$ta" = 1 ] && ta_here; then : > "$TA/disable"; echo "TEE_TA_DISABLED=1"; fi
