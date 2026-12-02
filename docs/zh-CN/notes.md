@@ -65,6 +65,10 @@ OMK 会在首次启动时自己创建 `config.toml` 和 `injector.toml`，并在
 
 **抓取快照** 不同：它只会把当前状态的一段信息添加到模块内的调试日志中。
 
+## 操作按钮（健康检查）
+
+本模块卡片上的 **操作** 按钮会对 Oh My Keymint 的配置做一次简短的健康检查（不是 Play Integrity 检查）。每项一行，✅ 通过、⚠️ 值得留意、❌ 失败、➖ 未使用：已安装 OhMyKeymint 且为原版、正在运行、配置文件、TEE keybox 完整、StrongBox keybox（可选）、没有其他已开启的密钥库注入模块、本 WebUI 位于 OhMyKeymint 卡片上、内置下载器、本模块自身文件，以及推荐搭配的 RKP-Mfr-Auto-Match。不会显示 keybox 内容。随后会提示 10 秒后关闭并自动关闭（APatch 会自行关闭；在 KernelSU、KernelSU Next、SukiSU、Magisk 和 MMRL 上，若管理器仍在前台，会发送一次返回键）。点“关闭”或按返回键可立即关闭。
+
 ## 下载
 
 原生 Android 没有可供 shell 脚本使用的 `curl` 或 `wget`，所以从 GitHub 更新和安装时使用模块自带的小型下载器 `bin/dl.jar`（约 3 KB，源码在 `tools/dl`，为这些模块编写）。它通过 Android 内置的 `app_process` 运行，使用手机自身的 HTTPS 和系统证书，不包含任何第三方代码。只允许 `https`（包括重定向）。如果它失败，会依次尝试 `curl`、Root 管理器自带 busybox 的 `wget` 以及 PATH 中的 `wget`。下载失败时会显示每个工具的结果，例如 `nodownload: dex: UnknownHostException ...`。

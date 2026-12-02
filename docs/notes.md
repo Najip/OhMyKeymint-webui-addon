@@ -66,6 +66,10 @@ Like bindhosts: tap the OhMyKeymint status card on the Main tab 5 times within 2
 
 **Capture Snapshot** is different: it only adds one block of current status to the debug log inside the module.
 
+## Action button (health check)
+
+The **Action** button on this module's card runs a short health check of the Oh My Keymint setup (not a Play Integrity check). One line per test, ✅ passed, ⚠️ worth a look, ❌ failed, ➖ not used: OhMyKeymint installed and the original one, running, config files, TEE keybox complete, StrongBox keybox (optional), no other keystore injector switched on, this WebUI on the OhMyKeymint card, the built-in downloader, the module's own files, and the recommended RKP-Mfr-Auto-Match. Keybox contents are never shown. The screen then says it closes in 10 seconds and closes by itself (APatch closes it on its own; on KernelSU, KernelSU Next, SukiSU, Magisk and MMRL one Back press is sent while the manager is still in front). Close or Back closes it right away.
+
 ## Downloads
 
 Stock Android has no `curl` or `wget` for shell scripts, so updates and installs from GitHub use the module's own tiny downloader, `bin/dl.jar` (about 3 KB, source in `tools/dl`, written for these modules). It runs with Android's built-in `app_process` and uses the phone's own HTTPS stack and system certificates, so nothing third-party is bundled. Only `https` is allowed, also for redirects. If it fails, `curl`, the root manager's busybox `wget` and a `wget` on the PATH are tried. A failed download says what each one answered, for example `nodownload: dex: UnknownHostException ...`.

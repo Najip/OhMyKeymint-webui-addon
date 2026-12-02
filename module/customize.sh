@@ -259,6 +259,7 @@ else
   cp -f "$MODPATH/selfupdate.sh" "$LIVE_DIR/selfupdate.sh"
   cp -f "$MODPATH/tee_setup.sh" "$LIVE_DIR/tee_setup.sh"
   cp -f "$MODPATH/debuglog.sh" "$LIVE_DIR/debuglog.sh"
+  cp -f "$MODPATH/action.sh" "$LIVE_DIR/action.sh"
   # Our own HTTPS downloader (scripts use it for every GitHub download; stock Android has no curl or wget).
   if [ -f "$MODPATH/bin/dl.jar" ]; then mkdir -p "$LIVE_DIR/bin" && cp -f "$MODPATH/bin/dl.jar" "$LIVE_DIR/bin/dl.jar" && chmod 0644 "$LIVE_DIR/bin/dl.jar"; fi
   touch "$LIVE_DIR/skip_mount"

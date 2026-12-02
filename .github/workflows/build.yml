@@ -128,6 +128,7 @@ jobs:
           sh tests/customize_tee.test.sh
           sh tests/customize_link.test.sh
           sh tests/customize_hot.test.sh
+          sh tests/action.test.sh
           sh tests/uninstall.test.sh
           sh tests/status.test.sh
 
