@@ -5,6 +5,7 @@ name: OhMyKeymint-webui-addon
 summary: WebUI addon for the original Oh My Keymint by qwq233 (James Clef). Edit the target app list, trust values, device identity, filter and TEE/StrongBox keyboxes without touching the config files by hand.
 description: README.md
 homepage: https://github.com/Najip/OhMyKeymint-webui-addon
+license: GPL-3.0-only
 support: https://github.com/Najip/OhMyKeymint-webui-addon/issues
 tags:
   - keymint
