@@ -820,7 +820,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const cmp = window.OMKVer.isNewer(state.omk.version, rel.tag, true);
     const newer = cmp === true;
     state.latest = { tag: rel.tag, url: rel.url, newer, comparable: cmp !== null };
-    const note = newer ? '⬆️ OMK ' + rel.tag + ' available' : '';
+    // "OMK-update" on the card, so it cannot be mistaken for an update of this WebUI ("WebUI-update").
+    const note = newer ? '⬆️ OMK-update: ' + rel.tag : '';
     await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
     render();
     toast(newer ? t('omk.update.newer', { tag: rel.tag }) : state.latest.comparable ? t('omk.update.current') : t('omk.update.unknown', { tag: rel.tag }));
@@ -845,7 +846,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   async function writeSelfNote() {
     const sl = state.selfLatest && state.selfLatest[updChannel()];
-    const snote = sl && sl.newer ? '⬆️ WebUI ' + sl.tag + ' available' : '';
+    // "WebUI-update" plus the chosen channel, so it is not mistaken for an OhMyKeymint update ("OMK-update").
+    const CH = { release: 'Release', pre: 'Pre-release', canary: 'Canary' };
+    const snote = sl && sl.newer ? '⬆️ WebUI-update: ' + sl.tag + ' (' + CH[updChannel()] + ')' : '';
     await sh('N=/data/adb/omk_control/self_update.note; ' + (snote ? "printf '%s\\n' " + q(snote) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
   }
   async function checkSelfUpdate() {

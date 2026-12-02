@@ -25,7 +25,7 @@ The module's description in KernelSU / Magisk starts with a one-line status, for
 
 `[✅ Active · OMK v1.2.3 · 🟢 RKP-Mfr-Auto-Match] WebUI addon for Oh My Keymint.`
 
-It is refreshed after install, shortly after every boot (`service.sh`), and whenever you open the WebUI or press Refresh status. The module manager can rewrite `module.prop` right after an install, so the line is also put back a few seconds later. If it does not show, run `cat /data/adb/omk_control/status.log` (one line about the last run) and `sh /data/adb/modules/omk_control/status.sh`. If a newer OMK release is found, a short `⬆️ OMK vX available` note is added.
+It is refreshed after install, shortly after every boot (`service.sh`), and whenever you open the WebUI or press Refresh status. The module manager can rewrite `module.prop` right after an install, so the line is also put back a few seconds later. If it does not show, run `cat /data/adb/omk_control/status.log` (one line about the last run) and `sh /data/adb/modules/omk_control/status.sh`. If a newer OMK release is found, a short `⬆️ OMK-update: vX` note is added (and `⬆️ WebUI-update: vX (channel)` for this addon, so the two cannot be mixed up).
 
 ### Update check
 
