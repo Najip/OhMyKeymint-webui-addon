@@ -27,7 +27,7 @@
   const MFR_URL = 'https://github.com/Najip/RKP-Mfr-Auto-Match';
   const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
-  const state = { selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
+  const state = { loading: { tee: true, pif: true }, selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
   const CHECK = '/data/adb/modules/omk_control/omk_check.sh';
   const PIF_CHECK = '/data/adb/modules/omk_control/pif_check.sh';
   const LINK_SH = '/data/adb/modules/omk_control/link.sh';
@@ -133,22 +133,71 @@
   const PROP_NAMES = ['ro.product.brand', 'ro.product.device', 'ro.product.name', 'ro.product.manufacturer', 'ro.product.model',
     'ro.serialno', 'ro.build.version.release', 'ro.build.version.security_patch', 'ro.vendor.build.security_patch',
     'ro.vendor.boot_security_patch', 'ro.boot.vbmeta.public_key_digest', 'ro.boot.vbmeta.digest'];
-  const PROPS_CMD = 'for k in ' + PROP_NAMES.join(' ') + '; do printf "%s=%s\\n" "$k" "$(getprop $k)"; done';
+  // One getprop call (one process) instead of one per property.
+  const PROPS_CMD = "getprop 2>/dev/null | grep -E '^\\[(" + PROP_NAMES.map((n) => n.replace(/\./g, '\\.')).join('|') + ")\\]'";
 
-  async function loadAll() {
-    const [c, i, o, pr, pf, lk, te] = await Promise.all([readFile(CFG), readFile(INJ), sh('sh ' + q(CHECK)), sh(PROPS_CMD), sh('sh ' + q(PIF_CHECK)), sh('sh ' + q(LINK_SH)), sh('sh ' + q(TEE_SH) + ' scan')]);
+  // ---- Loading is split so the first screen does not wait for the slow checks.
+  //  core  (one root shell, blocking): the two config files, this module's version, OMK's status, who owns OMK's WebUI link, the props.
+  //        Everything the Main tab needs for its first paint.
+  //  slow  (background, a spinner at the bottom right): other keystore injectors, the Play Integrity module check (the
+  //        slowest script). The cards that need them show up as soon as they are known.
+  //  Nothing here touches the internet: GitHub is only asked when you press a check button.
+  // Several commands in ONE root shell: every ksu.exec starts its own su, which is the expensive part. Each part is
+  // wrapped in markers so the output can be told apart again.
+  async function shParts(parts) {
+    const script = parts.map(([name, cmd]) => "printf '\\n@@OMK:" + name + "@@\\n'; { " + cmd + "\n} 2>/dev/null; printf '\\n@@OMK-RC:%s@@\\n' \"$?\"").join('\n');
+    const r = await sh(script);
+    const res = {};
+    const re = /\n@@OMK:(\w+)@@\n([\s\S]*?)\n@@OMK-RC:(\d+)@@\n/g;
+    const text = '\n' + r.out;
+    let m;
+    while ((m = re.exec(text))) res[m[1]] = { ok: m[3] === '0', out: m[2] };
+    return res;
+  }
+  const kvOf = (out) => { const m = {}; String(out || '').split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) m[l.slice(0, k)] = l.slice(k + 1).trim(); }); return m; };
+
+  // Background work with a small rotating icon at the bottom right while any of it is running.
+  let bgCount = 0;
+  function bgSpin() {
+    let el = document.getElementById('bgspin');
+    if (!el) { el = h('div', { id: 'bgspin', class: 'bg-spin', role: 'status', 'aria-label': t('app.loading') }); document.body.appendChild(el); }
+    el.style.display = bgCount > 0 ? 'block' : 'none';
+  }
+  function bg(promise) {
+    bgCount += 1; bgSpin();
+    const done = () => { bgCount = Math.max(0, bgCount - 1); bgSpin(); };
+    return Promise.resolve(promise).then((v) => { done(); return v; }, (e) => { done(); throw e; });
+  }
+  // Redraw once background data arrived, but never under the user's hands: not while a field has focus, and an open
+  // dialog or unsaved list is left alone (tried again a moment later).
+  let softTimer = null;
+  function softRender(tries) {
+    clearTimeout(softTimer);
+    const ae = document.activeElement;
+    const typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+    const unsaved = Array.from(document.querySelectorAll('.unsaved')).some((e) => e.textContent);
+    if ((typing || unsaved) && (tries || 0) < 20) { softTimer = setTimeout(() => softRender((tries || 0) + 1), 1500); return; }
+    render();
+  }
+
+  async function loadCore() {
+    const p = await shParts([
+      ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
+      ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
+      ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD],
+    ]);
+    const g = (k) => p[k] || { ok: false, out: '' };
     state.props = {};
-    if (pr.out) pr.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) state.props[l.slice(0, k)] = l.slice(k + 1).trim(); });
-    const sv = await sh("sed -n 's/^version=//p' /data/adb/modules/omk_control/module.prop | head -n 1");
-    state.selfVersion = (sv.ok && sv.out.trim()) || '?';
-    const sc = await sh("sed -n 's/^versionCode=//p' /data/adb/modules/omk_control/module.prop | head -n 1");
-    state.selfCode = (sc.ok && sc.out.trim()) || '';
-    state.cfg = c.text; state.cfgOk = c.ok;
-    state.inj = i.text; state.injOk = i.ok;
+    g('props').out.split('\n').forEach((l) => { const m = /^\[([^\]]+)\]: \[(.*)\]$/.exec(l); if (m) state.props[m[1]] = m[2].trim(); });
+    const ver = g('ver').out.replace(/\r/g, '').split('\n');
+    state.selfVersion = (ver.find((l) => l && !l.startsWith('code=')) || '').trim() || '?';
+    state.selfCode = ((ver.find((l) => l.startsWith('code=')) || '').slice(5)).trim();
+    state.cfg = g('cfg').ok ? g('cfg').out : ''; state.cfgOk = g('cfg').ok;
+    state.inj = g('inj').ok ? g('inj').out : ''; state.injOk = g('inj').ok;
+    const o = g('omk'), lk = g('link');
     state.omk = { status: 'error', reason: 'checkfail', version: '?', author: '?', running: false, config: false, disabled: false, mfr: 'missing', mfrVersion: '' };
     if (o.ok && /^OMK_STATE=/m.test(o.out)) {
-      const m = {};
-      o.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) m[l.slice(0, k)] = l.slice(k + 1).trim(); });
+      const m = kvOf(o.out);
       state.omk = { status: m.OMK_STATUS || 'missing', reason: m.OMK_REASON || '', version: m.OMK_VERSION || '?', author: m.OMK_AUTHOR || '?',
         running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
         mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '' };
@@ -156,28 +205,42 @@
     // Whose WebUI opens from the OhMyKeymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
     state.link = null;
     if (lk.ok && /^LINK_OMK=/m.test(lk.out)) {
-      const m = {};
-      lk.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) m[l.slice(0, k)] = l.slice(k + 1).trim(); });
+      const m = kvOf(lk.out);
       state.link = { omk: m.LINK_OMK === 'present', kind: m.LINK_KIND || 'none', want: m.LINK_WANT === '1',
         ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' }, selfRemoving: m.SELF_STATE === 'removing' };
     }
-    // Other keystore injectors (Tricky Store, TEESimulator, ...) that would fight with OhMyKeymint
+  }
+
+  // Other keystore injectors (Tricky Store, TEESimulator, ...) that would fight with OhMyKeymint
+  async function loadTee() {
+    const te = (await shParts([['tee', 'sh ' + q(TEE_SH) + ' scan']])).tee || { ok: false, out: '' };
     state.teeTA = te.ok && /^TEE_TA=1$/m.test(te.out);
     state.tee = (te.ok ? te.out : '').split('\n').filter((l) => l.startsWith('TEE_OTHER=')).map((l) => {
       const a = l.slice(10).split('|');
       return { id: a[0], name: a[1] || a[0], version: a[2] || '', on: a[3] === '1' };
     });
-    // Play Integrity provider (PIF Inject / PIF by KOWX712, Play Integrity Fork by osm0sis, ...) and Zygisk
+    state.loading.tee = false;
+  }
+  // Play Integrity provider (PIF Inject / PIF by KOWX712, Play Integrity Fork by osm0sis, ...) and Zygisk
+  async function loadPif() {
+    const pf = (await shParts([['pif', 'sh ' + q(PIF_CHECK)]])).pif || { ok: false, out: '' };
     state.pif = null;
     if (pf.ok && /^PIF_STATUS=/m.test(pf.out)) {
-      const m = {};
-      pf.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) m[l.slice(0, k)] = l.slice(k + 1).trim(); });
+      const m = kvOf(pf.out);
       const mods = pf.out.split('\n').filter((l) => l.startsWith('PIF_MOD=')).map((l) => {
         const a = l.slice(8).split('|');
         return { id: a[0], name: a[1] || a[0], version: a[2] || '', variant: a[3] || 'other', on: a[4] === '1', status: a[5] || 'inactive', reason: a[6] || '' };
       });
       state.pif = { status: m.PIF_STATUS, mods, conflict: m.PIF_CONFLICT || '', zygisk: m.ZYGISK_STATE === 'found' ? { name: m.ZYGISK_NAME || 'Zygisk', on: m.ZYGISK_ENABLED === '1' } : null };
     }
+    state.loading.pif = false;
+  }
+  const loadSlow = () => Promise.all([loadTee(), loadPif()]);
+
+  // Everything, waited for (used after an action, when the screen is redrawn right away).
+  async function loadAll() {
+    await loadCore();
+    await loadSlow();
   }
 
   async function restart(which) {
@@ -429,7 +492,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const p = line.split('|');
       return { pkg: p[0], type: p[1] || 'user', installTs: parseInt(p[2] || '0', 10) || 0, usedTs: parseInt(p[3] || '0', 10) || 0 };
     }).filter((a) => a.pkg);
-    const names = await loadLabels(appCache.map((a) => a.pkg));
+    const names = await bg(loadLabels(appCache.map((a) => a.pkg)));
     appCache.forEach((a) => { if (names[a.pkg]) a.label = names[a.pkg]; });
     return appCache;
   }
@@ -816,7 +879,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   // Play Integrity provider health: which module, whether it is on, whether a restart is still needed, Zygisk.
+  // A short "checking" row for something that is still loading in the background.
+  const checkingRow = () => h('div', { class: 'inline-load' }, h('span', { class: 'mini-spin', 'aria-hidden': 'true' }), t('app.checking'));
   function pifCard() {
+    if (state.loading.pif) return h('div', { class: 'card keep-active' }, h('div', { class: 'card-title' }, t('pif.title')), checkingRow());
     const p = state.pif;
     if (!p) return null;
     const EM = { active: '✅', restart: '🔄', inactive: '💤', missing: '🟡' };
@@ -1729,8 +1795,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(sbWarnCard(sbGate));
     wrap.appendChild(sbCard);
 
-    loadLib();
-    loadSources();
+    bg(loadLib());
+    bg(loadSources());
     return wrap;
   }
 
@@ -1850,6 +1916,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // KOWX712 and Play Integrity Fork by osm0sis) sits behind a big "Coming soon". Only the status line at the top works:
   // the built-in engine is off, and it says which installed provider is doing the job instead.
   function tabIntegrity() {
+    if (state.loading.pif) return h('div', { class: 'card keep-active' }, checkingRow());
     const p = state.pif;
     const nm = (m) => (['inject', 'main', 'fork'].includes(m.variant) ? t('pif.v.' + m.variant) : m.name);
     let status = t('pi.off.none');
@@ -1961,12 +2028,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     try { theme = localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { /* ignore */ }
     applyTheme(theme);
     applyStaticI18n();
-    try { await loadAll(); } finally {
-      // The page opens with a "Loading…" notice (index.html); it goes away as soon as the data is in, or if loading fails.
+    try { await loadCore(); } finally {
+      // The page opens with a "Loading…" notice (index.html); it goes away as soon as the first data is in, or if loading fails.
       const boot = document.getElementById('boot');
       if (boot && boot.parentNode) boot.parentNode.removeChild(boot);
     }
     render();
-    refreshManagerStatus();
+    // The rest loads while the page is already open (spinner at the bottom right), then the page is redrawn once.
+    // The manager's module description is refreshed last, it is not needed on screen.
+    bg(loadSlow().then(() => softRender()).then(() => refreshManagerStatus()));
   })();
 })();

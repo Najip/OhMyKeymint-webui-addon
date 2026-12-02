@@ -10,6 +10,10 @@ Nothing in this module needs a reboot to install or use. Config changes apply wi
 
 `customize.sh` swaps the WebUI into `/data/adb/modules/omk_control` through a staging folder (the old WebUI stays if the swap fails), writes `module.prop` last, then clears the manager's pending-update marker. If the live copy fails it says so and asks for a reboot instead. Same approach as RKP-Mfr-Auto-Match.
 
+## Opening the WebUI
+
+The first screen needs only one root shell: the two config files, this module's version, OhMyKeymint's status, the card link and a few system properties are read together, and the Main tab appears. The slower checks (other keystore injectors, the Play Integrity module check, app names, the keybox library) load after the page is open, with a small rotating icon at the bottom right; their cards show "Checking…" until then. Nothing is fetched from the internet while the WebUI opens: GitHub is only asked when you press a check or install button.
+
 ## What runs at boot
 
 The module has no native libraries and no mounts. Its boot script, `service.sh`, does four small things. It puts this WebUI back on the Oh My Keymint card if you linked it there (see below), it records which Play Integrity and Zygisk modules are switched on at boot (`pif_check.sh snapshot`, so the Main tab can tell when a restart is still needed), it waits for the boot to finish and refreshes the status line in the module description (`status.sh`, which only rewrites the `description=` line of this module's own `module.prop`). And it starts a small background monitor, `autotarget.sh`, for the **Add new apps automatically** switch (see below). Nothing else runs, and OMK itself is not touched.

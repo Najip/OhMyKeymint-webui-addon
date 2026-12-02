@@ -63,7 +63,9 @@ kind() {
   fi
 }
 
-prop() { sed -n "s/^$2=//p" "$1/module.prop" 2>/dev/null | head -n 1; }
+# Read one key from <dir>/module.prop with shell built-ins only (this runs while the WebUI opens).
+_CR=$(printf '\r')
+prop() { { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$2="*) _l=${_l#*=}; printf '%s\n' "${_l%"$_CR"}"; return 0 ;; esac; done < "$1/module.prop"; } 2>/dev/null; return 0; }
 
 dline() { sed -n 's/^description=//p' "$1" | head -n 1; }
 setdesc() {

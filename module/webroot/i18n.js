@@ -7,6 +7,7 @@
     en: {
       'app.title': 'OhMyKeymint-webui-addon',
       'app.loading': 'Loading…',
+      'app.checking': 'Checking…',
       'app.sub': 'WebUI addon for the original OhMyKeymint by James Clef (qwq233): edit target apps, trust values, device identity, filter and keyboxes.',
       'err.waitFirstStart': 'OMK has not created this file yet. Reboot so it starts once, then try again.',
       'tab.integrity': 'Play Integrity',
@@ -414,6 +415,7 @@
     zh: {
       'app.title': 'OhMyKeymint-webui-addon',
       'app.loading': '加载中…',
+      'app.checking': '检查中…',
       'app.sub': '原版 OhMyKeymint（作者 James Clef，qwq233）的 WebUI 附加模块：编辑目标应用、信任值、设备标识、过滤规则和密钥库。',
       'err.waitFirstStart': 'OMK 尚未创建此文件。请重启让它启动一次，然后再试。',
       'tab.integrity': 'Play Integrity',

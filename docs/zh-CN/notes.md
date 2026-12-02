@@ -10,6 +10,10 @@
 
 `customize.sh` 通过暂存文件夹把 WebUI 换入 `/data/adb/modules/omk_control`（换入失败时旧 WebUI 保留），最后写入 `module.prop`，然后清除管理器的待更新标记。如果实时复制失败，它会说明并改为要求重启。做法与 RKP-Mfr-Auto-Match 相同。
 
+## 打开 WebUI
+
+首屏只需要一个 root shell：两个配置文件、本模块版本、OhMyKeymint 状态、卡片链接和几个系统属性一起读取，然后主页立即显示。较慢的检查（其他密钥库注入器、Play Integrity 模块检查、应用名称、keybox 库）在页面打开后加载，右下角会显示一个旋转的小图标；在此之前相关卡片显示“检查中…”。打开 WebUI 时不会访问互联网：只有在你点击检查或安装按钮时才会询问 GitHub。
+
 ## 开机时运行的内容
 
 本模块没有原生库，也没有挂载。开机脚本 `service.sh` 做几件小事：如果你把本 WebUI 链接到了 Oh My Keymint 卡片（见下文），就把它放回去；记录开机时哪些 Play Integrity 和 Zygisk 模块是开启的（`pif_check.sh snapshot`，让主页能判断是否仍需重启）；等待开机完成后刷新模块描述中的状态行（`status.sh`，它只改写本模块自己 `module.prop` 中的 `description=` 一行）；并启动一个小型后台监控 `autotarget.sh`，用于“自动添加新应用”开关（见下文）。除此之外不运行任何东西，也不会触碰 OMK 本身。

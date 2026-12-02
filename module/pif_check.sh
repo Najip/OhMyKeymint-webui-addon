@@ -19,7 +19,9 @@ MODS="$ADB/modules"; UPD="$ADB/modules_update"
 SNAP="$ADB/omk_control/boot_modules.txt"
 BOOT=$(cat "${OMK_TEST_BOOTID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null)
 
-prop() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1 | tr -d '\r'; }
+# Read one key from a module.prop with shell built-ins only (no sed/head/tr processes: this runs while the WebUI opens).
+_CR=$(printf '\r')
+prop() { { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${_l#*=}; printf '%s\n' "${_l%"$_CR"}"; return 0 ;; esac; done < "$2"; } 2>/dev/null; return 0; }
 lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 
 is_pif() {
