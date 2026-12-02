@@ -1196,35 +1196,41 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return out;
   }
 
-  // StrongBox keybox notice (Keybox tab). Only on a phone that has StrongBox. Red until "I understand." is ticked and
-  // Dismiss is pressed (remembered in a file); after that it stays as a shorter yellow reminder, it never goes away.
-  function sbWarnCard() {
+  // StrongBox keybox notice (Keybox tab, right above the StrongBox section). Only on a phone that has StrongBox.
+  // Red until "I understand." is ticked and Dismiss is pressed (remembered in a file); after that it stays as a shorter
+  // yellow reminder that keeps the tick. In both states the StrongBox file picker and link import stay greyed out
+  // until the tick is ticked (every time the tab is opened); onGate(bool) tells the section whether it may be used.
+  function sbWarnCard(onGate) {
     const box = h('div');
+    let ticked = false;
+    onGate(false);
     sh('sb=0; case "$(pm has-feature android.hardware.strongbox_keystore 2>/dev/null || cmd package has-feature android.hardware.strongbox_keystore 2>/dev/null)" in *true*) sb=1;; esac; ' +
       '[ "$sb" = 0 ] && ls /vendor/etc/permissions /system/etc/permissions /odm/etc/permissions 2>/dev/null | grep -qi strongbox && sb=1; ' +
       'ack=0; [ -f ' + q(SB_ACK) + ' ] && ack=1; echo "SB=$sb ACK=$ack"').then((r) => {
-      if (!/SB=1/.test(r.out)) return;
+      if (!/SB=1/.test(r.out)) { onGate(true); return; }   // no StrongBox on this phone: nothing to confirm
       const draw = (acked) => {
         box.textContent = '';
-        if (acked) {
-          box.appendChild(h('div', { class: 'card sb-warn warn', role: 'note' },
-            h('div', { class: 'sb-warn-title' }, t('sbw.doneTitle')),
-            h('p', { class: 'note' }, t('sbw.done'))));
-          return;
-        }
         const cb = h('input', { type: 'checkbox', id: 'sbwAck' });
-        const btn = h('button', { class: 'btn', id: 'sbwDismiss', onclick: async () => {
+        cb.checked = ticked;
+        const btn = acked ? null : h('button', { class: 'btn', id: 'sbwDismiss', onclick: async () => {
           if (!cb.checked) return;
           const w = await sh('mkdir -p ' + q(HOME) + ' && touch ' + q(SB_ACK));
           if (w.ok) draw(true); else toast(w.err || t('err.noBridge'), true);
         } }, t('sbw.dismiss'));
-        btn.disabled = true;
-        cb.addEventListener('change', () => { btn.disabled = !cb.checked; });
-        box.appendChild(h('div', { class: 'card sb-warn bad', role: 'alert' },
-          h('div', { class: 'sb-warn-title' }, t('sbw.title')),
-          h('p', { class: 'note' }, t('sbw.body')),
-          h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('sbw.ack'))),
-          h('div', { class: 'actions' }, btn)));
+        if (btn) btn.disabled = !ticked;
+        cb.addEventListener('change', () => { ticked = cb.checked; if (btn) btn.disabled = !ticked; onGate(ticked); });
+        const ackRow = h('div', {}, h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('sbw.ack'))), h('p', { class: 'dim small-label' }, t('sbw.gate')));
+        if (acked) {
+          box.appendChild(h('div', { class: 'card sb-warn warn', role: 'note' },
+            h('div', { class: 'sb-warn-title' }, t('sbw.doneTitle')),
+            h('p', { class: 'note' }, t('sbw.done')), ackRow));
+        } else {
+          box.appendChild(h('div', { class: 'card sb-warn bad', role: 'alert' },
+            h('div', { class: 'sb-warn-title' }, t('sbw.title')),
+            h('p', { class: 'note' }, t('sbw.body')), ackRow,
+            h('div', { class: 'actions' }, btn)));
+        }
+        onGate(ticked);
       };
       draw(/ACK=1/.test(r.out));
     });
@@ -1565,13 +1571,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (await importTo('sb', txt, (seg || 'download') + (/\.xml$/i.test(seg) ? '' : '-url'))) sbUrlIn.value = '';
       } catch (e) { toast(String((e && e.message) || e), true); }
     }
+    const sbFileBtn = h('button', { class: 'btn small', onclick: () => sbFileIn.click() }, t('keybox.impFile'));
+    const sbUrlGo = h('button', { class: 'btn', onclick: sbImportUrl }, t('keybox.urlGo'));
+    const sbGate = (ok) => { [sbFileBtn, sbUrlGo, sbUrlIn].forEach((el) => { el.disabled = !ok; }); };
     const sbCard = h('div', { class: 'card sb-import' },
       h('div', { class: 'card-title' }, t('keybox.sbTitle')),
       h('p', { class: 'note' }, t('keybox.sbNote')),
       libDetails('sb', sbBox),
       h('div', { class: 'dim small-label' }, t('keybox.sbImportTitle')),
-      h('div', { class: 'presets' }, h('button', { class: 'btn small', onclick: () => sbFileIn.click() }, t('keybox.impFile')), sbFileIn),
-      h('div', { class: 'addrow' }, sbUrlIn, h('button', { class: 'btn', onclick: sbImportUrl }, t('keybox.urlGo'))));
+      h('div', { class: 'presets' }, sbFileBtn, sbFileIn),
+      h('div', { class: 'addrow' }, sbUrlIn, sbUrlGo));
     const pasteName = h('input', { type: 'text', placeholder: t('keybox.pasteName'), autocapitalize: 'off', spellcheck: 'false' });
     const pasteXml = h('textarea', { rows: '4', placeholder: t('keybox.paste'), spellcheck: 'false', autocapitalize: 'off', class: 'mono' });
 
@@ -1609,7 +1618,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       document.body.appendChild(overlay);
     }
 
-    wrap.appendChild(sbWarnCard());
     wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
       h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse));
@@ -1634,6 +1642,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (await importTo('tee', pasteXml.value, pasteName.value || 'pasted')) { pasteXml.value = ''; pasteName.value = ''; }
         } }, t('keybox.pasteGo')))),
       h('p', { class: 'note warn' }, t('keybox.srcWarn'))));
+    wrap.appendChild(sbWarnCard(sbGate));
     wrap.appendChild(sbCard);
 
     loadLib();

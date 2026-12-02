@@ -299,3 +299,5 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .sb-warn-ack { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; font-size: 14px; font-weight: 600; }
 .sb-warn-ack input { width: 20px; height: 20px; accent-color: var(--bad); flex: none; }
 .sb-warn .btn:disabled { opacity: 0.45; }
+.sb-import .btn:disabled, .sb-import input:disabled { opacity: 0.4; cursor: default; }
+.sb-warn.warn .sb-warn-ack input { accent-color: var(--warn); }

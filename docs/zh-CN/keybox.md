@@ -20,7 +20,7 @@ Keybox 会先保存到 `/data/adb/omk_control/keyboxes/` 下的库中，再应�
 
 可选，有自己的库和自己的导入（文件或链接）。在这里导入只会替换 StrongBox keybox，不会改动 TEE keybox。**移除（跟随 TEE）**会删除 StrongBox keybox，让 StrongBox 重新跟随 TEE。
 
-用途：在真正带有 StrongBox 芯片的手机上，应用可以请求 StrongBox 密钥，这类手机上的 Play Integrity 强完整性判定也需要有效的 StrongBox 证书链。此 keybox 用来应答这些请求；没有时 OMK 使用 TEE keybox。Duck Detector 等检测工具还会把 StrongBox 的应答与手机自身的声明进行比对。OMK 无法给没有 StrongBox 的手机添加它。Duck Detector（自 eltavine/Duck-Detector-Refactoring 的提交 cd5ffb3e 和 2392f7ae，2026 年 11 月下旬起）还会向声明支持 StrongBox 的手机请求 StrongBox 认证密钥，若证书链中没有任何中间证书的主题包含 StrongBox 就判为失败。普通的 TEE keybox 无法满足该检查；只有 keybox 自身的证书链确实是 StrongBox 证书链时，在此处添加才有用，否则不能解决。OMK 只加载你提供的有效文件，不会检查这一点。在支持 StrongBox 的手机上，Keybox 标签页会显示红色提示，直到你勾选「我已了解。」并点击「关闭」，之后它会保留为黄色提醒。这是通过阅读 Duck Detector 代码得出的，并未在所有手机上测试。
+用途：在真正带有 StrongBox 芯片的手机上，应用可以请求 StrongBox 密钥，这类手机上的 Play Integrity 强完整性判定也需要有效的 StrongBox 证书链。此 keybox 用来应答这些请求；没有时 OMK 使用 TEE keybox。Duck Detector 等检测工具还会把 StrongBox 的应答与手机自身的声明进行比对。OMK 无法给没有 StrongBox 的手机添加它。Duck Detector（自 eltavine/Duck-Detector-Refactoring 的提交 cd5ffb3e 和 2392f7ae，2026 年 11 月下旬起）还会向声明支持 StrongBox 的手机请求 StrongBox 认证密钥，若证书链中没有任何中间证书的主题包含 StrongBox 就判为失败。普通的 TEE keybox 无法满足该检查；只有 keybox 自身的证书链确实是 StrongBox 证书链时，在此处添加才有用，否则不能解决。OMK 只加载你提供的有效文件，不会检查这一点。在支持 StrongBox 的手机上，此区域正上方会显示提示：在你勾选「我已了解。」并点击「关闭」之前为红色，之后保留为黄色提醒。必须勾选（每次打开该标签页都要重新勾选），本区域的文件选择和链接导入才可使用，否则保持灰色。这是通过阅读 Duck Detector 代码得出的，并未在所有手机上测试。
 
 ## 自动清理
 
