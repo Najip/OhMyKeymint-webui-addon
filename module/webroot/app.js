@@ -1182,6 +1182,55 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return { wrap, label, pct, fill, cli };
   })();
   function progShow(on) { prog.wrap.style.display = on ? '' : 'none'; }
+
+  // ---- The update window: on top of everything while an update runs, like the "Coming soon" layer of the Play Integrity
+  // tab. The page stays visible behind it (faded) but cannot be touched. It holds the bar, the live output (scrollable),
+  // and, when the update is over, the notes and buttons. Made once and kept, so the bar keeps moving smoothly.
+  const updWin = (() => {
+    const notes = h('div', { class: 'upd-win-notes' });
+    const actions = h('div', { class: 'actions' });
+    const title = h('div', { class: 'card-title' });
+    const box = h('div', { class: 'upd-win', role: 'dialog', 'aria-modal': 'true' }, title, prog.wrap, notes, actions);
+    const wrap = h('div', { class: 'upd-overlay', style: 'display:none' }, box);
+    document.body.appendChild(wrap);
+    return { wrap, title, notes, actions };
+  })();
+  function updWinOpen(on) {
+    updWin.wrap.style.display = on ? '' : 'none';
+    document.querySelectorAll('body > .top, body > .container').forEach((el) => {
+      el.classList.toggle('upd-dim', on);
+      if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+    });
+  }
+  // Notes and buttons of the window, for the state the update is in (nothing while it runs: it cannot be stopped midway).
+  function renderUpdWin() {
+    updWin.title.textContent = t('upd.title');
+    updWin.notes.textContent = ''; updWin.actions.textContent = '';
+    const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); updWinOpen(false); render(); } }, t('btn.close'));
+    if (selfUi.busy) return;
+    if (selfUi.updated) {
+      if (selfUi.apply === 'reboot') {
+        updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.rebootNote')));
+        updWin.actions.appendChild(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+        updWin.actions.appendChild(closeBtn());
+      } else if (selfUi.count > 0) {
+        updWin.actions.appendChild(h('button', { class: 'btn primary', onclick: () => { closeManager(); } }, t('self.closeNow')));
+        updWin.actions.appendChild(h('button', { class: 'btn', onclick: () => { stopClose(); progSet(t('prog.notClosed'), 100, 'ok'); toast(t('self.closeCancelled'), false, 9000); renderUpdWin(); } }, t('btn.cancel')));
+      } else {
+        updWin.actions.appendChild(h('button', { class: 'btn primary', onclick: () => location.reload() }, t('self.reloadBtn')));
+        updWin.actions.appendChild(closeBtn());
+      }
+      return;
+    }
+    if (selfUi.failed) {
+      if (selfUi.conn) updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.connHint')));
+      else if (selfUi.failCount >= 2) {
+        updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.reportAsk', { n: selfUi.failCount })));
+        updWin.actions.appendChild(h('button', { class: 'btn primary', onclick: reportUpdateBug }, t('prog.reportBtn')));
+      } else updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.tryAgain')));
+      updWin.actions.appendChild(closeBtn());
+    }
+  }
   function progSet(text, percent, kind, slow) {
     prog.label.textContent = text;
     prog.pct.textContent = percent == null ? '' : Math.round(percent) + '%';
@@ -1209,7 +1258,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function startClose() {
     stopClose();
     selfUi.count = CLOSE_SECS;
-    render();   // once, for the Close now / Cancel buttons; the bar itself is only updated from here on
+    renderUpdWin();   // the Close now / Cancel buttons; the bar itself is only updated from here on
     const tick = (pct) => { progSet(t('prog.closing', { n: selfUi.count }), pct, 'ok', true); prog.pct.textContent = selfUi.count + 's'; };
     tick(100);
     requestAnimationFrame(() => tick((selfUi.count - 1) / CLOSE_SECS * 100));
@@ -1241,7 +1290,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     stopClose();
     selfUi.busy = true; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false;
     progCli(''); progShow(true); progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run');
-    render();
+    renderUpdWin(); updWinOpen(true);
     let phase = 'download', t0 = Date.now(), done = false;
     // While the download / install runs (one root shell), a second one reads the progress every 400 ms.
     const poll = async () => {
@@ -1295,7 +1344,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000);
         setTimeout(startClose, 900);
       }
-    } finally { done = true; selfUi.busy = false; render(); }
+    } finally { done = true; selfUi.busy = false; renderUpdWin(); render(); }
   }
   async function finalCli() {
     const r = await sh('cat ' + q(PROG_FILE) + ' 2>/dev/null | tail -n 200');
@@ -1320,35 +1369,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const actions = [];
     const notes = [];
     if (selfUi.updated) {
+      // the update window has the details; the card offers the next step again in case the window was closed
       if (selfUi.apply === 'reboot') {
         notes.push(h('p', { class: 'note warn' }, t('prog.rebootNote')));
         actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
-      } else if (selfUi.count > 0) {
-        actions.push(h('button', { class: 'btn primary', onclick: () => { closeManager(); } }, t('self.closeNow')));
-        actions.push(h('button', { class: 'btn', onclick: () => { stopClose(); progSet(t('prog.notClosed'), 100, 'ok'); toast(t('self.closeCancelled'), false, 9000); render(); } }, t('btn.cancel')));
       } else actions.push(h('button', { class: 'btn primary', onclick: () => location.reload() }, t('self.reloadBtn')));
+      actions.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     } else if (removing) {
       notes.push(h('p', { class: 'note warn' }, t('self.removingNote')));
       actions.push(h('button', { class: 'btn', onclick: async () => { await sh('sh ' + q(SELFUPD) + ' keep'); toast(t('self.kept')); await loadAll(); render(); } }, t('self.undo')));
       actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
     } else {
       if (ch !== 'release') notes.push(h('p', { class: 'note warn' }, t('upd.warn.' + ch)));
-      if (selfUi.failed && !selfUi.busy) {
-        if (selfUi.conn) notes.push(h('p', { class: 'note warn' }, t('prog.connHint')));
-        else if (selfUi.failCount >= 2) notes.push(h('div', { class: 'note warn' }, h('div', {}, t('prog.reportAsk', { n: selfUi.failCount })),
-          h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: reportUpdateBug }, t('prog.reportBtn')))));
-        else notes.push(h('p', { class: 'note warn' }, t('prog.tryAgain')));
-      }
+      if (selfUi.failed && !selfUi.busy) notes.push(h('p', { class: 'note warn' }, t('prog.failed', { why: selfUi.failed })));
       if (sl && sl.newer && sl.zip) actions.push(confirmBtn(t('self.update', { tag: sl.tag }), 'btn primary', () => installSelfUpdate(sl)));
       else if (sl && sl.newer) actions.push(h('button', { class: 'btn primary', onclick: () => openExternal(sl.url) }, t('omk.update')));
       actions.push(h('button', { class: 'btn', disabled: selfUi.busy ? 'disabled' : null, onclick: checkSelfUpdate }, t('omk.checkUpdate')));
+      if (selfUi.failed && !selfUi.busy) actions.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     }
     return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('upd.title')),
       h('div', { class: 'setting-desc' }, t('upd.desc')),
       h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
       h('div', { class: 'info-list' }, ...rows),
-      prog.wrap,
       ...notes,
       h('div', { class: 'actions' }, ...actions));
   }
