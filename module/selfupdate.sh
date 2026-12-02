@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Updates this module from a release zip. Used by the WebUI ("This module" card on the Main tab).
-# Usage: sh selfupdate.sh fetch <https url of the release zip> | install [zip] | remove | keep
+# Usage: sh selfupdate.sh fetch <https url of the release zip> [sha256 from GitHub] | install [zip] | remove | keep
 #   fetch   downloads the zip (only from this addon's own GitHub releases) and checks that it is this module
 #   install runs the manager's own installer on the zip (KernelSU, APatch or Magisk). The installer is told not to ask
 #           any volume key questions (marker file auto_update): it keeps what you chose before.
@@ -51,6 +51,16 @@ dl_get() {  # url out [accept]: 0 when the file arrived and is not empty
   rm -f "$2"; [ -n "$DL_ERR" ] || DL_ERR="no downloader"; return 1
 }
 
+# SHA-256 of a file (toybox or the root manager's busybox), empty when no tool is there.
+sha_of() {
+  for _s in sha256sum /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do
+    case "$_s" in sha256sum) command -v sha256sum >/dev/null 2>&1 || continue; _h=$(sha256sum "$1" 2>/dev/null) ;;
+      *) [ -x "$_s" ] || continue; _h=$("$_s" sha256sum "$1" 2>/dev/null) ;; esac
+    _h=${_h%% *}; [ ${#_h} -eq 64 ] && { echo "$_h"; return 0; }
+  done
+  return 1
+}
+
 is_ours() { [ -f "$1" ] && unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | grep -q '^id=omk_control$'; }
 
 manager() {
@@ -69,6 +79,18 @@ fetch() {
   DL_LOG="$PROG"
   dl_get "$1" "$ZIP" || { rm -f "$ZIP"; echo "! Download failed" >> "$PROG"; echo "UPD_DETAIL=$DL_ERR"; echo "UPD_RESULT=nodownload"; return 1; }
   echo "- Downloaded $(wc -c < "$ZIP" 2>/dev/null | tr -d ' ') bytes" >> "$PROG"
+  # Compare with the SHA-256 GitHub publishes for this file (passed in by the WebUI), when there is one.
+  want=$(printf '%s' "$2" | sed 's/^sha256://' | tr 'A-F' 'a-f')
+  if [ ${#want} -eq 64 ] && [ -z "$(printf '%s' "$want" | tr -d '0-9a-f')" ]; then
+    got=$(sha_of "$ZIP")
+    if [ -z "$got" ]; then echo "  (no sha256sum on this phone: checksum not checked)" >> "$PROG"
+    elif [ "$got" = "$want" ]; then echo "- SHA-256 matches GitHub: ${got%"${got#????????????????}"}..." >> "$PROG"
+    else
+      rm -f "$ZIP"
+      { echo "! SHA-256 does not match GitHub, the file was deleted"; echo "  GitHub:     $want"; echo "  downloaded: $got"; } >> "$PROG"
+      echo "UPD_DETAIL=checksum mismatch"; echo "UPD_RESULT=badhash"; return 1
+    fi
+  fi
   is_ours "$ZIP" || { rm -f "$ZIP"; echo "! The file is not this module (wrong or damaged zip)" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
   echo "- Checked: it is this module (id omk_control)" >> "$PROG"
   echo "UPD_ZIP=$ZIP"; echo "UPD_RESULT=ok"
@@ -106,7 +128,7 @@ install_zip() {
 }
 
 case "$1" in
-  fetch)   r=$(fetch "$2"); echo "$r"; dlog update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   install) r=$(install_zip "$2"); echo "$r"; dlog update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   remove)  [ -d "$LIVE" ] && : > "$LIVE/remove" && echo "UPD_RESULT=ok" || echo "UPD_RESULT=failed" ;;
   keep)    rm -f "$LIVE/remove"; echo "UPD_RESULT=ok" ;;

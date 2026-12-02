@@ -865,14 +865,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!rel) return { none: true };
       const cmp = V.isNewer(state.selfVersion, rel.tag_name, false);
       const a = assetOf(rel);
-      return { tag: String(rel.tag_name), url: rel.html_url || (REPO_URL + '/releases'), zip: a ? a.browser_download_url : '', size: (a && a.size) || 0, newer: cmp === true, comparable: cmp !== null };
+      return { tag: String(rel.tag_name), url: rel.html_url || (REPO_URL + '/releases'), zip: a ? a.browser_download_url : '', size: (a && a.size) || 0, sha: (a && a.digest) || '', newer: cmp === true, comparable: cmp !== null };
     };
     let canary = { none: true };
     const ci = V.canaryInfo(cj);
     if (ci) {
       const n = V.canaryNewer(state.selfCode, ci);
       const zip = String(ci.asset.browser_download_url || '').startsWith(dl) ? ci.asset.browser_download_url : '';
-      canary = { tag: ci.tag, url: cj.html_url || (REPO_URL + '/releases/tag/canary'), zip, size: ci.asset.size || 0, newer: n === null ? ci.tag !== state.selfVersion : n, comparable: n !== null };
+      canary = { tag: ci.tag, url: cj.html_url || (REPO_URL + '/releases/tag/canary'), zip, size: ci.asset.size || 0, sha: ci.asset.digest || '', newer: n === null ? ci.tag !== state.selfVersion : n, comparable: n !== null };
     }
     state.selfLatest = { release: mk(V.pickLatestFull(list)), pre: mk(V.pickLatestPre(list)), canary };
     await writeSelfNote();
@@ -1274,7 +1274,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     };
     try {
       const poller = poll();
-      let r = await sh('sh ' + q(SELFUPD) + ' fetch ' + q(sl.zip));
+      let r = await sh('sh ' + q(SELFUPD) + ' fetch ' + q(sl.zip) + (sl.sha ? ' ' + q(sl.sha) : ''));
       let res = selfResult(r.out);
       if (res !== 'ok') { done = true; await poller; await finalCli(); fail(res || r.err || '?', r.out); return; }
       phase = 'install'; t0 = Date.now();

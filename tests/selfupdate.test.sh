@@ -71,5 +71,11 @@ chk "progress: installer output streamed and kept in update.log" 'grep -q "insta
 chk "progress: installer failure says so" '[ "$(FAKE_RC=7 OMK_TEST_MANAGER="$T/bin/mgr3" val "$(FAKE_RC=7 OMK_TEST_MANAGER="$T/bin/mgr3" R install "$T/good.zip")")" = failed ] && grep -q "installer failed (exit code 7)" "$P"'
 FAKE_ZIP="$T/bad.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" >/dev/null
 chk "progress: wrong zip says so" 'grep -q "not this module" "$P"'
+# SHA-256 from GitHub: a match passes, a mismatch deletes the file and fails, no hash given still works
+H=$(sha256sum "$T/good.zip" | cut -d' ' -f1)
+chk "sha256 match passes and says so" '[ "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" "sha256:$H")")" = ok ] && grep -q "SHA-256 matches GitHub" "$P"'
+chk "sha256 mismatch fails, file deleted" '[ "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" "sha256:0000000000000000000000000000000000000000000000000000000000000000")")" = badhash ] && [ ! -f "$T/tmp/omk_control_update.zip" ] && grep -q "does not match GitHub" "$P"'
+chk "no hash given: still downloads" '[ "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD")")" = ok ]'
+chk "odd hash text is ignored, not run" '[ "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" "\$(reboot)")")" = ok ]'
 rm -rf "$T"
 exit $fail
