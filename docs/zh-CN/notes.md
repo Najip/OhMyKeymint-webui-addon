@@ -67,7 +67,7 @@ OMK 会在首次启动时自己创建 `config.toml` 和 `injector.toml`，并在
 
 ## 操作按钮（健康检查）
 
-本模块卡片上的 **操作** 按钮会对 Oh My Keymint 的配置做一次简短的健康检查（不是 Play Integrity 检查）。每项一行，✅ 通过、⚠️ 值得留意、❌ 失败、➖ 未使用：已安装 OhMyKeymint 且为原版、正在运行、配置文件、TEE keybox 完整、StrongBox keybox（可选）、没有其他已开启的密钥库注入模块、本 WebUI 位于 OhMyKeymint 卡片上、内置下载器、本模块自身文件，以及推荐搭配的 RKP-Mfr-Auto-Match。各项检查逐条显示，每秒一条。不会显示 keybox 内容。检查完成后会提示 10 秒后关闭（从此刻开始计时）并自动关闭（APatch 会自行关闭；在 KernelSU、KernelSU Next、SukiSU、Magisk 和 MMRL 上，若管理器仍在前台，会发送一次返回键）。点“关闭”或按返回键可立即关闭。
+本模块卡片上的 **操作** 按钮会对 Oh My Keymint 的配置做一次简短的健康检查（不是 Play Integrity 检查）。每项一行，✅ 通过、⚠️ 值得留意、❌ 失败、➖ 未使用：已安装 OhMyKeymint 且为原版、正在运行、配置文件、TEE keybox 完整、StrongBox keybox（可选；已设置时还会提示检测器仍可能标记它）、没有其他已开启的密钥库注入模块、本 WebUI 位于 OhMyKeymint 卡片上、内置下载器、本模块自身文件，以及推荐搭配的 RKP-Mfr-Auto-Match。各项检查逐条显示，每秒一条。不会显示 keybox 内容。检查完成后会提示 10 秒后关闭（从此刻开始计时）并自动关闭（APatch 会自行关闭；在 KernelSU、KernelSU Next、SukiSU、Magisk 和 MMRL 上，若管理器仍在前台，会发送一次返回键）。点“关闭”或按返回键可立即关闭。
 
 ## 下载
 
