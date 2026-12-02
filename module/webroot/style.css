@@ -258,10 +258,10 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .stepper { display: inline-flex; align-items: stretch; flex-shrink: 0; align-self: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt); overflow: hidden; }
 .stepper:focus-within { border-color: var(--accent); }
 .stepper.disabled { opacity: .45; }
-.step-btn { -webkit-appearance: none; appearance: none; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 18px; font-weight: 600; line-height: 1; width: 34px; padding: 0; cursor: pointer; }
+.step-btn { -webkit-appearance: none; appearance: none; height: 36px; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 18px; font-weight: 600; line-height: 1; width: 34px; padding: 0; cursor: pointer; }
 .step-btn:active { background: var(--accent-soft); }
 .step-btn:disabled { opacity: .4; cursor: default; }
-.stepper .step-val { width: 3ch; min-width: 0; border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--text); text-align: center; font: inherit; font-weight: 600; padding: 7px 6px; outline: none; }
+.stepper .step-val { box-sizing: border-box; width: 3ch; min-width: 0; height: 36px; border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--text); text-align: center; font: inherit; font-size: 15px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; padding: 0 4px; outline: none; }
 .stepper .step-val:focus { border-color: var(--border); }
 .self-log { max-height: 160px; overflow: auto; font-size: 11px; white-space: pre-wrap; margin: 8px 0 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
 
