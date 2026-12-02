@@ -748,7 +748,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const repo = REPO_URL.replace('https://github.com/', '');
     const V = window.OMKVer;
     let list;
-    try { list = await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=30'); } catch (e) { toast(t('omk.checkFailed'), true); return; }
+    try { list = await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=30'); } catch (e) { toast(t('omk.checkFailed') + ' (' + ((e && e.message) || '?') + ')', true); return; }
     let cj = null;
     try { cj = await ghJson('https://api.github.com/repos/' + repo + '/releases/tags/canary'); } catch (e) { cj = null; }
     const dl = 'https://github.com/' + repo + '/releases/download/';
