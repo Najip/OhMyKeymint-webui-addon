@@ -1710,9 +1710,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
       h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
-    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse));
-    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.libTitle')), h('p', { class: 'note' }, t('keybox.libNote')), libDetails('tee', teeBox)));
-    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.importTitle')),
+    const importCard = h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.importTitle')),
       h('div', { class: 'dim small-label' }, t('keybox.importLabel')),
       importStack('tee', null, fileIn),
       h('div', { class: 'dim small-label' }, t('keybox.srcTitle')),
@@ -1724,7 +1722,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async () => {
           if (await importTo('tee', pasteXml.value, pasteName.value || 'pasted')) { pasteXml.value = ''; pasteName.value = ''; }
         } }, t('keybox.pasteGo')))),
-      h('p', { class: 'note warn' }, t('keybox.srcWarn'))));
+      h('p', { class: 'note warn' }, t('keybox.srcWarn')));
+    wrap.appendChild(importCard);
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse));
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.libTitle')), h('p', { class: 'note' }, t('keybox.libNote')), libDetails('tee', teeBox)));
     wrap.appendChild(sbWarnCard(sbGate));
     wrap.appendChild(sbCard);
 
