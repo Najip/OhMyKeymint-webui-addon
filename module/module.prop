@@ -3,5 +3,5 @@ name=OhMyKeymint-webui-addon
 version=v0.1.1-pre.1
 versionCode=1
 author=Najip
-description=WebUI addon for OhMyKeymint. Installs fine even without OMK (greyed out until it is there).
+description=WebUI addon for OhMyKeymint. Installs fine even without OMK (greyed out until it is there). Press ▶️ Action for a health check.
 updateJson=https://raw.githubusercontent.com/Najip/OhMyKeymint-webui-addon/main/update.json

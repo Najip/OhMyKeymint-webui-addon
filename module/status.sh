@@ -39,12 +39,12 @@ otag="🧩 WebUI addon · $st · $mfr$extra"
 # While this WebUI is the default WebUI of the OhMyKeymint card, this module's own card has no WebUI (no Open button).
 # Its description then says so in one short line (no OMK version, that card shows its own) and points to the OMK card.
 # Keep SHORT_SEPARATE equal to the description in module.prop.
-SHORT_SEPARATE="WebUI addon for OhMyKeymint. Installs fine even without OMK (greyed out until it is there)."
+SHORT_SEPARATE="WebUI addon for OhMyKeymint. Installs fine even without OMK (greyed out until it is there). Press ▶️ Action for a health check."
 full="[$tag] $SHORT_SEPARATE"
 if [ -f "$HERE/link.sh" ]; then
   ls=$(sh "$HERE/link.sh" status 2>/dev/null)
   if [ "$(printf '%s\n' "$ls" | sed -n 's/^LINK_KIND=//p')" = ours ] && [ "$(printf '%s\n' "$ls" | sed -n 's/^LINK_WANT=//p')" = 1 ]; then
-    full="🔗 Default WebUI of OhMyKeymint (open it from that card) · $st · $mfr$extra"
+    full="🔗 Default WebUI of OhMyKeymint (open it from that card) · $st · $mfr$extra · Press ▶️ Action for a health check."
   fi
 fi
 tmp="$PROP.status.$$.tmp"
