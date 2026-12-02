@@ -860,18 +860,19 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     let cj = null;
     try { cj = await ghJson('https://api.github.com/repos/' + repo + '/releases/tags/canary'); } catch (e) { cj = null; }
     const dl = 'https://github.com/' + repo + '/releases/download/';
-    const zipOf = (rel) => { const a = (rel.assets || []).find((x) => /\.zip$/i.test(x.name || '') && String(x.browser_download_url || '').startsWith(dl)); return a ? a.browser_download_url : ''; };
+    const assetOf = (rel) => (rel.assets || []).find((x) => /\.zip$/i.test(x.name || '') && String(x.browser_download_url || '').startsWith(dl));
     const mk = (rel) => {
       if (!rel) return { none: true };
       const cmp = V.isNewer(state.selfVersion, rel.tag_name, false);
-      return { tag: String(rel.tag_name), url: rel.html_url || (REPO_URL + '/releases'), zip: zipOf(rel), newer: cmp === true, comparable: cmp !== null };
+      const a = assetOf(rel);
+      return { tag: String(rel.tag_name), url: rel.html_url || (REPO_URL + '/releases'), zip: a ? a.browser_download_url : '', size: (a && a.size) || 0, newer: cmp === true, comparable: cmp !== null };
     };
     let canary = { none: true };
     const ci = V.canaryInfo(cj);
     if (ci) {
       const n = V.canaryNewer(state.selfCode, ci);
       const zip = String(ci.asset.browser_download_url || '').startsWith(dl) ? ci.asset.browser_download_url : '';
-      canary = { tag: ci.tag, url: cj.html_url || (REPO_URL + '/releases/tag/canary'), zip, newer: n === null ? ci.tag !== state.selfVersion : n, comparable: n !== null };
+      canary = { tag: ci.tag, url: cj.html_url || (REPO_URL + '/releases/tag/canary'), zip, size: ci.asset.size || 0, newer: n === null ? ci.tag !== state.selfVersion : n, comparable: n !== null };
     }
     state.selfLatest = { release: mk(V.pickLatestFull(list)), pre: mk(V.pickLatestPre(list)), canary };
     await writeSelfNote();
@@ -1158,12 +1159,42 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   // ---- Updates (Settings): the same whether the WebUI is opened from this module's own card or from the OhMyKeymint card.
-  const selfUi = { busy: false, log: '', updated: '', apply: 'hot', count: 0 };
+  const selfUi = { busy: false, updated: '', apply: 'hot', count: 0, failed: '', failCount: 0, conn: false };
   // After a hot update the manager keeps showing its cached copy of the module. Closing the manager app lets it read the new
   // one when it is opened again, so a short countdown (cancellable) closes it. Only a known root manager is ever closed;
   // for anything else the WebUI just closes itself.
   const CLOSE_SECS = 8;
   const MANAGER_PKGS = ['me.weishu.kernelsu', 'com.rifsxd.ksunext', 'com.sukisu.ultra', 'me.bmax.apatch', 'com.topjohnwu.magisk', 'com.dergoogler.mmrl.wx', 'com.dergoogler.mmrl', 'io.github.a13e300.ksuwebui'];
+  const PROG_FILE = HOME + '/update.progress';
+  const ZIP_FILE = '/data/local/tmp/omk_control_update.zip';
+  const FAIL_KEY = 'omk_control_upd_failcount';
+
+  // ---- Progress: one bar (download 0-60 %, install 60-100 %, then the close countdown) and the live output under it.
+  // These nodes are made once and only updated, never rebuilt, so the bar moves smoothly (CSS transition) even when the
+  // rest of the page is drawn again.
+  const prog = (() => {
+    const label = h('span', { class: 'prog-label' });
+    const pct = h('span', { class: 'prog-pct' });
+    const fill = h('div', { class: 'prog-fill' });
+    const cli = h('pre', { class: 'mono prog-cli' });
+    const wrap = h('div', { class: 'prog', style: 'display:none' },
+      h('div', { class: 'prog-head' }, label, pct), h('div', { class: 'prog-bar' }, fill), cli);
+    return { wrap, label, pct, fill, cli };
+  })();
+  function progShow(on) { prog.wrap.style.display = on ? '' : 'none'; }
+  function progSet(text, percent, kind, slow) {
+    prog.label.textContent = text;
+    prog.pct.textContent = percent == null ? '' : Math.round(percent) + '%';
+    prog.wrap.className = 'prog' + (kind ? ' ' + kind : '');
+    prog.fill.style.transition = slow ? 'width 1s linear' : '';
+    prog.fill.style.width = Math.max(0, Math.min(100, percent || 0)) + '%';
+  }
+  function progCli(text) {
+    const atEnd = prog.cli.scrollTop + prog.cli.clientHeight >= prog.cli.scrollHeight - 8;
+    prog.cli.textContent = text || '';
+    if (atEnd) prog.cli.scrollTop = prog.cli.scrollHeight;
+  }
+
   let closeTimer = null;
   function stopClose() { if (closeTimer) { clearInterval(closeTimer); closeTimer = null; } selfUi.count = 0; }
   async function closeManager() {
@@ -1174,38 +1205,101 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (pkg && MANAGER_PKGS.includes(pkg)) { await sh('am force-stop ' + pkg); return; }
     try { if (window.ksu && typeof window.ksu.exit === 'function') window.ksu.exit(); else window.close(); } catch (e) { /* ignore */ }
   }
+  // The countdown lives in the bar: it empties second by second and the text counts down with it.
   function startClose() {
     stopClose();
     selfUi.count = CLOSE_SECS;
+    render();   // once, for the Close now / Cancel buttons; the bar itself is only updated from here on
+    const tick = (pct) => { progSet(t('prog.closing', { n: selfUi.count }), pct, 'ok', true); prog.pct.textContent = selfUi.count + 's'; };
+    tick(100);
+    requestAnimationFrame(() => tick((selfUi.count - 1) / CLOSE_SECS * 100));
     closeTimer = setInterval(() => {
       selfUi.count -= 1;
-      if (selfUi.count <= 0) { closeManager(); render(); return; }
-      render();
+      if (selfUi.count <= 0) { progSet(t('prog.closingNow'), 0, 'ok', true); closeManager(); return; }
+      tick((selfUi.count - 1) / CLOSE_SECS * 100);
     }, 1000);
   }
   const selfResult = (out) => ((out || '').match(/^UPD_RESULT=(.*)$/m) || [])[1] || '';
+
+  // Connection trouble (no internet, timeouts, GitHub server errors) is not a bug: it only asks to try again. Anything else
+  // that fails twice in a row asks the user to report it.
+  function isConnFail(res, detail) {
+    if (res !== 'nodownload' && res !== 'noapi') return false;
+    return /UnknownHost|Unable to resolve|timed? ?out|Timeout|ConnectException|SocketException|SSL|handshake|unreachable|Network|connection|refused|reset|HTTP 5\d\d|HTTP 429|bad address|could not resolve/i.test(detail || '') || !detail;
+  }
+  function failCount() { try { return parseInt(localStorage.getItem(FAIL_KEY) || '0', 10) || 0; } catch (e) { return 0; } }
+  function setFailCount(n) { try { if (n) localStorage.setItem(FAIL_KEY, String(n)); else localStorage.removeItem(FAIL_KEY); } catch (e) { /* ignore */ } }
+  async function reportUpdateBug() {
+    const r = await sh('sh ' + q(DBG_SH) + ' report');
+    const head = String(r.out || '').split('\nLOG_BEGIN')[0];
+    const log = 'Update failed ' + selfUi.failCount + ' times: ' + selfUi.failed + '\n\n' + (prog.cli.textContent || '');
+    openExternal(buildIssueUrl(head + '\nLOG_BEGIN\n' + log));
+  }
+
   async function installSelfUpdate(sl) {
     if (selfUi.busy) return;
-    selfUi.busy = true; selfUi.log = ''; selfUi.updated = ''; selfUi.apply = 'hot'; render();
+    stopClose();
+    selfUi.busy = true; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false;
+    progCli(''); progShow(true); progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run');
+    render();
+    let phase = 'download', t0 = Date.now(), done = false;
+    // While the download / install runs (one root shell), a second one reads the progress every 400 ms.
+    const poll = async () => {
+      while (!done) {
+        const r = await sh('for f in ' + q(ZIP_FILE + '.part') + ' ' + q(ZIP_FILE) + '; do [ -f "$f" ] && { echo "SIZE=$(wc -c < "$f")"; break; }; done; echo "@@"; cat ' + q(PROG_FILE) + ' 2>/dev/null | tail -n 200');
+        if (done) break;
+        const out = String(r.out || '');
+        const size = parseInt(((out.match(/^SIZE=\s*(\d+)/m) || [])[1]) || '0', 10);
+        progCli(out.split('@@\n').slice(1).join('@@\n').trimEnd());
+        if (phase === 'download') {
+          const p = sl.size > 0 ? Math.min(99, size / sl.size * 100) : 95 * (1 - Math.exp(-(Date.now() - t0) / 4000));
+          progSet(t('prog.downloading', { tag: sl.tag }) + (sl.size > 0 && size ? ' (' + (size / 1048576).toFixed(1) + ' / ' + (sl.size / 1048576).toFixed(1) + ' MB)' : ''), p * 0.6, 'run');
+        } else {
+          // the installer gives no percentage: creep towards 97 % while it runs, a little faster with every new line
+          const lines = (out.match(/\n/g) || []).length;
+          const p = 97 * (1 - Math.exp(-((Date.now() - t0) / 5000 + lines / 40)));
+          progSet(t('prog.installing'), 60 + p * 0.4, 'run');
+        }
+        await new Promise((res) => setTimeout(res, 400));
+      }
+    };
+    const fail = (res, out) => {
+      const detail = (String(out || '').match(/^UPD_DETAIL=(.*)$/m) || [])[1] || '';
+      selfUi.failed = res + (detail ? ': ' + detail : '');
+      selfUi.conn = isConnFail(res, detail);
+      selfUi.failCount = selfUi.conn ? failCount() : failCount() + 1;
+      setFailCount(selfUi.failCount);
+      progSet(t('prog.failed', { why: res }), parseFloat(prog.fill.style.width) || 0, 'bad');
+      toast(t('self.failed', { why: withDetail(res || '?', out, 'UPD') }), true, 9000);
+    };
     try {
-      toast(t('self.downloading', { tag: sl.tag }));
+      const poller = poll();
       let r = await sh('sh ' + q(SELFUPD) + ' fetch ' + q(sl.zip));
       let res = selfResult(r.out);
-      if (res !== 'ok') { toast(t('self.failed', { why: withDetail(res || r.err || '?', r.out, 'UPD') }), true, 9000); return; }
-      toast(t('self.installing'));
+      if (res !== 'ok') { done = true; await poller; await finalCli(); fail(res || r.err || '?', r.out); return; }
+      phase = 'install'; t0 = Date.now();
+      progSet(t('prog.installing'), 60, 'run');
       r = await sh('sh ' + q(SELFUPD) + ' install');
       res = selfResult(r.out);
-      const lg = await sh('tail -n 14 ' + q(HOME + '/update.log') + ' 2>/dev/null');
-      selfUi.log = (lg.out || '').trim();
-      if (res !== 'ok') { toast(t('self.failed', { why: withDetail(res || r.err || '?', r.out, 'UPD') }), true, 9000); return; }
+      done = true; await poller; await finalCli();
+      if (res !== 'ok') { fail(res || r.err || '?', r.out); return; }
+      setFailCount(0); selfUi.failCount = 0;
       await sh('rm -f /data/adb/omk_control/self_update.note; sh /data/adb/modules/omk_control/status.sh');
       selfUi.updated = sl.tag;
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
-      // Hot install: live now, reload the WebUI (reopen the manager if it still shows the old version).
-      // Reboot: the manager finishes the install at the next boot.
-      toast(t(selfUi.apply === 'reboot' ? 'self.doneReboot' : 'self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000);
-      if (selfUi.apply !== 'reboot') startClose();
-    } finally { selfUi.busy = false; render(); }
+      if (selfUi.apply === 'reboot') {
+        progSet(t('prog.doneReboot', { tag: sl.tag }), 100, 'ok');
+        toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
+      } else {
+        progSet(t('prog.doneHot', { tag: sl.tag }), 100, 'ok');
+        toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000);
+        setTimeout(startClose, 900);
+      }
+    } finally { done = true; selfUi.busy = false; render(); }
+  }
+  async function finalCli() {
+    const r = await sh('cat ' + q(PROG_FILE) + ' 2>/dev/null | tail -n 200');
+    if (r.out) progCli(String(r.out).trimEnd());
   }
   function updateCard() {
     const removing = !!(state.link && state.link.selfRemoving);
@@ -1226,11 +1320,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const actions = [];
     const notes = [];
     if (selfUi.updated) {
-      if (selfUi.apply === 'reboot') actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
-      else if (selfUi.count > 0) {
-        notes.push(h('p', { class: 'note' }, t('self.closing', { n: selfUi.count })));
+      if (selfUi.apply === 'reboot') {
+        notes.push(h('p', { class: 'note warn' }, t('prog.rebootNote')));
+        actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+      } else if (selfUi.count > 0) {
         actions.push(h('button', { class: 'btn primary', onclick: () => { closeManager(); } }, t('self.closeNow')));
-        actions.push(h('button', { class: 'btn', onclick: () => { stopClose(); toast(t('self.closeCancelled'), false, 9000); render(); } }, t('btn.cancel')));
+        actions.push(h('button', { class: 'btn', onclick: () => { stopClose(); progSet(t('prog.notClosed'), 100, 'ok'); toast(t('self.closeCancelled'), false, 9000); render(); } }, t('btn.cancel')));
       } else actions.push(h('button', { class: 'btn primary', onclick: () => location.reload() }, t('self.reloadBtn')));
     } else if (removing) {
       notes.push(h('p', { class: 'note warn' }, t('self.removingNote')));
@@ -1238,6 +1333,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
     } else {
       if (ch !== 'release') notes.push(h('p', { class: 'note warn' }, t('upd.warn.' + ch)));
+      if (selfUi.failed && !selfUi.busy) {
+        if (selfUi.conn) notes.push(h('p', { class: 'note warn' }, t('prog.connHint')));
+        else if (selfUi.failCount >= 2) notes.push(h('div', { class: 'note warn' }, h('div', {}, t('prog.reportAsk', { n: selfUi.failCount })),
+          h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: reportUpdateBug }, t('prog.reportBtn')))));
+        else notes.push(h('p', { class: 'note warn' }, t('prog.tryAgain')));
+      }
       if (sl && sl.newer && sl.zip) actions.push(confirmBtn(t('self.update', { tag: sl.tag }), 'btn primary', () => installSelfUpdate(sl)));
       else if (sl && sl.newer) actions.push(h('button', { class: 'btn primary', onclick: () => openExternal(sl.url) }, t('omk.update')));
       actions.push(h('button', { class: 'btn', disabled: selfUi.busy ? 'disabled' : null, onclick: checkSelfUpdate }, t('omk.checkUpdate')));
@@ -1247,9 +1348,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'setting-desc' }, t('upd.desc')),
       h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
       h('div', { class: 'info-list' }, ...rows),
-      selfUi.busy ? h('p', { class: 'note' }, t('self.working')) : null,
+      prog.wrap,
       ...notes,
-      selfUi.log ? h('pre', { class: 'mono self-log' }, selfUi.log) : null,
       h('div', { class: 'actions' }, ...actions));
   }
 

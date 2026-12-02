@@ -142,14 +142,16 @@ dl_get() {  # url out [accept]: 0 when the file arrived and is not empty
   DL_ERR=""
   for _t in $(dl_tools); do
     rm -f "$2"
+    [ -n "$DL_LOG" ] && echo "  trying ${_t##*/}..." >> "$DL_LOG"
     case "$_t" in
       dex)  _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1) ;;
       curl) _e=$(curl -fsSL --connect-timeout 15 --max-time 180 ${3:+-H "Accept: $3"} -o "$2" "$1" 2>&1) ;;
       wget) _e=$(wget -q -T 30 -O "$2" "$1" 2>&1) ;;
       *)    _e=$("$_t" wget -q -T 30 -O "$2" "$1" 2>&1) ;;
     esac
-    [ -s "$2" ] && return 0
+    [ -s "$2" ] && { [ -n "$DL_LOG" ] && echo "  ${_t##*/}: ok" >> "$DL_LOG"; return 0; }
     DL_ERR="$DL_ERR${DL_ERR:+; }${_t##*/}: $(printf '%s' "$_e" | grep -v '^DL_OK' | tail -n 1 | cut -c1-80)"
+    [ -n "$DL_LOG" ] && echo "  ${_t##*/} failed: $(printf '%s' "$_e" | grep -v '^DL_OK' | tail -n 1 | cut -c1-120)" >> "$DL_LOG"
   done
   rm -f "$2"; [ -n "$DL_ERR" ] || DL_ERR="no downloader"; return 1
 }

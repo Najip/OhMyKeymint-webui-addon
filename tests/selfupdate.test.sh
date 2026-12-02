@@ -61,5 +61,15 @@ chk "dl.jar downloads the file" '( DL_JAR="$T/dl.jar" DL_APP="$T/app_process" EX
 chk "dl.jar fails -> next tool, and the reason is kept" '( PATH="$T/only"; DL_JAR="$T/dl.jar" DL_APP="$T/app_process" EXPECT_JAR="$T/dl.jar" FAKE_ZIP="$T/good.zip" FAIL_DEX=1; export EXPECT_JAR FAKE_ZIP FAIL_DEX; . "$T/dl.sh"; dl_get "$GOOD" "$T/fb.zip" ) && [ -s "$T/fb.zip" ]'
 mkdir -p "$T/bare"; for c in rm sh cat cp grep tail cut; do ln -sf "$T/only/$c" "$T/bare/$c"; done
 chk "all fail -> DL_ERR names each tool" '[ -n "$( PATH="$T/bare"; DL_JAR="$T/dl.jar" DL_APP="$T/app_process" EXPECT_JAR="$T/dl.jar" FAIL_DEX=1; export EXPECT_JAR FAIL_DEX; . "$T/dl.sh"; dl_get "$GOOD" "$T/x.zip" || echo "$DL_ERR" | grep "dex: IOException: no route" )" ]'
+# live progress file for the WebUI
+P="$T/adb/omk_control/update.progress"
+FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" >/dev/null
+chk "progress: download steps written" 'grep -q "^- Downloading OhMyKeymint-webui-addon-v9.9.9.zip" "$P" && grep -q "^- Checked: it is this module" "$P"'
+printf '#!/bin/sh\necho "installer says hello"\nexit ${FAKE_RC:-0}\n' > "$T/bin/mgr3"; chmod +x "$T/bin/mgr3"
+OMK_TEST_MANAGER="$T/bin/mgr3" R install "$T/good.zip" >/dev/null
+chk "progress: installer output streamed and kept in update.log" 'grep -q "installer says hello" "$P" && grep -q "installer says hello" "$T/adb/omk_control/update.log" && grep -q "^- Done" "$P"'
+chk "progress: installer failure says so" '[ "$(FAKE_RC=7 OMK_TEST_MANAGER="$T/bin/mgr3" val "$(FAKE_RC=7 OMK_TEST_MANAGER="$T/bin/mgr3" R install "$T/good.zip")")" = failed ] && grep -q "installer failed (exit code 7)" "$P"'
+FAKE_ZIP="$T/bad.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" >/dev/null
+chk "progress: wrong zip says so" 'grep -q "not this module" "$P"'
 rm -rf "$T"
 exit $fail

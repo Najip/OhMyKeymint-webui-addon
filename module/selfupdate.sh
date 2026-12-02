@@ -14,6 +14,9 @@ dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d
 LIVE="$ADB/modules/omk_control"
 ZIP="$TMPD/omk_control_update.zip"
 LOG="$HOME_DIR/update.log"
+# Live progress for the WebUI (it reads this file while an update runs): what the downloader tries, then the installer's
+# own output as it comes. Kept after the update, so a failure can be read and reported.
+PROG="$HOME_DIR/update.progress"
 BASE="https://github.com/Najip/OhMyKeymint-webui-addon/releases/download/"
 
 # Downloader. Stock Android has no curl or wget for shell scripts, so the first choice is our own tiny downloader
@@ -34,14 +37,16 @@ dl_get() {  # url out [accept]: 0 when the file arrived and is not empty
   DL_ERR=""
   for _t in $(dl_tools); do
     rm -f "$2"
+    [ -n "$DL_LOG" ] && echo "  trying ${_t##*/}..." >> "$DL_LOG"
     case "$_t" in
       dex)  _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1) ;;
       curl) _e=$(curl -fsSL --connect-timeout 15 --max-time 180 ${3:+-H "Accept: $3"} -o "$2" "$1" 2>&1) ;;
       wget) _e=$(wget -q -T 30 -O "$2" "$1" 2>&1) ;;
       *)    _e=$("$_t" wget -q -T 30 -O "$2" "$1" 2>&1) ;;
     esac
-    [ -s "$2" ] && return 0
+    [ -s "$2" ] && { [ -n "$DL_LOG" ] && echo "  ${_t##*/}: ok" >> "$DL_LOG"; return 0; }
     DL_ERR="$DL_ERR${DL_ERR:+; }${_t##*/}: $(printf '%s' "$_e" | grep -v '^DL_OK' | tail -n 1 | cut -c1-80)"
+    [ -n "$DL_LOG" ] && echo "  ${_t##*/} failed: $(printf '%s' "$_e" | grep -v '^DL_OK' | tail -n 1 | cut -c1-120)" >> "$DL_LOG"
   done
   rm -f "$2"; [ -n "$DL_ERR" ] || DL_ERR="no downloader"; return 1
 }
@@ -58,21 +63,28 @@ manager() {
 fetch() {
   case "$1" in "$BASE"*.zip) ;; *) echo "UPD_RESULT=badurl"; return 1 ;; esac
   case "$1" in *[!A-Za-z0-9._/:+-]*) echo "UPD_RESULT=badurl"; return 1 ;; esac
-  rm -f "$ZIP"; mkdir -p "$TMPD"
-  [ -n "$(dl_tools)" ] || { echo "UPD_RESULT=nodownloader"; return 1; }
-  dl_get "$1" "$ZIP" || { rm -f "$ZIP"; echo "UPD_DETAIL=$DL_ERR"; echo "UPD_RESULT=nodownload"; return 1; }
-  is_ours "$ZIP" || { rm -f "$ZIP"; echo "UPD_RESULT=badzip"; return 1; }
+  rm -f "$ZIP" "$ZIP.part"; mkdir -p "$TMPD" "$HOME_DIR"
+  { echo "- Downloading ${1##*/}"; echo "  from ${1%/*}"; } > "$PROG"
+  [ -n "$(dl_tools)" ] || { echo "! No downloader found on this phone" >> "$PROG"; echo "UPD_RESULT=nodownloader"; return 1; }
+  DL_LOG="$PROG"
+  dl_get "$1" "$ZIP" || { rm -f "$ZIP"; echo "! Download failed" >> "$PROG"; echo "UPD_DETAIL=$DL_ERR"; echo "UPD_RESULT=nodownload"; return 1; }
+  echo "- Downloaded $(wc -c < "$ZIP" 2>/dev/null | tr -d ' ') bytes" >> "$PROG"
+  is_ours "$ZIP" || { rm -f "$ZIP"; echo "! The file is not this module (wrong or damaged zip)" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
+  echo "- Checked: it is this module (id omk_control)" >> "$PROG"
   echo "UPD_ZIP=$ZIP"; echo "UPD_RESULT=ok"
 }
 
 install_zip() {
   z="${1:-$ZIP}"
-  is_ours "$z" || { echo "UPD_RESULT=badzip"; return 1; }
-  m=$(manager); [ -n "$m" ] || { echo "UPD_RESULT=nomanager"; return 1; }
+  is_ours "$z" || { echo "! The file is not this module" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
+  m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
   : > "$HOME_DIR/auto_update"
-  rm -f "$HOME_DIR/install_state"
-  $m "$z" > "$LOG" 2>&1; rc=$?
+  rm -f "$HOME_DIR/install_state" "$HOME_DIR/update.rc"
+  echo "- Installing with ${m%% *}" >> "$PROG"
+  # the installer's output goes to update.log and, line by line, to the live progress file
+  { $m "$z" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
+  rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
   rm -f "$HOME_DIR/auto_update"
   [ "$z" = "$ZIP" ] && rm -f "$ZIP"
   if [ $rc -eq 0 ]; then
@@ -83,12 +95,14 @@ install_zip() {
     # Hot install: customize.sh finishes in the background (removes the manager's update marker and the staged copy).
     # Wait for that here, so closing the manager afterwards cannot cut it off.
     if [ "$st" = hot ]; then
+      echo "- Finishing the hot install..." >> "$PROG"
       n=0
       while { [ -f "$LIVE/update" ] || [ -d "$ADB/modules_update/omk_control" ]; } && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
     fi
+    if [ "$st" = hot ]; then echo "- Done: live now, no reboot needed" >> "$PROG"; else echo "- Done: reboot to finish" >> "$PROG"; fi
     echo "UPD_APPLY=$st"
     echo "UPD_RESULT=ok"
-  else echo "UPD_RESULT=failed"; return 1; fi
+  else echo "! The installer failed (exit code $rc), see the lines above" >> "$PROG"; echo "UPD_RESULT=failed"; return 1; fi
 }
 
 case "$1" in
