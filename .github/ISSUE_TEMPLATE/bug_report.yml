@@ -84,7 +84,7 @@ body:
     id: log
     attributes:
       label: Diagnostic / Debug log
-      description: Pre-filled by Report Issue in Settings, or paste it with the Copy button. Required.
+      description: Pre-filled by Report Issue in Settings (turn on the debug log first). Required.
       render: text
     validations:
       required: true

@@ -1047,8 +1047,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     });
   }
   // ---- Developer option (hidden), as in bindhosts: tap the OhMyKeymint status card on Main 5 times within 2 seconds.
-  // Not saved: it lasts until the WebUI is closed, and it is on by itself while the debug log switch is on.
-  // It shows "Save log to Download" in the Debug log card (greyed out until the debug log is on).
+  // Not saved: it lasts until the WebUI is closed. It shows the log viewer, Copy, Clear and "Save log to Download"
+  // (greyed out until the debug log is on) in the Debug log card. Everyone else reports through Report Issue.
   let devUnlocked = false, devTaps = 0, devTimer = null;
   function devTap() {
     devTaps += 1;
@@ -1110,16 +1110,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       devBusy = true; devSave.classList.add('locked');
       try { await saveDevLog(); await load(); } finally { devBusy = false; devSave.classList.toggle('locked', !sw.checked); }
     } }, t('dev.save'));
-    const devBox = h('div', { class: 'dev-box', style: devUnlocked ? '' : 'display:none' },
-      h('div', { class: 'setting-title' }, t('dev.title')),
-      h('small', { class: 'dim' }, t('dev.desc')),
-      devHint,
-      h('div', { class: 'actions' }, devSave));
+    let devBox = null;
     const load = async () => {
       const [st, tl] = await Promise.all([sh('sh ' + q(DBG_SH) + ' status'), sh('tail -n 100 ' + q(HOME + '/debug.log') + ' 2>/dev/null')]);
       const on = /^DBG_ON=1$/m.test(st.out);
       sw.checked = on; report.disabled = !on; hint.style.display = on ? 'none' : '';
-      devBox.style.display = devUnlocked || on ? '' : 'none';
       devSave.classList.toggle('locked', !on || devBusy); devSave.setAttribute('aria-disabled', on ? 'false' : 'true'); devHint.style.display = on ? 'none' : '';
       box.textContent = (tl.out || '').trim() || t('debug.empty');
       box.scrollTop = box.scrollHeight;
@@ -1140,14 +1135,22 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     } }, t('btn.openGithub'));
     const cancel = h('button', { class: 'btn', onclick: () => { confirm.style.display = 'none'; } }, t('btn.cancel'));
     confirm.appendChild(h('div', { class: 'actions' }, open, cancel));
+    // Everyone gets the switch, Capture Snapshot and Report Issue (the pre-filled GitHub form). Reading, copying and
+    // saving the log is for developers only (hidden option), so logs go to GitHub issues and not into chats.
+    devBox = h('div', { class: 'dev-box', style: devUnlocked ? '' : 'display:none' },
+      h('div', { class: 'setting-title' }, t('dev.title')),
+      h('small', { class: 'dim' }, t('dev.desc')),
+      devHint,
+      h('div', { class: 'actions' }, devSave, refresh, copy, clear),
+      box);
     load();
     return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('debug.title')),
       h('div', { class: 'setting-row' },
         h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('debug.enable')), h('small', {}, t('debug.desc'))),
         h('label', { class: 'switch' }, sw, h('span', { class: 'slider' }))),
-      h('div', { class: 'actions' }, capture, report, refresh, copy, clear),
-      hint, confirm, box,
+      h('div', { class: 'actions' }, capture, report),
+      hint, confirm,
       devBox);
   }
 
