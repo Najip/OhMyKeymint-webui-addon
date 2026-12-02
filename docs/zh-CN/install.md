@@ -1,6 +1,6 @@
 # 安装
 
-[README](../../README.zh-CN.md) · [English](../install.md) · **简体中文** · [Bahasa Indonesia](../id/install.md)
+[README](../../README.zh-CN.md) · [English](../install.md) · **简体中文**
 
 ## 要求
 

@@ -1,6 +1,6 @@
 # OhMyKeymint-webui-addon
 
-[English](README.md) | **简体中文** | [Bahasa Indonesia](README.id.md)
+[English](README.md) | **简体中文**
 
 **原版** [Oh My Keymint](https://github.com/qwq233/OhMyKeymint)（OMK，作者 qwq233，模块作者 James Clef）的 KernelSU WebUI 附加模块。它是独立模块：只读写 OMK 自己的配置文件，在首页和模块管理器中显示 OMK 状态，并支持热安装（无需重启）。
 
@@ -26,7 +26,7 @@
 | [说明](docs/zh-CN/notes.md) | 安全说明、重启、热安装、开机时运行的内容 |
 | [构建与发布](docs/zh-CN/build.md) | CI、发布、测试 |
 
-也提供 [English](docs/install.md) 和 [Bahasa Indonesia](docs/id/install.md) 版本。
+也提供 [English](docs/install.md) 版本。
 
 ## 致谢
 

@@ -1,6 +1,6 @@
 # 状态
 
-[README](../../README.zh-CN.md) · [English](../status.md) · **简体中文** · [Bahasa Indonesia](../id/status.md)
+[README](../../README.zh-CN.md) · [English](../status.md) · **简体中文**
 
 同一个状态会显示在三个地方：刷入时、主页标签（第一个标签）顶部的大卡片，以及模块管理器。
 

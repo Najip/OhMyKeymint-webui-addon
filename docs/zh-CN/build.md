@@ -1,6 +1,6 @@
 # 构建与发布
 
-[README](../../README.zh-CN.md) · [English](../build.md) · **简体中文** · [Bahasa Indonesia](../id/build.md)
+[README](../../README.zh-CN.md) · [English](../build.md) · **简体中文**
 
 可刷入的模块在 `module/`，CI 脚本在 `.github/`。本地构建：`./build.sh` 生成 `OhMyKeymint-webui-addon-<version>.zip`。
 

@@ -1,6 +1,6 @@
 # Keybox
 
-[README](../README.md) · **English** · [简体中文](zh-CN/keybox.md) · [Bahasa Indonesia](id/keybox.md)
+[README](../README.md) · **English** · [简体中文](zh-CN/keybox.md)
 
 OMK reads `/data/misc/keystore/omk/keybox.xml` (TEE) and optionally `/data/misc/keystore/omk/keybox_strongbox.xml` (StrongBox, added upstream in qwq233/OhMyKeymint@24f0c8c "allow to set separate strongbox keybox"). Without the StrongBox file, StrongBox follows the TEE keybox. OMK watches both files and reloads on change.
 

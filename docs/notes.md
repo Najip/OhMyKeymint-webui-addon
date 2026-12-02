@@ -1,6 +1,6 @@
 # Notes
 
-[README](../README.md) · **English** · [简体中文](zh-CN/notes.md) · [Bahasa Indonesia](id/notes.md)
+[README](../README.md) · **English** · [简体中文](zh-CN/notes.md)
 
 ## Reboots
 

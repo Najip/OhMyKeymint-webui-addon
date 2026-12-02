@@ -1,6 +1,6 @@
 # OhMyKeymint-webui-addon
 
-**English** | [简体中文](README.zh-CN.md) | [Bahasa Indonesia](README.id.md)
+**English** | [简体中文](README.zh-CN.md)
 
 A small KernelSU WebUI addon for the **original** [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK) by qwq233 (module author: James Clef). It is a separate module: it only reads and writes OMK's own config files, shows OMK's status on the first page and in the module manager, and installs hot (no reboot).
 
@@ -27,7 +27,7 @@ Found a problem? In the WebUI open **Settings > Debug log > Report Issue**: it o
 | [Build and release](docs/build.md) | CI, releases, tests |
 | [Submit to a module list](docs/submit.md) | Preparing for the KernelSU Modules Repo and the KernelSU Next list (English) |
 
-Also available in [简体中文](docs/zh-CN/install.md) and [Bahasa Indonesia](docs/id/install.md).
+Also available in [简体中文](docs/zh-CN/install.md).
 
 ## Credits
 

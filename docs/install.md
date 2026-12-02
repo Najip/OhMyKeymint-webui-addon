@@ -1,6 +1,6 @@
 # Install
 
-[README](../README.md) · **English** · [简体中文](zh-CN/install.md) · [Bahasa Indonesia](id/install.md)
+[README](../README.md) · **English** · [简体中文](zh-CN/install.md)
 
 ## Requirement
 

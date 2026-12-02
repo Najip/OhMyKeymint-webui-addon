@@ -1,6 +1,6 @@
 # 说明
 
-[README](../../README.zh-CN.md) · [English](../notes.md) · **简体中文** · [Bahasa Indonesia](../id/notes.md)
+[README](../../README.zh-CN.md) · [English](../notes.md) · **简体中文**
 
 ## 重启
 

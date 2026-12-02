@@ -1,6 +1,6 @@
 # 标签页
 
-[README](../../README.zh-CN.md) · [English](../tabs.md) · **简体中文** · [Bahasa Indonesia](../id/tabs.md)
+[README](../../README.zh-CN.md) · [English](../tabs.md) · **简体中文**
 
 本附加模块编辑 `/data/misc/keystore/omk/config.toml`（信任、设备身份）和 `/data/misc/keystore/omk/injector.toml`（scoop 目标列表、过滤、拦截）。注释和界面不认识的键会被保留。每次保存都会在 `/data/adb/omk_control/backup` 中生成带时间戳的备份。
 

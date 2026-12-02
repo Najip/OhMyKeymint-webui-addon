@@ -1,6 +1,6 @@
 # Tabs
 
-[README](../README.md) · **English** · [简体中文](zh-CN/tabs.md) · [Bahasa Indonesia](id/tabs.md)
+[README](../README.md) · **English** · [简体中文](zh-CN/tabs.md)
 
 The addon edits `/data/misc/keystore/omk/config.toml` (trust, device identity) and `/data/misc/keystore/omk/injector.toml` (scoop target list, filter, intercept). Comments and keys the UI does not know about are kept. Every save makes a timestamped backup in `/data/adb/omk_control/backup`.
 

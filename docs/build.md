@@ -1,6 +1,6 @@
 # Build and release
 
-[README](../README.md) · **English** · [简体中文](zh-CN/build.md) · [Bahasa Indonesia](id/build.md)
+[README](../README.md) · **English** · [简体中文](zh-CN/build.md)
 
 The flashable module lives in `module/`, CI scripts in `.github/`. Local build: `./build.sh` gives `OhMyKeymint-webui-addon-<version>.zip`.
 

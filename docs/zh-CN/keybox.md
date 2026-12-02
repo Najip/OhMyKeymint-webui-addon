@@ -1,6 +1,6 @@
 # Keybox
 
-[README](../../README.zh-CN.md) · [English](../keybox.md) · **简体中文** · [Bahasa Indonesia](../id/keybox.md)
+[README](../../README.zh-CN.md) · [English](../keybox.md) · **简体中文**
 
 OMK 读取 `/data/misc/keystore/omk/keybox.xml`（TEE）以及可选的 `/data/misc/keystore/omk/keybox_strongbox.xml`（StrongBox，上游在 qwq233/OhMyKeymint@24f0c8c「allow to set separate strongbox keybox」中加入）。没有 StrongBox 文件时，StrongBox 跟随 TEE keybox。OMK 监视这两个文件，变化时自动重新加载。
 

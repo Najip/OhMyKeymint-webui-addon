@@ -1,6 +1,6 @@
 # Status
 
-[README](../README.md) · **English** · [简体中文](zh-CN/status.md) · [Bahasa Indonesia](id/status.md)
+[README](../README.md) · **English** · [简体中文](zh-CN/status.md)
 
 The same state is shown in three places: while flashing, in the big card at the top of the Main tab (the first tab), and in the module manager.
 
