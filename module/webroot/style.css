@@ -156,6 +156,12 @@ textarea.mono { font-size: 12.5px; }
 .app-item .badges { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-start; }
 .app-item .badges .pill { flex: 0 0 auto; width: auto; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 12px; }
+.import-stack { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }
+.import-row { display: flex; align-items: center; gap: 10px; }
+.import-btn { display: inline-flex; align-items: center; gap: 7px; min-width: 128px; }
+.import-btn .imp-ic { display: inline-flex; flex-shrink: 0; }
+.import-btn .imp-ic svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.imp-note { font-size: 12px; font-weight: 600; color: var(--accent); }
 .addrow { display: flex; gap: 8px; margin: 8px 0; }
 .addrow .btn { flex-shrink: 0; }
 .unsaved { color: var(--warn); font-size: 12px; font-weight: 600; align-self: center; }

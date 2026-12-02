@@ -1006,7 +1006,31 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   // ---- Updates (Settings): the same whether the WebUI is opened from this module's own card or from the OhMyKeymint card.
-  const selfUi = { busy: false, log: '', updated: '', apply: 'hot' };
+  const selfUi = { busy: false, log: '', updated: '', apply: 'hot', count: 0 };
+  // After a hot update the manager keeps showing its cached copy of the module. Closing the manager app lets it read the new
+  // one when it is opened again, so a short countdown (cancellable) closes it. Only a known root manager is ever closed;
+  // for anything else the WebUI just closes itself.
+  const CLOSE_SECS = 8;
+  const MANAGER_PKGS = ['me.weishu.kernelsu', 'com.rifsxd.ksunext', 'com.sukisu.ultra', 'me.bmax.apatch', 'com.topjohnwu.magisk', 'com.dergoogler.mmrl.wx', 'com.dergoogler.mmrl', 'io.github.a13e300.ksuwebui'];
+  let closeTimer = null;
+  function stopClose() { if (closeTimer) { clearInterval(closeTimer); closeTimer = null; } selfUi.count = 0; }
+  async function closeManager() {
+    stopClose();
+    const r = await sh('dumpsys window 2>/dev/null | grep -m1 mCurrentFocus');
+    const m = /([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\//.exec((r && r.out) || '');
+    const pkg = m ? m[1] : '';
+    if (pkg && MANAGER_PKGS.includes(pkg)) { await sh('am force-stop ' + pkg); return; }
+    try { if (window.ksu && typeof window.ksu.exit === 'function') window.ksu.exit(); else window.close(); } catch (e) { /* ignore */ }
+  }
+  function startClose() {
+    stopClose();
+    selfUi.count = CLOSE_SECS;
+    closeTimer = setInterval(() => {
+      selfUi.count -= 1;
+      if (selfUi.count <= 0) { closeManager(); render(); return; }
+      render();
+    }, 1000);
+  }
   const selfResult = (out) => ((out || '').match(/^UPD_RESULT=(.*)$/m) || [])[1] || '';
   async function installSelfUpdate(sl) {
     if (selfUi.busy) return;
@@ -1027,7 +1051,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
       // Hot install: live now, reload the WebUI (reopen the manager if it still shows the old version).
       // Reboot: the manager finishes the install at the next boot.
-      toast(t(selfUi.apply === 'reboot' ? 'self.doneReboot' : 'self.doneHot', { tag: sl.tag }), false, 9000);
+      toast(t(selfUi.apply === 'reboot' ? 'self.doneReboot' : 'self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000);
+      if (selfUi.apply !== 'reboot') startClose();
     } finally { selfUi.busy = false; render(); }
   }
   function updateCard() {
@@ -1050,7 +1075,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const notes = [];
     if (selfUi.updated) {
       if (selfUi.apply === 'reboot') actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
-      else actions.push(h('button', { class: 'btn primary', onclick: () => location.reload() }, t('self.reloadBtn')));
+      else if (selfUi.count > 0) {
+        notes.push(h('p', { class: 'note' }, t('self.closing', { n: selfUi.count })));
+        actions.push(h('button', { class: 'btn primary', onclick: () => { closeManager(); } }, t('self.closeNow')));
+        actions.push(h('button', { class: 'btn', onclick: () => { stopClose(); toast(t('self.closeCancelled'), false, 9000); render(); } }, t('btn.cancel')));
+      } else actions.push(h('button', { class: 'btn primary', onclick: () => location.reload() }, t('self.reloadBtn')));
     } else if (removing) {
       notes.push(h('p', { class: 'note warn' }, t('self.removingNote')));
       actions.push(h('button', { class: 'btn', onclick: async () => { await sh('sh ' + q(SELFUPD) + ' keep'); toast(t('self.kept')); await loadAll(); render(); } }, t('self.undo')));
@@ -1594,16 +1623,44 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (await importTo('sb', txt, (seg || 'download') + (/\.xml$/i.test(seg) ? '' : '-url'))) sbUrlIn.value = '';
       } catch (e) { toast(String((e && e.message) || e), true); }
     }
+    // Import buttons: stacked top to bottom, each with an icon (own drawings; static strings only).
+    const IMP_ICON = {
+      repo: '<svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1 .5 9.5H7z"/><path d="M12 11v6m0 0l-2.5-2.5M12 17l2.5-2.5"/></svg>',
+      file: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
+      aosp: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
+    };
+    // One row: a compact button, and (when given) a short note to the right of it, outside the button.
+    function impBtn(icon, label, onclick, note) {
+      const ic = h('span', { class: 'imp-ic', 'aria-hidden': 'true' });
+      ic.innerHTML = IMP_ICON[icon];
+      return h('div', { class: 'import-row' },
+        h('button', { class: 'btn small import-btn', onclick }, ic, h('span', {}, label)),
+        note ? h('span', { class: 'imp-note' }, note) : null);
+    }
+    // The three ways to bring in a keybox, for one slot (tee or sb): Repo (recommended), File, AOSP.
+    function importStack(slot, guard, fileInput) {
+      const go = (fn) => () => { if (guard && !guard()) return; fn(); };
+      return h('div', { class: 'import-stack' },
+        impBtn('repo', t('keybox.impRepo'), go(() => openRepo(slot)), t('keybox.impRecommended')),
+        impBtn('file', t('keybox.impFile'), go(() => fileInput.click())),
+        impBtn('aosp', t('keybox.impAosp'), go(async () => {
+          let text = '';
+          try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
+          if (!text) { toast(t('keybox.badXml'), true); return; }
+          await importTo(slot, text, 'aosp');
+        })),
+        fileInput);
+    }
     // Locked controls are greyed but still tappable (a disabled element gets no tap), so a tap can say why nothing happens.
     let sbLocked = true;
     const sbNeedTick = () => { toast(t('sbw.needTick'), true); };
-    const sbFileBtn = h('button', { class: 'btn small', onclick: () => { if (sbLocked) sbNeedTick(); else sbFileIn.click(); } }, t('keybox.impFile'));
+    const sbStack = importStack('sb', () => { if (sbLocked) { sbNeedTick(); return false; } return true; }, sbFileIn);
     const sbUrlGo = h('button', { class: 'btn', onclick: () => { if (sbLocked) sbNeedTick(); else sbImportUrl(); } }, t('keybox.urlGo'));
     sbUrlIn.addEventListener('focus', () => { if (sbLocked) { sbUrlIn.blur(); sbNeedTick(); } });
     sbUrlIn.addEventListener('click', () => { if (sbLocked) sbNeedTick(); });
     const sbGate = (ok) => {
       sbLocked = !ok;
-      [sbFileBtn, sbUrlGo, sbUrlIn].forEach((el) => { el.classList.toggle('sb-locked', sbLocked); el.setAttribute('aria-disabled', sbLocked ? 'true' : 'false'); });
+      [...sbStack.querySelectorAll('.import-btn'), sbUrlGo, sbUrlIn].forEach((el) => { el.classList.toggle('sb-locked', sbLocked); el.setAttribute('aria-disabled', sbLocked ? 'true' : 'false'); });
       sbUrlIn.readOnly = sbLocked;
     };
     const sbCard = h('div', { class: 'card sb-import' },
@@ -1611,7 +1668,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('p', { class: 'note' }, t('keybox.sbNote')),
       libDetails('sb', sbBox),
       h('div', { class: 'dim small-label' }, t('keybox.sbImportTitle')),
-      h('div', { class: 'presets' }, sbFileBtn, sbFileIn),
+      h('div', { class: 'dim small-label' }, t('keybox.importLabel')),
+      sbStack,
       h('div', { class: 'addrow' }, sbUrlIn, sbUrlGo));
     const pasteName = h('input', { type: 'text', placeholder: t('keybox.pasteName'), autocapitalize: 'off', spellcheck: 'false' });
     const pasteXml = h('textarea', { rows: '4', placeholder: t('keybox.paste'), spellcheck: 'false', autocapitalize: 'off', class: 'mono' });
@@ -1626,7 +1684,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       } catch (e) { toast(String((e && e.message) || e), true); }
     }
     // Public repository page (same handshake protocol as Tricky Addon). The keybox lands in the library.
-    function openRepo() {
+    function openRepo(slot) {
       const overlay = h('div', { class: 'repo-overlay' });
       const iframe = h('iframe', { class: 'repo-frame', src: REPO_KB_URL, allow: 'clipboard-read *; clipboard-write *' });
       let timer = null;
@@ -1639,7 +1697,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (ev.data.type === 'download' && typeof ev.data.url === 'string') {
           stop();
           toast(t('keybox.fetching'));
-          kbFetch(ev.data.url).then((txt) => importTo('tee', txt, 'repo'))
+          kbFetch(ev.data.url).then((txt) => importTo(slot || 'tee', txt, 'repo'))
             .catch((e) => toast(String((e && e.message) || e), true));
         }
       }
@@ -1655,15 +1713,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.activeTitle')), inUse));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.libTitle')), h('p', { class: 'note' }, t('keybox.libNote')), libDetails('tee', teeBox)));
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.importTitle')),
-      h('div', { class: 'presets' },
-        h('button', { class: 'btn', onclick: () => fileIn.click() }, t('keybox.impFile')),
-        h('button', { class: 'btn', onclick: async () => {
-          let text = '';
-          try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
-          if (!text) { toast(t('keybox.badXml'), true); return; }
-          await importTo('tee', text, 'aosp');
-        } }, t('keybox.impAosp')),
-        h('button', { class: 'btn', onclick: openRepo }, t('keybox.impRepo')), fileIn),
+      h('div', { class: 'dim small-label' }, t('keybox.importLabel')),
+      importStack('tee', null, fileIn),
       h('div', { class: 'dim small-label' }, t('keybox.srcTitle')),
       h('small', { class: 'dim' }, t('keybox.srcNote')),
       srcList, srcEditor,
@@ -1865,10 +1916,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     nav.textContent = '';
     TABS.forEach(([id]) => nav.appendChild(h('button', { class: id === active ? 'on' : '', onclick: () => { active = id; render(); } }, t('tab.' + id))));
     nav.scrollLeft = keepX;
-    // OMK status at the right of the title: short, one pill
+    // OMK status at the right of the title: one short pill, only when something needs attention (nothing while it is active)
     const hs = document.getElementById('hstat');
     hs.textContent = '';
-    if (state.omk) {
+    if (state.omk && state.omk.status !== 'active') {
       const st = state.omk.status;
       const kind = { active: 'ok', restart: 'info', inactive: 'info', missing: 'warn', error: 'bad' }[st] || 'info';
       hs.appendChild(h('span', { class: 'pill ' + kind }, (OMK_EMOJI[st] || OMK_EMOJI.error) + ' ' + t('omk.st.' + st)));

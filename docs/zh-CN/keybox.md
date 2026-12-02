@@ -9,6 +9,7 @@ OMK 读取 `/data/misc/keystore/omk/keybox.xml`（TEE）以及可选的 `/data/m
 Keybox 会先保存到 `/data/adb/omk_control/keyboxes/` 下的库中，再应用。思路与 TEESimulator 相同：从列表中选择，而不是在输入框里输入。
 
 - **每次导入都会立即替换 TEE keybox**（文件、链接、已保存的来源、仓库页面、AOSP、粘贴文本）：keybox 先保存到库，再一步应用。已过期、不完整或无法读取的只会保存，并提示原因；仍可用**用于 TEE**按钮应用。
+- **导入：** 按钮从上到下竖排，每个带图标：**从仓库导入**（旁边写有“推荐”）、**从文件导入**、**从 AOSP 导入**。下面是已保存的来源、链接和粘贴文本。
 - 来源：AOSP（内置）、公共 keybox 仓库（[keybox.kowx712.cc](https://keybox.kowx712.cc)，在应用内打开）、你自己的 https 来源、本地文件或粘贴文本。
 - **来源**（类似 Tricky Addon 的自定义来源）：来源是返回 keybox 的链接（纯 XML、base64 或 hex）。**Addon 链接**为内置；**+ 添加来源**可保存你自己的（名称和 https 链接，最多 20 个，保存在 `/data/adb/omk_control/keybox_sources.json`）。点按某个来源即可导入它的 keybox；铅笔图标用于编辑或删除。临时链接请用**从链接导入**输入框。
 - 同名会替换旧副本；库中已有相同内容（名称不同）的 keybox 不会重复保存。
@@ -18,7 +19,7 @@ Keybox 会先保存到 `/data/adb/omk_control/keyboxes/` 下的库中，再应�
 
 ## StrongBox
 
-可选，有自己的库和自己的导入（文件或链接）。在这里导入只会替换 StrongBox keybox，不会改动 TEE keybox。**移除（跟随 TEE）**会删除 StrongBox keybox，让 StrongBox 重新跟随 TEE。
+可选，有自己的库和自己的导入（与上面相同的三个竖排按钮：**从仓库导入**、**从文件导入**、**从 AOSP 导入**，另加链接导入）。在这里导入只会替换 StrongBox keybox，不会改动 TEE keybox。**移除（跟随 TEE）**会删除 StrongBox keybox，让 StrongBox 重新跟随 TEE。
 
 用途：在真正带有 StrongBox 芯片的手机上，应用可以请求 StrongBox 密钥，这类手机上的 Play Integrity 强完整性判定也需要有效的 StrongBox 证书链。此 keybox 用来应答这些请求；没有时 OMK 使用 TEE keybox。Duck Detector 等检测工具还会把 StrongBox 的应答与手机自身的声明进行比对。OMK 无法给没有 StrongBox 的手机添加它。Duck Detector（自 eltavine/Duck-Detector-Refactoring 的提交 cd5ffb3e 和 2392f7ae，2026 年 11 月下旬起）还会向声明支持 StrongBox 的手机请求 StrongBox 认证密钥，若证书链中没有任何中间证书的主题包含 StrongBox 就判为失败。普通的 TEE keybox 无法满足该检查；只有 keybox 自身的证书链确实是 StrongBox 证书链时，在此处添加才有用，否则不能解决。OMK 只加载你提供的有效文件，不会检查这一点。在支持 StrongBox 的手机上，此区域正上方会显示提示：在你勾选「我已了解。」并点击「关闭」之前为红色，之后保留为黄色提醒。必须勾选（每次打开该标签页都要重新勾选），本区域的文件选择和链接导入才可使用，否则保持灰色，点击时会提示先勾选。这是通过阅读 Duck Detector 代码得出的，并未在所有手机上测试。
 
