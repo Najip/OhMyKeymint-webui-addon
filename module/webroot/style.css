@@ -315,3 +315,7 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .inline-load { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 13px; padding: 6px 0; }
 .mini-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent, var(--text)); animation: boot-spin .8s linear infinite; flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) { .bg-spin, .mini-spin { animation-duration: 3s; } }
+
+/* hidden developer options (Settings > Debug log) */
+.dev-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.btn.locked { opacity: .45; }

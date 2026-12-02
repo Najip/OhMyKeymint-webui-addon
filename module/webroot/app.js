@@ -1,6 +1,13 @@
 /* OhMyKeymint-webui-addon - WebUI for OhMyKeymint (config.toml / injector.toml) */
 (function () {
   'use strict';
+  // Timings of this WebUI session and the last script errors, for the hidden "Save log to Download" (developer options).
+  const perf = [];
+  const perfMark = (name, ms) => { perf.push([name, Math.round(ms)]); };
+  const jsErrors = [];
+  const noteErr = (s) => { jsErrors.push(new Date().toISOString().slice(11, 19) + ' ' + s); if (jsErrors.length > 30) jsErrors.shift(); };
+  window.addEventListener('error', (e) => noteErr((e && e.message) + ' @' + (e && e.filename ? String(e.filename).split('/').pop() : '') + ':' + (e && e.lineno)));
+  window.addEventListener('unhandledrejection', (e) => noteErr('promise: ' + String((e && e.reason && (e.reason.message || e.reason)) || '?')));
 
   const T = window.Toml;
   const I = window.I18n;
@@ -235,7 +242,8 @@
     }
     state.loading.pif = false;
   }
-  const loadSlow = () => Promise.all([loadTee(), loadPif()]);
+  const timed = (name, p) => { const t0 = performance.now(); return Promise.resolve(p).then((v) => { perfMark(name, performance.now() - t0); return v; }); };
+  const loadSlow = () => Promise.all([timed('background: other keystore injectors (tee_setup.sh scan)', loadTee()), timed('background: Play Integrity check (pif_check.sh)', loadPif())]);
 
   // Everything, waited for (used after an action, when the screen is redrawn right away).
   async function loadAll() {
@@ -492,7 +500,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const p = line.split('|');
       return { pkg: p[0], type: p[1] || 'user', installTs: parseInt(p[2] || '0', 10) || 0, usedTs: parseInt(p[3] || '0', 10) || 0 };
     }).filter((a) => a.pkg);
-    const names = await bg(loadLabels(appCache.map((a) => a.pkg)));
+    const names = await bg(timed('app names (ksu.getPackagesInfo)', loadLabels(appCache.map((a) => a.pkg))));
     appCache.forEach((a) => { if (names[a.pkg]) a.label = names[a.pkg]; });
     return appCache;
   }
@@ -753,6 +761,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'hero-label' }, (OMK_EMOJI[st] || OMK_EMOJI.error) + ' ' + t('omk.st.' + st)),
         h('div', { class: 'hero-sub' }, detail)),
       glyph);
+    hero.addEventListener('click', devTap);
 
     const yes = (v) => t(v ? 'omk.yes' : 'omk.no');
     const present = st !== 'missing';
@@ -1032,16 +1041,81 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       document.body.removeChild(ta); resolve(ok);
     });
   }
+  // ---- Developer option (hidden), as in bindhosts: tap the OhMyKeymint status card on Main 5 times within 2 seconds.
+  // Not saved: it lasts until the WebUI is closed, and it is on by itself while the debug log switch is on.
+  // It shows "Save log to Download" in the Debug log card (greyed out until the debug log is on).
+  let devUnlocked = false, devTaps = 0, devTimer = null;
+  function devTap() {
+    devTaps += 1;
+    clearTimeout(devTimer);
+    devTimer = setTimeout(() => { devTaps = 0; }, 2000);
+    if (devTaps < 5) return;
+    devTaps = 0;
+    if (devUnlocked) { toast(t('dev.already')); return; }
+    devUnlocked = true;
+    toast(t('dev.on'));
+  }
+  // Each check run on its own, timed from here (includes starting the root shell, as the WebUI sees it).
+  async function measure(cmd) { const t0 = performance.now(); const r = await sh(cmd); return [Math.round(performance.now() - t0), r.ok]; }
+  async function saveDevLog() {
+    toast(t('dev.measuring'));
+    const L = [];
+    L.push('--- WebUI ---');
+    L.push('addon version: ' + state.selfVersion + ' (code ' + (state.selfCode || '?') + ')');
+    L.push('user agent: ' + navigator.userAgent);
+    L.push('screen: ' + window.innerWidth + 'x' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + 'x, language ' + (navigator.language || '?') + ', ui ' + I.getLang());
+    L.push('bridge: exec=' + (typeof ksu !== 'undefined' && !!ksu.exec) + ' getPackagesInfo=' + (typeof ksu !== 'undefined' && typeof ksu.getPackagesInfo === 'function') + ' exit=' + (typeof ksu !== 'undefined' && typeof ksu.exit === 'function'));
+    L.push('OMK: ' + JSON.stringify(state.omk));
+    L.push('link: ' + JSON.stringify(state.link));
+    L.push('');
+    L.push('--- timings of this session (ms since the WebUI was opened, or duration) ---');
+    perf.forEach(([n, ms]) => L.push('  ' + n + ': ' + ms));
+    L.push('');
+    L.push('--- measured now, each in its own root shell (ms) ---');
+    const runs = [];
+    for (let i = 0; i < 3; i++) runs.push((await measure('true'))[0]);
+    L.push('  empty root shell (3 runs): ' + runs.join(', '));
+    const one = [['omk_check.sh', 'sh ' + q(CHECK)], ['link.sh status', 'sh ' + q(LINK_SH)], ['tee_setup.sh scan', 'sh ' + q(TEE_SH) + ' scan'],
+      ['pif_check.sh', 'sh ' + q(PIF_CHECK)], ['status.sh', 'sh /data/adb/modules/omk_control/status.sh'], ['getprop (filtered)', PROPS_CMD],
+      ['cat config.toml', 'cat ' + q(CFG) + ' >/dev/null'], ['cat injector.toml', 'cat ' + q(INJ) + ' >/dev/null']];
+    for (const [n, c] of one) { const [ms, ok] = await measure(c); L.push('  ' + n + ': ' + ms + (ok ? '' : ' (failed)')); }
+    const t0 = performance.now(); await loadCore(); L.push('  first data again (1 root shell): ' + Math.round(performance.now() - t0));
+    L.push('');
+    L.push('--- WebUI script errors (last 30) ---');
+    L.push(jsErrors.length ? jsErrors.join('\n') : '  none');
+    const r = await sh('sh ' + q(DBG_SH) + ' export ' + q(b64(L.join('\n'))));
+    const f = ((r.out || '').match(/^EXPORT_FILE=(.*)$/m) || [])[1];
+    if (f) toast(t('dev.saved', { file: f.replace(/^\/(sdcard|storage\/emulated\/0)\//, '') }), false, 9000);
+    else toast(t('dev.failed', { why: (r.err || r.out || '?').trim().slice(0, 80) }), true);
+    return f;
+  }
+
   function debugCard() {
     const box = h('div', { class: 'log-box' }, t('debug.empty'));
     const sw = h('input', { type: 'checkbox' });
     const report = h('button', { class: 'btn primary', disabled: 'disabled' }, t('btn.report'));
     const hint = h('p', { class: 'note' }, t('debug.reportHint'));
     const confirm = h('div', { class: 'note warn', style: 'display:none' }, h('div', {}, t('debug.reportWarn')));
+    // Developer options: Save log to Download stays greyed out (still tappable, to say why) until the debug log is on.
+    let devBusy = false;
+    const devHint = h('p', { class: 'note' }, t('dev.needLog'));
+    const devSave = h('button', { class: 'btn primary locked', 'aria-disabled': 'true', onclick: async () => {
+      if (!sw.checked) { toast(t('dev.needLog'), true); return; }
+      if (devBusy) return;
+      devBusy = true; devSave.classList.add('locked');
+      try { await saveDevLog(); await load(); } finally { devBusy = false; devSave.classList.toggle('locked', !sw.checked); }
+    } }, t('dev.save'));
+    const devBox = h('div', { class: 'dev-box', style: devUnlocked ? '' : 'display:none' },
+      h('div', { class: 'setting-title' }, t('dev.title')),
+      h('small', { class: 'dim' }, t('dev.desc')),
+      devHint,
+      h('div', { class: 'actions' }, devSave));
     const load = async () => {
       const [st, tl] = await Promise.all([sh('sh ' + q(DBG_SH) + ' status'), sh('tail -n 100 ' + q(HOME + '/debug.log') + ' 2>/dev/null')]);
       const on = /^DBG_ON=1$/m.test(st.out);
       sw.checked = on; report.disabled = !on; hint.style.display = on ? 'none' : '';
+      devBox.style.display = devUnlocked || on ? '' : 'none';
+      devSave.classList.toggle('locked', !on || devBusy); devSave.setAttribute('aria-disabled', on ? 'false' : 'true'); devHint.style.display = on ? 'none' : '';
       box.textContent = (tl.out || '').trim() || t('debug.empty');
       box.scrollTop = box.scrollHeight;
     };
@@ -1068,7 +1142,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('debug.enable')), h('small', {}, t('debug.desc'))),
         h('label', { class: 'switch' }, sw, h('span', { class: 'slider' }))),
       h('div', { class: 'actions' }, capture, report, refresh, copy, clear),
-      hint, confirm, box);
+      hint, confirm, box,
+      devBox);
   }
 
   // ---- Updates (Settings): the same whether the WebUI is opened from this module's own card or from the OhMyKeymint card.
@@ -2028,14 +2103,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     try { theme = localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { /* ignore */ }
     applyTheme(theme);
     applyStaticI18n();
-    try { await loadCore(); } finally {
+    perfMark('WebUI script started', performance.now());
+    try { await timed('first data (1 root shell: config, version, OMK, link, props)', loadCore()); } finally {
       // The page opens with a "Loading…" notice (index.html); it goes away as soon as the first data is in, or if loading fails.
       const boot = document.getElementById('boot');
       if (boot && boot.parentNode) boot.parentNode.removeChild(boot);
     }
     render();
+    perfMark('first screen drawn', performance.now());
     // The rest loads while the page is already open (spinner at the bottom right), then the page is redrawn once.
     // The manager's module description is refreshed last, it is not needed on screen.
-    bg(loadSlow().then(() => softRender()).then(() => refreshManagerStatus()));
+    bg(loadSlow().then(() => { softRender(); perfMark('everything loaded', performance.now()); }).then(() => refreshManagerStatus()));
   })();
 })();

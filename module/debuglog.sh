@@ -10,6 +10,12 @@
 #              PIF=) and, after LOG_BEGIN, the end of the log.
 #   clear      deletes the log.
 #   log        adds one line when the switch is on (used by the other scripts).
+#   export <base64 text>
+#              (developer options in the WebUI) makes a snapshot and writes one text file to the Download folder: the
+#              WebUI's own part (timings, errors; passed in as base64), the whole debug log, the updater and installer
+#              output, the module's file list, and what the phone still has from before the switch was on (filtered
+#              logcat since boot, processes, auto-target log), so no reboot is needed. Prints EXPORT_FILE=<path>.
+#              Never keybox, config or target contents.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 HOME_DIR="$ADB/omk_control"
 LOG="$HOME_DIR/debug.log"
@@ -67,7 +73,65 @@ snapshot() {
   trim
 }
 
+export_log() {
+  dir="${OMK_TEST_DOWNLOAD:-/sdcard/Download}"
+  mkdir -p "$dir" 2>/dev/null
+  EXF="$dir/omk-webui-addon-log-$(date '+%Y%m%d-%H%M%S' 2>/dev/null).txt"
+  snapshot
+  {
+    echo "=== OhMyKeymint-webui-addon log, $(stamp) ==="
+    echo "module: $(prop version "$MODS/omk_control/module.prop") (code $(prop versionCode "$MODS/omk_control/module.prop")), device: $(device_line)"
+    echo "root: $(root_manager)"
+    echo ""
+    [ -n "$1" ] && printf '%s' "$1" | base64 -d 2>/dev/null
+    echo ""
+    echo ""
+    for n in debug.log update.log tee_setup.log; do
+      echo "--- $n ---"
+      if [ -s "$HOME_DIR/$n" ]; then cat "$HOME_DIR/$n"; else echo "(empty or missing)"; fi
+      echo ""
+    done
+    # Things that were not written to the debug log because the switch was off until now (boot, earlier actions):
+    # taken from what the phone still has, so no reboot is needed for a complete picture.
+    echo "--- debug switch ---"
+    if [ -f "$FLAG" ]; then echo "on since $(date -r "$FLAG" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '?'); actions before that are not in debug.log, see logcat below"; else echo "off"; fi
+    echo "boot completed: $(gp sys.boot_completed), uptime: $(cut -d' ' -f1 /proc/uptime 2>/dev/null)s"
+    echo ""
+    echo "--- auto target ---"
+    echo "monitor: $(sh "$D/autotarget.sh" status 2>/dev/null), switch: $(cat "$HOME_DIR/auto_target" 2>/dev/null || echo on)"
+    [ -s "$HOME_DIR/auto_target.log" ] && tail -n 30 "$HOME_DIR/auto_target.log"
+    echo ""
+    echo "--- processes (keymint, omk, monitor) ---"
+    ps -A -o PID,PPID,USER,NAME 2>/dev/null | grep -iE 'keymint|omk|inotifyd|autotarget' | grep -v grep
+    echo ""
+    echo "--- OMK folders (names and sizes only) ---"
+    ls -la "$ADB/omk" 2>/dev/null || echo "(no $ADB/omk)"
+    ls -la "$CFGDIR" 2>/dev/null || echo "(no $CFGDIR)"
+    echo ""
+    echo "--- logcat since boot, filtered (OMK, keystore, root manager, Zygisk, Play Integrity), last 400 lines ---"
+    if [ -n "$OMK_TEST_LOGCAT" ]; then cat "$OMK_TEST_LOGCAT"; else logcat -d -b main,system,crash -v threadtime 2>/dev/null; fi \
+      | grep -iE 'omk|ohmykeymint|keymint|keystore|ksud|kernelsu|apatch|magisk|zygisk|playintegrity|pif|omk_control' | tail -n 400
+    echo ""
+    echo "--- state files ---"
+    for n in install_state link_omk link_after_omk debug_log self_update.note; do [ -e "$HOME_DIR/$n" ] && echo "$n: $(cat "$HOME_DIR/$n" 2>/dev/null | head -n 3 | tr '\n' ' ')"; done
+    echo ""
+    echo "--- module folder ---"
+    ls -la "$MODS/omk_control" 2>/dev/null
+    ls -la "$ADB/modules_update/omk_control" 2>/dev/null && echo "(an update is staged)"
+    echo "=== end ==="
+  } > "$EXF" 2>/dev/null
+  if [ -s "$EXF" ]; then
+    chmod 0644 "$EXF" 2>/dev/null
+    # let the gallery / file pickers see it right away
+    am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$EXF" >/dev/null 2>&1
+    echo "EXPORT_FILE=$EXF"; echo "DBG_RESULT=ok"
+  else
+    rm -f "$EXF" 2>/dev/null; echo "DBG_RESULT=failed"
+  fi
+}
+
 case "$1" in
+  export)   export_log "$2" ;;
   on)       mkdir -p "$HOME_DIR"; : > "$FLAG"; add "$(stamp) debug log: on"; echo "DBG_RESULT=ok" ;;
   off)      add "$(stamp) debug log: off"; rm -f "$FLAG"; echo "DBG_RESULT=ok" ;;
   status)   echo "DBG_ON=$([ -f "$FLAG" ] && echo 1 || echo 0)"; echo "DBG_LINES=$( [ -f "$LOG" ] && wc -l < "$LOG" || echo 0)" ;;

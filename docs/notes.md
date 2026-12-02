@@ -60,6 +60,12 @@ OMK creates `config.toml` and `injector.toml` itself on its first start and puts
 
 Off by default. While the switch is on, the helper scripts note what they do (link, keystore injector, update, install) in `/data/adb/omk_control/debug.log`; the log is kept small (about 200 KB). **Capture Snapshot** adds a block of diagnostics even with the switch off: module versions, device and ROM, root manager, the OhMyKeymint state, other keystore engines and whether they are on, the link state, the Play Integrity provider, whether the phone reports StrongBox, and the **names and sizes** of OhMyKeymint's files. It never contains file contents: no keybox, no target list. **Refresh**, **Copy** and **Clear** work on the log. **Report Issue** (needs the switch on) makes a snapshot and opens the GitHub bug report form in your browser with the version, device, root manager, OhMyKeymint, engines, Play Integrity provider and the end of the log filled in; nothing is sent until you post it on GitHub. There is deliberately no "save to Download": the log stays in the module's private folder and goes out only when you copy or report it.
 
+## Developer option (hidden)
+
+Like bindhosts: tap the OhMyKeymint status card on the Main tab 5 times within 2 seconds. A toast says the developer option is on, and **Settings > Debug log** shows **Save log to Download**. It is not saved: it lasts until the WebUI is closed, and it is on by itself while the debug log switch is on. The button stays greyed out until you turn on the debug log; no reboot is needed. It writes one text file, `Download/omk-webui-addon-log-<date>-<time>.txt`, with: how long opening the WebUI took and each check on its own (each in its own root shell), the WebView and root manager, OhMyKeymint and link state, a fresh snapshot, the whole debug log, the last updater and installer output, the module's file list, and what the phone still has from before the debug log was on (filtered logcat since boot, running processes, auto-target log). File names and sizes only, never keybox, config or target contents. Share that file when asking for help.
+
+**Capture Snapshot** is different: it only adds one block of current status to the debug log inside the module.
+
 ## Tests
 
 Run the helper tests with `./build.sh` (it runs them before zipping) or by hand:
