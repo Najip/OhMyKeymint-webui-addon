@@ -50,7 +50,8 @@ The switch in the Targets tab is **on by default**. While it is on, `autotarget.
 - Every change first copies the file to `/data/adb/omk_control/backup/injector.toml.auto.<time>` (the newest 20 are kept), and the file is checked before it replaces the old one. If the `scoop` array cannot be read safely, the file is left alone.
 - The apps it added are listed in `/data/adb/omk_control/auto_target.log` and shown under the switch. The switch itself is the file `/data/adb/omk_control/auto_target` (`0` = off).
 - If you save the target list while the monitor adds something, the save keeps what the monitor added.
-- Apps you uninstall stay in the list. Reinstalling an app you had switched off adds it again, because Android treats it as new.
+- Apps you uninstall stay in the list, so they apply again as soon as you reinstall them. You can also add an app that is not installed yet by its package name (**Add an app that isn't installed yet** in the Targets tab).
+- An app you switched off yourself stays off when you reinstall it: saving the target list remembers it in `/data/adb/omk_control/auto_skip.list`, and the monitor skips it. Switch it on again to undo that.
 
 ## Saving before first start
 

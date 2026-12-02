@@ -11,6 +11,7 @@ HOME_DIR="$ADB/omk_control"
 INJ="$CFG/injector.toml"
 FLAG="$HOME_DIR/auto_target"          # "0" = off; missing or anything else = on
 KNOWN="$HOME_DIR/auto_known.list"     # third-party apps seen at the last look
+SKIP="$HOME_DIR/auto_skip.list"       # apps the user switched off in the Targets tab (written by the WebUI): a reinstall keeps them off
 LOG="$HOME_DIR/auto_target.log"       # "<epoch> <package>" per app added
 PIDF="$HOME_DIR/autotarget.pid"
 PKGLIST="${OMK_TEST_PKGLIST:-/data/system/packages.list}"
@@ -87,6 +88,7 @@ list_pkgs() {
 }
 
 excluded() { [ -f "$EXCL" ] && grep -qxF "$1" "$EXCL"; }
+skipped() { [ -f "$SKIP" ] && grep -qxF "$1" "$SKIP"; }
 
 # Xposed/LSPosed modules do not need OMK (same check as the WebUI button).
 is_xposed() {
@@ -112,6 +114,7 @@ scan() {
   while read -r p; do
     [ -n "$p" ] || continue
     excluded "$p" && continue
+    skipped "$p" && continue
     grep -qxF "$p" "$have" && continue
     is_xposed "$p" && continue
     echo "$p" >> "$add"

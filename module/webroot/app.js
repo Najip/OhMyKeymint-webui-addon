@@ -22,6 +22,8 @@
   const BK = HOME + '/backup';
   const AUTO_FLAG = HOME + '/auto_target';
   const AUTO_LOG = HOME + '/auto_target.log';
+  // Apps the user switched off here: the new-app monitor does not switch them on again when they are reinstalled.
+  const AUTO_SKIP = HOME + '/auto_skip.list';
   const SB_ACK = HOME + '/strongbox_ack';
   const AUTO_SH = '/data/adb/modules/omk_control/autotarget.sh';
 
@@ -536,6 +538,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   const appUi = { search: '', showSystem: false, sortKey: 'selected', asc: true };
+  // Apps switched on or off in a saved target list, until they are closed with "Close changed apps". OMK's own docs:
+  // after changing app routing, close and reopen the affected app (CONFIGURATION.md). Kept while the WebUI is open.
+  const pendingClose = new Set();
+  // Never closed from here: the root managers (this WebUI may be running inside one) and core Android processes.
+  const NO_CLOSE = ['android', 'com.android.systemui', 'com.android.phone', 'com.android.shell'];
 
   // App icons come from the manager (ksu://icon/<package>). A letter stands in until one loads,
   // and for good when the manager has no icon support (after three misses and no hit).
@@ -620,13 +627,38 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     };
 
     // card 1: note, manual add, quick add, actions
+    // "Close changed apps (n)": force-stops the apps whose routing changed, so they start again with the new setting.
+    // Play services: only its DroidGuard process (com.google.android.gms.unstable), as Play Integrity fixes do, so the
+    // rest of Google services keeps running.
+    const closeBtn = h('button', { class: 'btn', style: 'display:none' });
+    const syncClose = () => {
+      closeBtn.textContent = t('targets.closeApps', { n: pendingClose.size });
+      closeBtn.style.display = pendingClose.size ? '' : 'none';
+    };
+    closeBtn.addEventListener('click', async () => {
+      const pkgs = Array.from(pendingClose).filter((p) => T.PKG_RE.test(p) && !NO_CLOSE.includes(p) && !MANAGER_PKGS.includes(p));
+      if (!pkgs.length) { pendingClose.clear(); syncClose(); return; }
+      closeBtn.disabled = true;
+      const r = await sh(pkgs.map((p) => p === 'com.google.android.gms'
+        ? 'killall com.google.android.gms.unstable 2>/dev/null || pkill -f com.google.android.gms.unstable 2>/dev/null; true'
+        : 'am force-stop ' + p).join('; '));
+      closeBtn.disabled = false;
+      if (!r.ok) { toastErr('TGT-01', t('targets.closeFailed', { err: r.err || '?' })); return; }
+      pendingClose.clear(); syncClose();
+      toast(t('targets.closedApps', { n: pkgs.length }));
+    });
+    syncClose();
+
     const save = h('button', { class: 'btn primary', onclick: async () => {
       // The new-app monitor may have added apps since this tab was opened: read the file again and
       // keep what it added (anything in the file now that was not there when we loaded it).
       let base = state.inj;
       const fresh = await readFile(INJ);
       let extra = 0;
+      // what the file holds right now: the apps whose routing this save changes are the difference to it
+      let before = JSON.parse(baseline);
       if (fresh.ok) {
+        before = T.getArray(fresh.text, '', 'scoop') || [];
         base = fresh.text;
         const was = JSON.parse(baseline);
         (T.getArray(fresh.text, '', 'scoop') || []).forEach((p) => { if (!was.includes(p) && !list.includes(p)) { list.push(p); extra++; } });
@@ -635,6 +667,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const r = await writeFile(INJ, next);
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
       state.inj = next;
+      before.concat(list).forEach((p) => {
+        if (before.includes(p) !== list.includes(p) && T.PKG_RE.test(p) && !NO_CLOSE.includes(p) && !MANAGER_PKGS.includes(p)) pendingClose.add(p);
+      });
+      syncClose();
+      // remember what was switched off (and forget what was switched on again) for the new-app monitor
+      const off = before.filter((p) => !list.includes(p) && T.PKG_RE.test(p));
+      const on = list.filter((p) => !before.includes(p));
+      if (off.length || on.length) {
+        const cur = (await sh('cat ' + q(AUTO_SKIP) + ' 2>/dev/null')).out.split('\n').map((x) => x.trim()).filter((x) => T.PKG_RE.test(x));
+        const skip = Array.from(new Set(cur.concat(off))).filter((p) => !on.includes(p));
+        await sh(skip.length ? "printf '%s\\n' " + skip.map(q).join(' ') + ' > ' + q(AUTO_SKIP) : 'rm -f ' + q(AUTO_SKIP));
+      }
       baseline = JSON.stringify(list);
       refreshDirty();
       if (extra) draw();
@@ -644,11 +688,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(h('div', { class: 'card' },
       h('p', { class: 'note' }, t('targets.note') + (stored === null ? ' ' + t('targets.noList') : '')),
       h('div', { class: 'card-title' }, t('targets.manual')),
+      h('div', { class: 'setting-desc', style: 'margin:-4px 0 8px' }, t('targets.manualDesc')),
       h('div', { class: 'addrow' }, input, h('button', { class: 'btn', onclick: () => { add(input.value); input.value = ''; } }, t('btn.add'))),
       h('div', { class: 'presets' }, h('span', { class: 'dim' }, t('targets.quick')),
         ...['com.google.android.gms', 'com.google.android.gsf', 'com.android.vending', 'io.github.vvb2060.keyattestation']
           .map((p) => h('button', { class: 'btn small', onclick: () => add(p) }, p.split('.').pop()))),
-      h('div', { class: 'actions' }, save, restartInjectorBtn(), unsaved)));
+      h('div', { class: 'actions' }, save, closeBtn, restartInjectorBtn(), unsaved)));
 
     // card: add new apps automatically (on by default; the monitor is autotarget.sh)
     const autoCb = h('input', { type: 'checkbox' });

@@ -13,6 +13,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | [LNK-01 to LNK-04](#lnk-01) | This WebUI on the Oh My Keymint card |
 | [CFG-01, CFG-02](#cfg-01) | Saving or restoring OMK's settings |
 | [KBX-01 to KBX-06](#kbx-01) | Keyboxes |
+| [TGT-01](#tgt-01) | Closing changed apps (Targets tab) |
 | [DEV-01](#dev-01) | Developer option |
 | [HC-01 to HC-10](#hc-01) | Health check (Action button) |
 
@@ -113,6 +114,11 @@ More: [Oh My Keymint FAQ: Why does a detector say that the certificate is expire
 
 ### KBX-06
 **Downloading a keybox from a link or a saved source failed.** Check the link in a browser, and your connection.
+
+## Targets (TGT)
+
+### TGT-01
+**The changed apps could not be closed.** The message shows why (usually the WebUI lost root access). Your target list was saved anyway. Close the apps by hand (recent apps, or App info > Force stop) and open them again, as Oh My Keymint's [configuration guide](https://github.com/qwq233/OhMyKeymint/blob/master/docs/CONFIGURATION.md) asks after changing app routing.
 
 ## Developer option (DEV)
 

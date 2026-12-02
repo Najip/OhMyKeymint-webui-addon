@@ -111,6 +111,14 @@ const ok = (m) => { n++; console.log('ok   ' + m); };
   assert.strictEqual(s5.filter((x) => x === 'com.google.android.gms').length, 1);
   ok('excluded apps, Xposed modules and duplicates are not added');
 
+  // 5b. an app the user switched off (auto_skip.list, written by the WebUI) stays off when it is reinstalled
+  fs.writeFileSync(path.join(f.adb, 'omk_control', 'auto_skip.list'), 'app.again\n');
+  f.setPm(['app.one', 'app.two', 'app.three', 'app.off', 'app.on', 'bin.mt.plus', 'app.xposed', 'com.google.android.gms', 'app.ok', 'app.again']);
+  f.sh('scan');
+  assert(!f.scoop().includes('app.again'), 'switched off by the user: must not come back on reinstall');
+  fs.unlinkSync(path.join(f.adb, 'omk_control', 'auto_skip.list'));
+  ok('apps the user switched off are not added again on reinstall');
+
   // 6. pm returns nothing (not ready): baseline kept, so the next real list does not look like a mass install
   f.setPm([]);
   f.sh('scan');
