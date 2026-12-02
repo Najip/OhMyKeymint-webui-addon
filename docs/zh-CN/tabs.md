@@ -11,10 +11,10 @@
 | Play Integrity（第三个） | 尚未实现：灰色预览，上面是大号的“即将推出”，展示计划中的内容（PIF Inject 和 Play Integrity Fork 的选项：指纹、spoofBuild / spoofProps / spoofProvider / spoofSignature / spoofVendingFinger / spoofVendingSdk、日志）。只有顶部一行有效：内置开关处于关闭且不能更改，并说明由哪个已安装的提供模块在工作，例如“已停用，改用 PIF Inject (KOWX712)”。 |
 | 目标 | 通过已安装应用列表（搜索、显示系统应用、按已选 / 名称 / 安装时间 / 最近使用排序、**全选**、针对 root 工具和 Xposed 模块的**取消不必要项**、**刷新列表**）或包名编辑 `scoop` 列表。每个应用显示其图标和应用名称，包名显示在名称下方（均来自模块管理器；搜索可匹配名称或包名；管理器无法提供名称或图标时，改为显示包名和字母）。保存后，**关闭已更改的应用（n）** 会关闭你开启或关闭过的应用，使它们以新设置重新启动：Oh My Keymint 的[配置指南](https://github.com/qwq233/OhMyKeymint/blob/master/docs/CONFIGURATION.md)（英文）要求更改应用路由后关闭并重新打开受影响的应用。对 Play 服务只关闭其 DroidGuard 进程（`com.google.android.gms.unstable`）；root 管理器和 Android 核心进程永远不会被关闭。顶部的开关默认开启，会自动添加新安装的应用（见[说明](notes.md)） |
 | 信任 | 选择器（自动 / 最新 / 随机 / 自定义），带小号「默认值」提示：`os_version`、`security_patch`、系统 / 厂商 / boot 补丁级别、`vb_key`、`vb_hash`，以及 `verified_boot_state` 和 `device_locked` |
-| 设备 | `[device]` 身份。字段留空则使用显示为「默认值」的系统属性。OMK 要求这些键必须存在，所以属性值会写入文件。OMK 创建 `config.toml` 时本来就会用系统值填充它们；与系统值相同的内容会显示为空（默认值） |
+| 设备 | `[device]` 身份。字段留空则使用显示为「默认值」的系统属性。OMK 要求这些键必须存在，所以属性值会写入文件。OMK 创建 `config.toml` 时本来就会用系统值填充它们；与系统值相同的内容（包括 `ro.product.vendor.*` 等分区副本，以及会修改 `ro.product.manufacturer` 的 RKP-Mfr-Auto-Match 保存的真实厂商）会显示为空（默认值），保存时保持不变。输入值即可覆盖 |
 | 过滤 | injector 的 `[main]`（injector 自己的日志级别，与主页的 keymint 日志级别不同）、`[filter]`、`[intercept]` |
 | 原始 | 以文本方式编辑任一文件 |
-| 工具 | 重启 keymint / injector，恢复备份 |
+| 工具 | 重启 keymint / injector。**备份**：每次保存、恢复或更换密钥库都会保留旧文件（新应用监控也会）；每个文件保留最新的 20 份，位于 `/data/adb/omk_control/backup`。每份备份显示是哪个文件、时间和大小；**恢复**（点两次）会放回它，并先备份当前文件，因此恢复也可以撤销。文件保留原有的所有者、权限和 SELinux 标签 |
 | 设置 | 语言（跟随系统、English、简体中文）、颜色主题（跟随系统、浅色、深色、AMOLED）、**更新**（通道：正式版 / 预发布 / Canary (CI)，检查更新，更新；见[备注](notes.md)）、链接、**调试日志**（见[说明](notes.md)） |
 
 两个日志级别是不同的设置（keymint 守护进程用 `config.toml [main]`，injector 用 `injector.toml [main]`），所以都保留。

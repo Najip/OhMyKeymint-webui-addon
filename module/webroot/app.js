@@ -64,6 +64,11 @@
   const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
   const q = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
   const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
+  // Backups: every save, restore and keybox change keeps the old file as <name>.<time> in BK (the new-app monitor writes
+  // injector.toml.auto.<time>). The newest BK_KEEP of each file are kept.
+  const BK_KEEP = 20;
+  const pruneCmd = (base) => '; ls -1t ' + q(BK) + ' 2>/dev/null | while read -r o; do case "$o" in ' + q(base) + '.*) echo "$o" ;; esac; done | tail -n +' +
+    (BK_KEEP + 1) + ' | while read -r o; do rm -f ' + q(BK) + '/"$o"; done';
 
   async function readFile(path) {
     const r = await sh('cat ' + q(path));
@@ -78,7 +83,7 @@
       'mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
       '[ -f ' + q(path) + ' ] && cp ' + q(path) + ' ' + q(BK + '/' + base + '.' + stamp()) + '; ' +
       "echo '" + b64(text) + "' | base64 -d > " + q(path + '.new') + ' && ' +
-      'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + '; exit $rc');
+      'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + pruneCmd(base) + '; exit $rc');
   }
 
   // Atomic replace in the same folder (temp name, then one rename), as OMK's FAQ recommends
@@ -88,8 +93,8 @@
     return sh(
       'T=' + q(dest + '.incoming.tmp') + '; D=' + q(dest) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
       '( ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
-      'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + '; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
-      'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"; exit $rc');
+      'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + '; chmod "$(stat -c %a "$D")" "$T"; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
+      'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"' + pruneCmd(name) + '; exit $rc');
   }
 
   // ---------- tiny DOM helper ----------
@@ -167,8 +172,22 @@
   const PROP_NAMES = ['ro.product.brand', 'ro.product.device', 'ro.product.name', 'ro.product.manufacturer', 'ro.product.model',
     'ro.serialno', 'ro.build.version.release', 'ro.build.version.security_patch', 'ro.vendor.build.security_patch',
     'ro.vendor.boot_security_patch', 'ro.boot.vbmeta.public_key_digest', 'ro.boot.vbmeta.digest'];
-  // One getprop call (one process) instead of one per property.
-  const PROPS_CMD = "getprop 2>/dev/null | grep -E '^\\[(" + PROP_NAMES.map((n) => n.replace(/\./g, '\\.')).join('|') + ")\\]'";
+  // Other places Android keeps the same identity (partition props). OMK writes the system values into config.toml when it
+  // creates it; a value equal to any of these counts as "the system value", so the field stays empty (Default). This also
+  // covers RKP-Mfr-Auto-Match, which changes ro.product.manufacturer: its saved real manufacturer counts too.
+  const PROP_ALTS = {};
+  ['brand', 'device', 'name', 'manufacturer', 'model'].forEach((x) => {
+    PROP_ALTS['ro.product.' + x] = ['vendor', 'system', 'odm', 'product', 'system_ext'].map((pt) => 'ro.product.' + pt + '.' + x);
+  });
+  PROP_ALTS['ro.product.manufacturer'].push('rkp.real_mfr');
+  PROP_ALTS['ro.serialno'] = ['ro.boot.serialno'];
+  const ALL_PROPS = PROP_NAMES.concat(...Object.values(PROP_ALTS).map((l) => l.filter((n) => n.startsWith('ro.'))));
+  // One getprop call (one process) for all of them. Some phones list nothing (or not everything) that way, so every main
+  // property still missing is then read on its own, the way it was done before.
+  const PROPS_CMD = "o=$(getprop 2>/dev/null | grep -E '^\\[(" + ALL_PROPS.map((n) => n.replace(/\./g, '\\.')).join('|') + ")\\]'); " +
+    '[ -n "$o" ] && printf \'%s\\n\' "$o"; ' +
+    'for k in ' + PROP_NAMES.join(' ') + '; do case "$o" in *"[$k]:"*) ;; *) v=$(getprop "$k" 2>/dev/null); [ -n "$v" ] && printf \'[%s]: [%s]\\n\' "$k" "$v" ;; esac; done; ' +
+    "r=$(head -n 1 /data/adb/rkp_mfr_auto.real_mfr 2>/dev/null); [ -n \"$r\" ] && printf '[rkp.real_mfr]: [%s]\\n' \"$r\"; true";
 
   // ---- Loading is split so the first screen does not wait for the slow checks.
   //  core  (one root shell, blocking): the two config files, this module's version, OMK's status, who owns OMK's WebUI link, the props.
@@ -319,7 +338,7 @@
       const text = d.file === 'cfg' ? state.cfg : state.inj;
       const label = d.labelKey ? t(d.labelKey) : (d.label || d.key);
       const hint = d.hintKey ? t(d.hintKey) : null;
-      let cur, ctrl, getVal, cueEl = null, wrapper = 'label';
+      let cur, ctrl, getVal, cueEl = null, wrapper = 'label', defVal = '';
       if (d.type === 'bool') {
         cur = T.getBool(text, d.section, d.key);
         ctrl = h('input', { type: 'checkbox' });
@@ -355,13 +374,15 @@
         ctrl = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
         ctrl.value = cur === null ? '' : cur;
         if (d.prop !== undefined) {
-          // Empty means "use the system value": show it as the placeholder and as a small Default line.
+          // Empty means "use the system value": show it as the placeholder and as a small Default line. Typing a value
+          // overrides it.
           const pv = d.prop ? (state.props[d.prop] || '') : '';
-          ctrl.placeholder = pv;
-          // OMK itself fills these keys with the system values when it creates config.toml. A value that
-          // is the same as the system one is shown as empty (= Default), not as something typed in.
-          if (pv !== '' && cur === pv) ctrl.value = '';
-          cueEl = h('small', { class: 'cue' }, d.prop ? t('cue.default', { v: pv || t('cue.unknown') }) : t('cue.defaultEmpty'));
+          // OMK itself fills these keys with the system values when it creates config.toml. A value that is one of the
+          // system's own values is shown as empty (= Default), not as something typed in, and saving keeps it as it is.
+          const sys = d.prop ? [pv].concat((PROP_ALTS[d.prop] || []).map((n) => state.props[n] || '')).filter(Boolean) : [];
+          if (cur && sys.includes(cur)) { ctrl.value = ''; defVal = cur; } else defVal = pv;
+          ctrl.placeholder = defVal;
+          cueEl = h('small', { class: 'cue' }, d.prop ? t('cue.default', { v: defVal || t('cue.unknown') }) : t('cue.defaultEmpty'));
         }
         getVal = () => ctrl.value.trim();
       }
@@ -375,7 +396,7 @@
       } else {
         parent.appendChild(h(wrapper, { class: 'field' }, h('span', { class: 'lbl' }, label, missingTxt), ctrl, cueEl, hint ? h('small', {}, hint) : null));
       }
-      ctrls.push({ d, ctrl, cur, missing, label, getVal });
+      ctrls.push({ d, ctrl, cur, missing, label, getVal, defVal });
     });
 
     const save = h('button', { class: 'btn primary' }, t('btn.save'));
@@ -384,7 +405,7 @@
       for (const c of ctrls) {
         let v = c.getVal();
         // Device identity: empty means "use the system property value". OMK needs these keys present, so write the value.
-        if (c.d.prop && v === '') { v = state.props[c.d.prop] || ''; if (v === '') continue; }
+        if (c.d.prop && v === '') { v = c.defVal || ''; if (v === '') continue; }
         // OMK: leaving "random" for another value only takes effect after a reboot.
         if ((c.d.key === 'vb_key' || c.d.key === 'vb_hash') && c.cur === 'random' && v !== 'random') needReboot = true;
         const same = c.d.type === 'bool' ? (c.missing ? v === !!c.d.defaultVal : v === c.cur)
@@ -1472,6 +1493,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     try {
       let r, res;
       for (let tryNo = 1; ; tryNo++) {
+        // Start from an empty output: the previous update's progress file and zip are still there until the script
+        // gets to them, and the first reads would show them.
+        await sh('rm -f ' + q(PROG_FILE) + ' ' + q(ZIP_FILE) + ' ' + q(ZIP_FILE + '.part'));
         t0 = Date.now(); startPoll();
         r = await sh('sh ' + q(SELFUPD) + ' fetch ' + q(sl.zip) + (sl.sha ? ' ' + q(sl.sha) : ''));
         res = selfResult(r.out);
@@ -2212,25 +2236,40 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('p', { class: 'note', style: 'margin-top:10px' }, t('tools.rebootNote')),
       h('div', { class: 'actions', style: 'margin-top:0' }, confirmBtn(t('btn.rebootDevice'), 'btn', () => { sh('reboot'); }))));
 
+    // Backups, newest first: what file, when, how big. Restore (tap twice) puts it back; the file it replaces is backed
+    // up first, so a restore can be undone the same way.
     const list = h('div', { class: 'results' });
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('tools.backups')), list,
-      h('p', { class: 'note', style: 'margin-top:10px' }, t('tools.backupNote', { dir: BK }))));
-    (async () => {
-      const r = await sh('ls -1t ' + q(BK) + ' 2>/dev/null | head -40');
-      const files = r.out.split('\n').map((s) => s.trim()).filter(Boolean);
-      if (!files.length) { list.appendChild(h('span', { class: 'dim' }, t('tools.noBackups'))); return; }
-      files.forEach((f) => {
-        const base = f.replace(/\.\d{4}-.*$/, '');
-        const target = { 'config.toml': CFG, 'injector.toml': INJ, 'keybox.xml': KB_TEE, 'keybox_strongbox.xml': KB_SB }[base] || null;
-        const row = h('div', { class: 'brow' }, h('span', { class: 'mono' }, f));
-        if (target) row.appendChild(confirmBtn(t('btn.restore'), 'btn small', async () => {
-          const rr = await atomicReplace(target, 'cat ' + q(BK + '/' + f));
-          if (!rr.ok) { toastErr('CFG-02', t('toast.restoreFailed', { err: rr.err })); return; }
-          await loadAll(); toast(t('toast.restored', { name: base })); render();
+      h('p', { class: 'note', style: 'margin-top:10px' }, t('tools.backupNote', { dir: BK, n: BK_KEEP }))));
+    const BK_FILES = [['keybox_strongbox.xml', KB_SB, 'tools.bk.sb'], ['keybox.xml', KB_TEE, 'tools.bk.tee'],
+      ['config.toml', CFG, 'tools.bk.cfg'], ['injector.toml', INJ, 'tools.bk.inj']];
+    const fmtTime = (sec) => { const d = new Date(sec * 1000); return isNaN(d) ? '?' : d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
+    const fmtSize = (b) => (b >= 1024 ? (b / 1024).toFixed(1) + ' KB' : b + ' B');
+    const loadBackups = async () => {
+      const r = await sh('cd ' + q(BK) + ' 2>/dev/null && ls -1t | head -80 | while read -r f; do [ -f "$f" ] && echo "$f|$(stat -c %Y "$f")|$(wc -c < "$f")"; done');
+      list.textContent = '';
+      const rows = r.out.split('\n').map((l) => l.trim().split('|')).filter((x) => x.length === 3 && x[0]);
+      if (!rows.length) { list.appendChild(h('span', { class: 'dim' }, t('tools.noBackups'))); return; }
+      rows.forEach(([f, ts, size]) => {
+        const kind = BK_FILES.find(([base]) => f.startsWith(base + '.'));
+        const auto = kind && f.startsWith(kind[0] + '.auto.');
+        const info = h('div', { class: 'bk-info' },
+          h('div', { class: 'bk-name' }, kind ? t(kind[2]) : f, auto ? h('span', { class: 'pill info', style: 'margin-left:6px' }, t('tools.bk.auto')) : null),
+          h('div', { class: 'dim bk-meta' }, fmtTime(+ts) + ' \u00B7 ' + fmtSize(+size) + (kind ? ' \u00B7 ' + f : '')));
+        const row = h('div', { class: 'brow' }, info);
+        if (kind && +size > 0) row.appendChild(confirmBtn(t('btn.restore'), 'btn small', async () => {
+          const src = q(BK + '/' + f);
+          const rr = await atomicReplace(kind[1], '[ -s ' + src + ' ] && cat ' + src);
+          if (!rr.ok) { toastErr('CFG-02', t('toast.restoreFailed', { err: rr.err || '?' })); return; }
+          await loadAll();
+          toast(t(kind[0] === 'injector.toml' ? 'toast.restoredLive' : 'toast.restoredRestart', { name: t(kind[2]) }), false, 9000);
+          render();
         }));
         list.appendChild(row);
       });
-    })();
+    };
+    list.appendChild(h('span', { class: 'dim' }, '\u2026'));
+    loadBackups();
     return wrap;
   }
 
