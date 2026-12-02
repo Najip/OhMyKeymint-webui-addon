@@ -35,7 +35,7 @@ case "$(omk STATUS)" in
   error)
     case "$(omk REASON)" in
       noconfig) ui_print "- ⚠️ Error: Oh My Keymint is running but its config.toml cannot be read" ;;
-      fork)       ui_print "- ⚠️ Error: a fork of Oh My Keymint is installed (author: $(omk AUTHOR)); only the original by qwq233 (James Clef) is supported" ;;
+      fork)       ui_print "- ⚠️ Error: a fork of Oh My Keymint is installed (author: $(omk AUTHOR)); only the original by James Clef (qwq233) is supported" ;;
       unverified) ui_print "- ⚠️ Error: could not verify the installed Oh My Keymint is the original (no update link in its module.prop)" ;;
     esac ;;
   *)        ui_print "- 🔍 No OMK found" ;;
@@ -44,7 +44,7 @@ esac
 # Only the original is accepted; nothing is touched otherwise.
 if [ "$(omk STATE)" != "ok" ]; then
   ui_print "*********************************************************"
-  ui_print "! Install the original Oh My Keymint (qwq233 / James Clef) first, then flash this module:"
+  ui_print "! Install the original Oh My Keymint (James Clef, qwq233) first, then flash this module:"
   ui_print "! https://github.com/qwq233/OhMyKeymint/releases/latest"
   abort    "*********************************************************"
 fi
