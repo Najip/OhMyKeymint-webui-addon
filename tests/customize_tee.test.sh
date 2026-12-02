@@ -1,0 +1,65 @@
+#!/bin/sh
+# Fixture test for the keystore-injector question in customize.sh: asked only when another injector is switched on,
+# default is no, Up = replace/disable, started-from-WebUI never asks; nothing is ever removed.
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+T=$(mktemp -d)
+ASK="$T/ask.sh"; APPLY="$T/apply.sh"
+sed -n '/^# Choices (volume keys/,/^# Extract everything/p' module/customize.sh > "$ASK"
+sed -n '/^# Apply the choices/,/^# (Re)start the new-app monitor/p' module/customize.sh > "$APPLY"
+ZIPFILE="$T/pkg.zip"; (cd module && zip -q "$ZIPFILE" tee_setup.sh)
+M="$T/adb/modules"; export OMK_TEST_ADB="$T/adb"
+reset() {
+  rm -rf "$T/adb"; mkdir -p "$M/omk_control/webroot" "$T/adb/omk_control" "$T/tmp"
+  : > "$M/omk_control/webroot/index.html"; cp module/link.sh module/tee_setup.sh "$M/omk_control/"
+  echo 1 > "$T/adb/omk_control/link_omk"   # keeps the WebUI-link question out of the way
+}
+inj() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=v1\n' "$1" "$2" > "$M/$1/module.prop"; }
+# run STATE DISABLED KEYS
+run() { ( ui_print() { echo "$1"; }; ADB="$T/adb"; HOME_DIR="$T/adb/omk_control"; LIVE_DIR="$M/omk_control"; HOT_OK=1
+  OMK_TMP="$T/tmp"; OMK_INFO="OMK_STATE=$1
+OMK_DISABLED=$2"; omk() { printf '%s\n' "$OMK_INFO" | sed -n "s/^OMK_$1=//p" | head -n 1; }
+  export OMK_TEST_ADB="$T/adb"; OMK_TEST_KEYFILE="$T/keys"; printf '%s\n' $3 > "$OMK_TEST_KEYFILE"; . "$ASK"; . "$APPLY"; echo "TEE_ACT=$TEE_ACT" ); }
+
+reset
+OUT=$(run missing 0 "up")
+chk "no other injector -> not asked" '! echo "$OUT" | grep -q "keystore injector" && echo "$OUT" | grep -q "TEE_ACT=none"'
+
+reset; inj tricky_store "Tricky Store"
+OUT=$(run missing 0 "")
+chk "other injector, OMK missing -> asked, names it" 'echo "$OUT" | grep -q "Tricky Store v1" && echo "$OUT" | grep -q "Replace it with the original Oh My Keymint"'
+chk "... no key = no (nothing disabled)" 'echo "$OUT" | grep -q "TEE_ACT=none" && [ ! -f "$M/tricky_store/disable" ]'
+OUT=$(run missing 0 "down")
+chk "... Volume DOWN = no" 'echo "$OUT" | grep -q "TEE_ACT=none" && [ ! -f "$M/tricky_store/disable" ]'
+OUT=$(run missing 0 "up")
+chk "... Volume UP = replace (the download itself runs after the install)" 'echo "$OUT" | grep -q "TEE_ACT=replace" && echo "$OUT" | grep -q "downloaded and installed right after" && [ ! -f "$M/tricky_store/disable" ]'
+
+reset; inj tricky_store "Tricky Store"
+OUT=$(run ok 0 "up")
+chk "OMK installed too -> asks to switch the other off; UP disables it, files stay" 'echo "$OUT" | grep -q "Switch the other one off" && [ -f "$M/tricky_store/disable" ] && [ -f "$M/tricky_store/module.prop" ] && [ ! -f "$M/tricky_store/remove" ]'
+reset; inj tricky_store "Tricky Store"
+OUT=$(run ok 0 "")
+chk "... no key = left as it is" 'echo "$OUT" | grep -q "TEE_ACT=none" && [ ! -f "$M/tricky_store/disable" ]'
+reset; inj tricky_store "Tricky Store"
+OUT=$(run ok 1 "up")
+chk "OMK installed but switched off by the user -> the other one is theirs, not asked" '! echo "$OUT" | grep -q "Switch the other one off" && [ ! -f "$M/tricky_store/disable" ]'
+
+reset; inj tricky_store "Tricky Store"; : > "$M/tricky_store/disable"
+OUT=$(run missing 0 "up")
+chk "an injector that is already switched off is not a conflict" '! echo "$OUT" | grep -q "keystore injector"'
+
+reset; inj tricky_store "Tricky Store"; mkdir -p "$M/TA_utl"; printf 'id=TA_utl\nname=Tricky Addon\nversion=v5\n' > "$M/TA_utl/module.prop"
+OUT=$(run missing 0 "")
+chk "Tricky Addon: mentioned, never disabled or removed" 'echo "$OUT" | grep -q "Tricky Addon stays installed" && [ ! -f "$M/TA_utl/disable" ] && [ ! -f "$M/TA_utl/remove" ]'
+
+reset; inj tricky_store "Tricky Store"; : > "$T/adb/omk_control/auto_update"
+OUT=$(run missing 0 "up")
+chk "started from the WebUI -> never asked, nothing changed" 'echo "$OUT" | grep -q "nothing is changed here" && echo "$OUT" | grep -q "TEE_ACT=none" && [ ! -f "$M/tricky_store/disable" ]'
+
+reset; inj tricky_store "Tricky Store"
+OUT=$(run fork 0 "up")
+chk "a fork of OMK is installed -> no automatic replace question" '! echo "$OUT" | grep -q "Replace it" && echo "$OUT" | grep -q "TEE_ACT=none"'
+
+rm -rf "$T"
+exit $fail

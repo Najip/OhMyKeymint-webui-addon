@@ -4,11 +4,8 @@
 
 ## Persyaratan
 
-Modul asli [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (pengguna GitHub qwq233, pembuat modul James Clef) harus dipasang lebih dulu. Installer menampilkan status yang terdeteksi (lihat [Status](status.md)) dan menolak memasang jika:
+WebUI ini mengedit modul asli [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (pengguna GitHub qwq233, pembuat modul James Clef). **WebUI tetap dipasang**; installer menampilkan status yang terdeteksi (lihat [Status](status.md)), dan selama yang asli belum ada (atau dijadwalkan dihapus), yang terpasang adalah fork, atau tidak bisa dipastikan sebagai yang asli (tidak ada tautan update di `module.prop`-nya), WebUI tetap berwarna abu-abu. Anda bisa memasang yang asli dari tab Utama (lihat di bawah) atau lewat manajer.
 
-- Oh My Keymint belum terpasang (atau dijadwalkan untuk dihapus).
-- Yang terpasang adalah fork (author atau `updateJson` di `module.prop`-nya bukan milik yang asli).
-- Tidak bisa dipastikan sebagai yang asli (tidak ada tautan update di `module.prop`-nya).
 
 OMK yang baru dipasang di sesi yang sama tetap dihitung, bahkan sebelum reboot: installer juga memeriksa folder update tertunda milik manajer. WebUI langsung siap, tetapi OMK baru membuat `config.toml` dan `injector.toml` saat pertama kali berjalan, jadi semua tab pengeditan tetap abu-abu dan terkunci sampai Anda reboot sekali.
 
@@ -28,6 +25,12 @@ WebUI mengikuti bahasa sistem secara default: Inggris, Mandarin (简体中文) a
 
 Installer membaca tombol volume (10 detik tiap pertanyaan, dihitung mundur di layar sejak pertanyaan tampil; tanpa menekan tombol dipakai nilai default). `[+]` adalah Volume ATAS dan `[-]` adalah Volume BAWAH.
 
+- **Injektor keystore lain sedang aktif** (Tricky Store, TEESimulator atau fork bernama lain; Tricky Addon bukan termasuk). Dua injektor sekaligus saling bertabrakan, jadi:
+  - Oh My Keymint asli **belum terpasang**: *Ganti dengan Oh My Keymint asli?* Volume ATAS `[+]` = ganti, Volume BAWAH `[-]` atau tanpa tombol (10 detik) = **tidak**. Mengganti mengunduh rilis terbaru dari `qwq233/OhMyKeymint` di GitHub (hanya repositori itu, diperiksa memang yang asli), memasangnya setelah instalasi ini selesai, dan hanya bila berhasil mematikan injektor lain. Unduhan atau instalasi yang gagal tidak mengubah apa pun. Modul lain tidak pernah dihapus; hidupkan lagi di manajer modul bila perlu. Reboot sesudahnya.
+  - Yang asli **terpasang dan aktif** dan yang lain juga aktif: *Matikan yang lain?* Volume ATAS = matikan (hanya dinonaktifkan), Volume BAWAH atau tanpa tombol = biarkan. Bila Anda sendiri mematikan Oh My Keymint, tidak ada pertanyaan: Anda sengaja memakai yang lain.
+  - Dimulai dari tombol update WebUI: tidak pernah bertanya, tidak ada yang diubah.
+  - Tricky Addon dibiarkan; ia hanya mengelola berkas Tricky Store.
+  Tab Utama punya hal yang sama sebagai kartu **Injektor keystore** (pasang / ganti / matikan, dua ketukan), hanya tampil saat ada yang perlu diputuskan.
 - **WebUI di kartu Oh My Keymint.** Oh My Keymint tidak punya WebUI sendiri, jadi bila kartunya kosong WebUI ini **langsung ditautkan ke sana tanpa bertanya**. Bila ada hal lain di kartu itu, atau Anda sebelumnya memilih terpisah: Volume ATAS `[+]` = tertaut (WebUI bawaan kartu OMK), Volume BAWAH `[-]` atau tanpa tombol = terpisah (hanya di kartu modul ini). Selama tertaut, kartu modul ini tidak punya tombol Buka dan menampilkan satu baris singkat: WebUI bawaan Oh My Keymint, buka dari kartu itu, plus statusnya; mematikan tautan mengembalikan tombol Buka. Bisa diubah nanti di tab Main.
 
 ## Uninstall

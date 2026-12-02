@@ -41,13 +41,15 @@ case "$(omk STATUS)" in
   *)        ui_print "- 🔍 No OMK found" ;;
 esac
 
-# Only the original is accepted; nothing is touched otherwise.
-if [ "$(omk STATE)" != "ok" ]; then
-  ui_print "*********************************************************"
-  ui_print "! Install the original Oh My Keymint (James Clef, qwq233) first, then flash this module:"
-  ui_print "! https://github.com/qwq233/OhMyKeymint/releases/latest"
-  abort    "*********************************************************"
-fi
+# The WebUI is installed anyway. It edits only the original Oh My Keymint, so without it the WebUI stays greyed out
+# until it is installed (below, or later from the Main tab).
+case "$(omk STATE)" in
+  ok) : ;;
+  missing)
+    ui_print "- The original Oh My Keymint (James Clef, qwq233) is not installed. This WebUI is installed anyway and stays greyed out until it is." ;;
+  *)
+    ui_print "- Only the original Oh My Keymint (James Clef, qwq233) is supported. This WebUI is installed anyway but will not edit that module." ;;
+esac
 [ "$(omk STATUS)" = "restart" ] && ui_print "- The WebUI is ready now and can save once OMK has created its config"
 
 # Play Integrity provider (PIF Inject by KOWX712, Play Integrity Fork by osm0sis, ...): information only, never blocks the install.
@@ -117,6 +119,51 @@ ask_key() {
   esac
 }
 
+# Other keystore injectors (Tricky Store, TEESimulator, ...) conflict with Oh My Keymint when both are on. Nothing is ever
+# removed: the other one is only switched off, and you can switch it on again in your module manager.
+# TEE_ACT: none | disable (the original is already installed) | replace (download and install it, then disable the other)
+TEE_ACT=none
+unzip -o "$ZIPFILE" tee_setup.sh -d "$OMK_TMP" >/dev/null 2>&1
+if [ -f "$OMK_TMP/tee_setup.sh" ]; then
+  TEE_INFO=$(sh "$OMK_TMP/tee_setup.sh" scan 2>/dev/null)
+  rm -f "$OMK_TMP/tee_setup.sh"
+  TEE_ON=$(printf '%s\n' "$TEE_INFO" | sed -n 's/^TEE_OTHER=[^|]*|\([^|]*\)|\([^|]*\)|1$/\1 \2/p')
+  if [ -n "$TEE_ON" ]; then
+    ui_print " "
+    ui_print "*********************************************************"
+    ui_print " Another keystore injector is switched on:"
+    printf '%s\n' "$TEE_ON" | while IFS= read -r l; do ui_print "   - $l"; done
+    ui_print " Two of them at the same time work against each other."
+    [ -d "$ADB/modules/TA_utl" ] && ui_print " (Tricky Addon stays installed; it only manages Tricky Store's files.)"
+    if [ "$AUTO" = 1 ]; then
+      ui_print " Started from the WebUI: nothing is changed here."
+    elif [ "$(omk STATE)" = "ok" ] && [ "$(omk DISABLED)" = 0 ]; then
+      ui_print " Oh My Keymint is installed. Switch the other one off?"
+      ui_print " (disabled only, not removed)"
+      ui_print " "
+      ui_print " [+] Volume UP   = switch it off"
+      ui_print " [-] Volume DOWN = leave it"
+      ui_print " (no key in $KEY_WAIT seconds = leave it)"
+      ask_key
+      [ "$KEY" = up ] && TEE_ACT=disable
+    elif [ "$(omk STATE)" = "missing" ]; then
+      ui_print " Replace it with the original Oh My Keymint?"
+      ui_print " The latest release is downloaded and installed, then the other is"
+      ui_print " switched off (disabled only, not removed). If the download fails,"
+      ui_print " nothing is changed."
+      ui_print " "
+      ui_print " [+] Volume UP   = replace"
+      ui_print " [-] Volume DOWN = no"
+      ui_print " (no key in $KEY_WAIT seconds = no)"
+      ask_key
+      [ "$KEY" = up ] && TEE_ACT=replace
+    fi
+    ui_print " - Keystore injector: $TEE_ACT"
+    ui_print "*********************************************************"
+    ui_print " "
+  fi
+fi
+
 # Where should this WebUI show up? Nothing on the Oh My Keymint card and no earlier "separate" choice: link right away
 # without asking. Otherwise ask (Tricky Addon's WebUI link on that card is left alone unless you say yes, and it is put
 # back when the link is switched off or this module is uninstalled).
@@ -181,6 +228,7 @@ else
   cp -f "$MODPATH/pif_check.sh" "$LIVE_DIR/pif_check.sh"
   cp -f "$MODPATH/link.sh" "$LIVE_DIR/link.sh"
   cp -f "$MODPATH/selfupdate.sh" "$LIVE_DIR/selfupdate.sh"
+  cp -f "$MODPATH/tee_setup.sh" "$LIVE_DIR/tee_setup.sh"
   touch "$LIVE_DIR/skip_mount"
 
   # Swap the WebUI through a staging directory. If staging or the final rename
@@ -220,6 +268,22 @@ if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
   fi
 fi
 
+# Apply the keystore injector choice
+if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/tee_setup.sh" ]; then
+  case "$TEE_ACT" in
+    disable)
+      sh "$LIVE_DIR/tee_setup.sh" disable >/dev/null 2>&1
+      ui_print "- The other keystore injector is switched off (not removed). It takes effect after a reboot" ;;
+    replace)
+      # Installing another module from inside this install would collide with the manager, so it runs right after this one is done.
+      ui_print "- Oh My Keymint will be downloaded and installed right after this install finishes."
+      ui_print "  Then the other injector is switched off and you reboot. Progress: Main tab"
+      if [ "$MODPATH" = "$LIVE_DIR" ]; then
+        ( sleep 25; sh "$LIVE_DIR/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1; sh "$LIVE_DIR/status.sh" ) >/dev/null 2>&1 &
+      fi ;;
+  esac
+fi
+
 # (Re)start the new-app monitor so the fresh version runs without a reboot.
 [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/autotarget.sh" ] && sh "$LIVE_DIR/autotarget.sh" restart >/dev/null 2>&1
 
@@ -252,5 +316,9 @@ if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ]; then
     sh "$LIVE_DIR/status.sh"
     sleep 12
     sh "$LIVE_DIR/status.sh"
+    if [ "$TEE_ACT" = replace ]; then
+      sh "$LIVE_DIR/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1
+      sh "$LIVE_DIR/status.sh"
+    fi
   ) >/dev/null 2>&1 &
 fi

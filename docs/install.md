@@ -4,11 +4,8 @@
 
 ## Requirement
 
-The original [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) module (GitHub user qwq233, module author James Clef) must be installed first. The installer prints the detected state (see [Status](status.md)) and refuses to install when:
+This WebUI edits the original [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) module (GitHub user qwq233, module author James Clef). **The WebUI is installed anyway**; the installer prints the detected state (see [Status](status.md)), and while the original is missing (or scheduled for removal), a fork is installed, or it cannot be verified as the original (no update link in its `module.prop`) the WebUI stays greyed out. You can install the original from the Main tab (see below) or with the manager.
 
-- Oh My Keymint is not installed (or is scheduled for removal).
-- A fork is installed (the author or `updateJson` in its `module.prop` is not the original's).
-- It cannot be verified as the original (no update link in its `module.prop`).
 
 OMK installed in the same session still counts, even before the reboot: the installer also looks at the manager's pending-update folder. The WebUI is then ready right away, but OMK only creates `config.toml` and `injector.toml` on its first start, so every editing tab stays greyed out and locked until you reboot once.
 
@@ -28,6 +25,12 @@ The WebUI follows the system language by default: English, Chinese (简体中文
 
 The installer reads the volume keys (10 seconds each, counted down on screen from the moment the question is shown; no key press takes the default). `[+]` is Volume UP and `[-]` is Volume DOWN.
 
+- **Another keystore injector is switched on** (Tricky Store, TEESimulator or a renamed fork; Tricky Addon is not one). Two injectors at once work against each other, so:
+  - Original Oh My Keymint **not installed**: *Replace it with the original Oh My Keymint?* Volume UP `[+]` = replace, Volume DOWN `[-]` or no key (10 seconds) = **no**. Replace downloads the latest release from `qwq233/OhMyKeymint` on GitHub (that repository only, checked to be the original), installs it right after this install finishes, and only when that worked switches the other injector **off**. A failed download or install changes nothing. The other module is never removed; switch it on again in your module manager if you want it back. Reboot afterwards.
+  - Original **installed and on** and the other one is on too: *Switch the other one off?* Volume UP = switch it off (disabled only), Volume DOWN or no key = leave it. If you switched Oh My Keymint off yourself, nothing is asked: you are running the other one on purpose.
+  - Started from the WebUI's update button: never asked, nothing changed.
+  - Tricky Addon is left alone; it only manages Tricky Store's files.
+  The Main tab has the same thing as a **Keystore injector** card (install / replace / switch off, two taps), shown only when there is something to decide.
 - **WebUI on the Oh My Keymint card.** Oh My Keymint has no WebUI of its own, so when its card is empty this WebUI is **linked there right away, without a question**. If something else is on the card, or you earlier chose to keep it separate: Volume UP `[+]` = linked (the default WebUI of the OMK card), Volume DOWN `[-]` or no key = separate (only on this module's own card). While linked, this module's own card has no Open button and shows one short line: default WebUI of Oh My Keymint, open it from that card, plus the status; switching the link off brings the Open button back. You can change it later on the Main tab.
 
 ## Uninstall

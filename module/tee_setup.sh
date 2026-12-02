@@ -1,0 +1,124 @@
+#!/system/bin/sh
+# Keeps two keystore injectors from fighting each other (Tricky Store, TEESimulator, ... and Oh My Keymint).
+# Used by the installer and by the WebUI ("Keystore injector" card on the Main tab).
+# Usage: sh tee_setup.sh scan | disable [id...] | fetch | install | replace
+#   scan      lists the other keystore injectors that are installed: TEE_OTHER=<id>|<name>|<version>|<enabled 1/0>
+#             Tricky Addon (TA_utl) is not one: it only manages Tricky Store's files.
+#   disable   switches the given injectors off (default: every enabled one found by scan). They are only DISABLED:
+#             the module and its files stay, and you switch it on again in your module manager.
+#   fetch     downloads the latest release zip of the original Oh My Keymint (qwq233/OhMyKeymint, GitHub only) and checks
+#             that it really is that module
+#   install   runs the manager's own installer on the downloaded zip
+#   replace   fetch + install, and only when that worked, disable the other injectors. A failed download changes nothing,
+#             so you are never left without any injector.
+# Prints TEE_RESULT=ok|<reason>. Details of the installer run: /data/adb/omk_control/tee_setup.log
+ADB="${OMK_TEST_ADB:-/data/adb}"
+TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
+HOME_DIR="$ADB/omk_control"
+MODS="$ADB/modules"
+ZIP="$TMPD/omk_original.zip"
+LOG="$HOME_DIR/tee_setup.log"
+API="https://api.github.com/repos/qwq233/OhMyKeymint/releases/latest"
+BASE="https://github.com/qwq233/OhMyKeymint/releases/download/"
+
+prop() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1 | tr -d '\r'; }
+
+# Known injectors by module id, and by name for the ones with other ids. Never Oh My Keymint, this module or Tricky Addon.
+is_injector() {  # id name
+  case "$1" in oh_my_keymint|omk_control|TA_utl) return 1 ;; esac
+  case "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" in tricky_store|tee_simulator|teesimulator|trickystore*|tricky-store*) return 0 ;; esac
+  case "$(printf '%s' "$2" | tr 'A-Z' 'a-z')" in *"tricky store"*|*trickystore*|*"tee simulator"*|*teesimulator*) return 0 ;; esac
+  return 1
+}
+
+scan() {
+  for d in "$MODS"/*/; do
+    d="${d%/}"; [ -f "$d/module.prop" ] || continue
+    [ -f "$d/remove" ] && continue
+    id=$(prop id "$d/module.prop"); [ -n "$id" ] || id="${d##*/}"
+    name=$(prop name "$d/module.prop")
+    is_injector "$id" "$name" || continue
+    en=1; [ -f "$d/disable" ] && en=0
+    printf 'TEE_OTHER=%s|%s|%s|%s\n' "$id" "$name" "$(prop version "$d/module.prop")" "$en"
+  done
+}
+
+disable_ids() {
+  ids="$*"
+  [ -n "$ids" ] || ids=$(scan | sed -n 's/^TEE_OTHER=\([^|]*\)|[^|]*|[^|]*|1$/\1/p')
+  n=0
+  for id in $ids; do
+    # only what scan found; the id is never used as a path outside the modules directory
+    scan | grep -q "^TEE_OTHER=$id|" || continue
+    [ -d "$MODS/$id" ] || continue
+    : > "$MODS/$id/disable" && n=$((n + 1))
+  done
+  echo "TEE_DISABLED=$n"
+}
+
+manager() {
+  if [ -n "$OMK_TEST_MANAGER" ]; then echo "$OMK_TEST_MANAGER"; return; fi
+  for k in /data/adb/ksud /data/adb/ksu/bin/ksud; do [ -x "$k" ] && { echo "$k module install"; return; }; done
+  for a in /data/adb/apd /data/adb/ap/bin/apd; do [ -x "$a" ] && { echo "$a module install"; return; }; done
+  command -v magisk >/dev/null 2>&1 && echo "magisk --install-module"
+}
+
+download() {  # url out
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 15 --max-time 180 -o "$2" "$1" 2>/dev/null
+  elif command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1" 2>/dev/null
+  else return 2; fi
+}
+
+is_original() {
+  [ -f "$1" ] || return 1
+  p=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r') || return 1
+  printf '%s\n' "$p" | grep -q '^id=oh_my_keymint$' || return 1
+  printf '%s\n' "$p" | grep -qE '^author=(James Clef|qwq233)$' || return 1
+  printf '%s\n' "$p" | tr 'A-Z' 'a-z' | grep -q '^updatejson=https://raw.githubusercontent.com/qwq233/ohmykeymint/'
+}
+
+fetch() {
+  rm -f "$ZIP"; mkdir -p "$TMPD"
+  if [ -n "$OMK_TEST_API_FILE" ]; then rel=$(cat "$OMK_TEST_API_FILE" 2>/dev/null)
+  else
+    command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || { echo "TEE_RESULT=nodownloader"; return 1; }
+    t="$TMPD/omk_release.json"; rm -f "$t"; download "$API" "$t"; rel=$(cat "$t" 2>/dev/null); rm -f "$t"
+  fi
+  [ -n "$rel" ] || { echo "TEE_RESULT=noapi"; return 1; }
+  tag=$(printf '%s' "$rel" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  url=$(printf '%s' "$rel" | grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*\.zip"' | head -n 1 | sed 's/.*:[[:space:]]*"//; s/"$//')
+  [ -n "$url" ] || { echo "TEE_RESULT=noasset"; return 1; }
+  case "$url" in "$BASE"*) ;; *) echo "TEE_RESULT=badurl"; return 1 ;; esac
+  case "$url" in *[!A-Za-z0-9._/:+%-]*) echo "TEE_RESULT=badurl"; return 1 ;; esac
+  if [ -n "$OMK_TEST_DL" ]; then cp -f "$OMK_TEST_DL" "$ZIP"; else download "$url" "$ZIP"; fi
+  [ -s "$ZIP" ] || { rm -f "$ZIP"; echo "TEE_RESULT=nodownload"; return 1; }
+  is_original "$ZIP" || { rm -f "$ZIP"; echo "TEE_RESULT=badzip"; return 1; }
+  echo "TEE_TAG=$tag"; echo "TEE_RESULT=ok"
+}
+
+install_zip() {
+  is_original "$ZIP" || { echo "TEE_RESULT=badzip"; return 1; }
+  m=$(manager); [ -n "$m" ] || { echo "TEE_RESULT=nomanager"; return 1; }
+  mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
+  $m "$ZIP" > "$LOG" 2>&1; rc=$?
+  rm -f "$ZIP"
+  if [ $rc -eq 0 ]; then echo "TEE_RESULT=ok"; else echo "TEE_RESULT=failed"; return 1; fi
+}
+
+replace() {
+  r=$(fetch) || { echo "$r"; return 1; }
+  printf '%s\n' "$r" | grep '^TEE_TAG='
+  r=$(install_zip) || { echo "$r"; return 1; }
+  disable_ids
+  echo "TEE_RESULT=ok"
+}
+
+case "$1" in
+  scan)    scan; echo "TEE_RESULT=ok" ;;
+  disable) shift; disable_ids "$@"; echo "TEE_RESULT=ok" ;;
+  fetch)   fetch ;;
+  install) install_zip ;;
+  replace) replace ;;
+  *)       echo "usage: tee_setup.sh scan | disable [id...] | fetch | install | replace" ;;
+esac
+exit 0

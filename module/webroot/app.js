@@ -32,6 +32,7 @@
   const PIF_CHECK = '/data/adb/modules/omk_control/pif_check.sh';
   const LINK_SH = '/data/adb/modules/omk_control/link.sh';
   const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
+  const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
 
   // ---------- shell bridge ----------
@@ -134,7 +135,7 @@
   const PROPS_CMD = 'for k in ' + PROP_NAMES.join(' ') + '; do printf "%s=%s\\n" "$k" "$(getprop $k)"; done';
 
   async function loadAll() {
-    const [c, i, o, pr, pf, lk] = await Promise.all([readFile(CFG), readFile(INJ), sh('sh ' + q(CHECK)), sh(PROPS_CMD), sh('sh ' + q(PIF_CHECK)), sh('sh ' + q(LINK_SH))]);
+    const [c, i, o, pr, pf, lk, te] = await Promise.all([readFile(CFG), readFile(INJ), sh('sh ' + q(CHECK)), sh(PROPS_CMD), sh('sh ' + q(PIF_CHECK)), sh('sh ' + q(LINK_SH)), sh('sh ' + q(TEE_SH) + ' scan')]);
     state.props = {};
     if (pr.out) pr.out.split('\n').forEach((l) => { const k = l.indexOf('='); if (k > 0) state.props[l.slice(0, k)] = l.slice(k + 1).trim(); });
     const sv = await sh("sed -n 's/^version=//p' /data/adb/modules/omk_control/module.prop | head -n 1");
@@ -159,6 +160,11 @@
       state.link = { omk: m.LINK_OMK === 'present', kind: m.LINK_KIND || 'none', want: m.LINK_WANT === '1',
         ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' }, selfRemoving: m.SELF_STATE === 'removing' };
     }
+    // Other keystore injectors (Tricky Store, TEESimulator, ...) that would fight with Oh My Keymint
+    state.tee = (te.ok ? te.out : '').split('\n').filter((l) => l.startsWith('TEE_OTHER=')).map((l) => {
+      const a = l.slice(10).split('|');
+      return { id: a[0], name: a[1] || a[0], version: a[2] || '', on: a[3] === '1' };
+    });
     // Play Integrity provider (PIF Inject / PIF by KOWX712, Play Integrity Fork by osm0sis, ...) and Zygisk
     state.pif = null;
     if (pf.ok && /^PIF_STATUS=/m.test(pf.out)) {
@@ -825,6 +831,49 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.length ? h('div', { class: 'actions' }, ...actions) : null);
   }
 
+  // Keystore injector conflicts. Two injectors on at once fight, so: install the original OMK (latest GitHub release) and
+  // switch the other one off, or just switch the other one off when OMK is already here. Nothing is ever removed.
+  const teeUi = { busy: false };
+  async function teeRun(args, doneKey) {
+    if (teeUi.busy) return;
+    teeUi.busy = true; render();
+    try {
+      toast(t('tee.working'));
+      const r = await sh('sh ' + q(TEE_SH) + ' ' + args);
+      const res = (r.out.match(/^TEE_RESULT=(.*)$/m) || [])[1];
+      if (res !== 'ok') { toast(t('tee.failed', { why: res || r.err || '?' }), true); return; }
+      toast(t(doneKey));
+      await sh('sh /data/adb/modules/omk_control/status.sh');
+    } finally { teeUi.busy = false; await loadAll(); render(); }
+  }
+  function teeCard() {
+    const o = state.omk, others = (state.tee || []).filter((x) => x.on);
+    const noOmk = o.status === 'missing';
+    if (!noOmk && !others.length) return null;                                   // nothing to decide
+    if (!noOmk && (o.reason === 'fork' || o.reason === 'unverified')) return null;  // not the original: not our call
+    if (!noOmk && o.reason === 'disabled') return null;                            // the user runs the other one on purpose
+    const rows = [];
+    (state.tee || []).forEach((x) => rows.push(h('div', { class: 'rec-row' },
+      h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, x.name), h('small', {}, x.version)),
+      h('span', { class: 'pill ' + (x.on ? 'warn' : 'info') }, t(x.on ? 'tee.on' : 'tee.off')))));
+    const actions = [];
+    if (noOmk) {
+      const first = others[0];
+      actions.push(confirmBtn(teeUi.busy ? t('tee.working') : first ? t('tee.replace', { name: first.name }) : t('tee.install'), 'btn primary',
+        () => teeRun('replace', 'tee.done.replace')));
+    } else {
+      others.forEach((x) => actions.push(confirmBtn(teeUi.busy ? t('tee.working') : t('tee.disable', { name: x.name }), 'btn primary',
+        () => teeRun('disable ' + q(x.id), 'tee.done.disable'))));
+    }
+    if (teeUi.busy) actions.forEach((b) => { b.disabled = true; });
+    return h('div', { class: 'card keep-active' },
+      h('div', { class: 'card-title' }, t('tee.title')),
+      h('p', { class: 'note' }, t(noOmk ? (others.length ? 'tee.desc.replace' : 'tee.desc.install') : 'tee.desc.conflict')),
+      ...rows,
+      h('div', { class: 'actions' }, ...actions),
+      h('p', { class: 'note' }, t('tee.note')));
+  }
+
   // Which WebUI opens from the Oh My Keymint card. Ours can be linked there (link.sh), which also puts Tricky Addon's link
   // (or whatever was there) back when it is switched off or this module is uninstalled.
   function linkCard() {
@@ -930,7 +979,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   function tabMain() {
-    return h('div', {}, omkCard(), pifCard(), linkCard(), recommendedCard(),
+    return h('div', {}, omkCard(), teeCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {

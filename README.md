@@ -10,7 +10,7 @@ Early version, test on a spare setup first.
 
 | Module | Why |
 | --- | --- |
-| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (James Clef) | **Required: the original OMK.** This addon only works with the original. Forks (for example ITxiao6666's) are refused. |
+| [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (James Clef) | **Required: the original OMK.** This addon only works with the original. Forks (for example ITxiao6666's) are not supported: the WebUI installs but stays greyed out. If another keystore injector (Tricky Store, TEESimulator) is on, the installer and the Main tab can install the original and switch the other one off (never removed). |
 | [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | The recommended pair. The Main tab shows 🟢 when it is installed and 🟡 with an Install button when it is not. |
 
 ## Docs

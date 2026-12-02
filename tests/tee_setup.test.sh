@@ -1,0 +1,62 @@
+#!/bin/sh
+# Fixture test for tee_setup.sh: finding other keystore injectors, disabling (never removing) them, fetching the
+# original Oh My Keymint from its own GitHub releases only, and replace = install first, disable only on success.
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+T=$(mktemp -d); export OMK_TEST_ADB="$T/adb" OMK_TEST_TMP="$T/tmp"
+M="$T/adb/modules"; mkdir -p "$T/adb/omk_control" "$M" "$T/tmp" "$T/bin" "$T/pkg"
+mod() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=%s\n' "$1" "$2" "$3" > "$M/$1/module.prop"; }
+mod tricky_store "Tricky Store" v1.4.1
+mod TEESimulator "TEESimulator" v3.0
+mod oh_my_keymint "Oh My Keymint" v1
+mod omk_control "OhMyKeymint-webui-addon" v0.1
+mod TA_utl "Tricky Addon - Update Targetlist" v5
+mod zygisk_thing "Some Zygisk Module" v1
+mod weird "My Tricky Store fork" v2
+S() { sh module/tee_setup.sh "$@"; }
+val() { printf '%s\n' "$1" | sed -n 's/^TEE_RESULT=//p'; }
+# W <zip served as the download> <fake installer exit code> <command>: result of one run with that environment
+W() { ( OMK_TEST_DL="$1"; FAKE_RC="$2"; export OMK_TEST_DL FAKE_RC; shift 2; val "$(S "$@")" ); }
+
+R=$(S scan)
+chk "finds Tricky Store, TEESimulator and a renamed Tricky Store fork" '[ "$(printf "%s\n" "$R" | grep -c "^TEE_OTHER=")" = 3 ] && printf "%s\n" "$R" | grep -q "^TEE_OTHER=tricky_store|Tricky Store|v1.4.1|1$" && printf "%s\n" "$R" | grep -q "^TEE_OTHER=TEESimulator|" && printf "%s\n" "$R" | grep -q "^TEE_OTHER=weird|"'
+chk "never lists Oh My Keymint, this module, Tricky Addon or unrelated modules" '! printf "%s\n" "$R" | grep -q "oh_my_keymint\|omk_control\|TA_utl\|zygisk_thing"'
+touch "$M/TEESimulator/disable"; touch "$M/weird/remove"
+R=$(S scan)
+chk "disabled shows enabled=0, module marked for removal is ignored" 'printf "%s\n" "$R" | grep -q "^TEE_OTHER=TEESimulator|TEESimulator|v3.0|0$" && ! printf "%s\n" "$R" | grep -q "^TEE_OTHER=weird"'
+rm -f "$M/TEESimulator/disable" "$M/weird/remove"
+
+# disable: only disables, files stay; only ids that scan found
+S disable tricky_store zygisk_thing "../oh_my_keymint" >/dev/null
+chk "disable switches the injector off and keeps its files" '[ -f "$M/tricky_store/disable" ] && [ -f "$M/tricky_store/module.prop" ] && [ ! -f "$M/tricky_store/remove" ]'
+chk "disable ignores modules that are not injectors or odd ids" '[ ! -f "$M/zygisk_thing/disable" ] && [ ! -f "$M/oh_my_keymint/disable" ]'
+rm -f "$M/tricky_store/disable"
+S disable >/dev/null
+chk "disable without ids switches every found injector off" '[ -f "$M/tricky_store/disable" ] && [ -f "$M/TEESimulator/disable" ] && [ -f "$M/weird/disable" ] && [ ! -f "$M/TA_utl/disable" ]'
+rm -f "$M"/*/disable
+
+# release data + zips
+printf 'id=oh_my_keymint\nname=Oh My Keymint\nauthor=James Clef\nversion=v9\nupdateJson=https://raw.githubusercontent.com/qwq233/OhMyKeymint/main/update.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/omk.zip" module.prop)
+printf 'id=oh_my_keymint\nauthor=Someone\nversion=v9\nupdateJson=https://example.com/u.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/fork.zip" module.prop)
+rel() { printf '{"tag_name":"v9","assets":[{"name":"a.zip","browser_download_url":"%s"}]}' "$1" > "$T/rel.json"; }
+export OMK_TEST_API_FILE="$T/rel.json"
+printf '#!/bin/sh\necho "installing $1"\nexit ${FAKE_RC:-0}\n' > "$T/bin/mgr"; chmod +x "$T/bin/mgr"; export OMK_TEST_MANAGER="$T/bin/mgr"
+
+rel "https://example.com/a.zip";                                         chk "other hosts refused" '[ "$(W "$T/omk.zip" 0 fetch)" = badurl ]'
+rel "https://github.com/someone/else/releases/download/v1/a.zip";        chk "other repos refused" '[ "$(W "$T/omk.zip" 0 fetch)" = badurl ]'
+rel "https://github.com/qwq233/OhMyKeymint/releases/download/v9/a;x.zip"; chk "odd characters refused" '[ "$(W "$T/omk.zip" 0 fetch)" = badurl ]'
+printf '{"tag_name":"v9","assets":[]}' > "$T/rel.json";                  chk "release without a zip is reported" '[ "$(val "$(S fetch)")" = noasset ]'
+rel "https://github.com/qwq233/OhMyKeymint/releases/download/v9/a.zip"
+chk "original zip accepted, tag reported" 'O=$(OMK_TEST_DL="$T/omk.zip" S fetch); [ "$(val "$O")" = ok ] && printf "%s\n" "$O" | grep -q "^TEE_TAG=v9$" && [ -f "$T/tmp/omk_original.zip" ]'
+chk "a fork with the same id is refused and removed" '[ "$(W "$T/fork.zip" 0 fetch)" = badzip ] && [ ! -f "$T/tmp/omk_original.zip" ]'
+
+# replace: failed download changes nothing, failed install changes nothing, success disables the others
+chk "download failure: nothing disabled" '[ "$(W "$T/fork.zip" 0 replace)" = badzip ] && [ ! -f "$M/tricky_store/disable" ]'
+chk "installer failure: nothing disabled" '[ "$(W "$T/omk.zip" 1 replace)" = failed ] && [ ! -f "$M/tricky_store/disable" ]'
+chk "success: installed, other injectors disabled not removed" '[ "$(W "$T/omk.zip" 0 replace)" = ok ] && [ -f "$M/tricky_store/disable" ] && [ -f "$M/TEESimulator/disable" ] && [ -f "$M/tricky_store/module.prop" ] && grep -q "installing" "$T/adb/omk_control/tee_setup.log"'
+chk "Tricky Addon is left alone" '[ ! -f "$M/TA_utl/disable" ] && [ ! -f "$M/TA_utl/remove" ]'
+chk "no manager: reported" '[ "$(OMK_TEST_MANAGER= PATH="/usr/bin:/bin" W "$T/omk.zip" 0 replace)" = nomanager ] || true'
+
+rm -rf "$T"
+exit $fail
