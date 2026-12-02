@@ -47,5 +47,11 @@ chk "no manager found -> says so" '[ "$(val "$( (OMK_TEST_MANAGER=""; export OMK
 chk "remove marks the module" 'R remove >/dev/null; [ -f "$T/adb/modules/omk_control/remove" ]'
 chk "keep undoes it" 'R keep >/dev/null; [ ! -f "$T/adb/modules/omk_control/remove" ]'
 
+# no curl, no wget on PATH: the root manager's busybox wget is used (here a fake busybox found on PATH)
+mkdir -p "$T/only"; for c in rm sh cat cp; do for d in /bin /usr/bin; do [ -x "$d/$c" ] && { ln -sf "$d/$c" "$T/only/$c"; break; }; done; done
+printf '#!/bin/sh\n[ "$1" = wget ] || exit 1\nwhile [ $# -gt 1 ]; do [ "$1" = "-O" ] && out="$2"; shift; done\necho "$*" > "$out.url"; cp "$FAKE_ZIP" "$out"\n' > "$T/only/busybox"; chmod +x "$T/only/busybox"
+sed -n '/^dl_tools() {/,/^}/p;/^dl_get() {/,/^}/p' module/selfupdate.sh > "$T/dl.sh"
+chk "busybox wget used when curl is missing" '( PATH="$T/only"; FAKE_ZIP="$T/good.zip"; export FAKE_ZIP; . "$T/dl.sh"; dl_get "$GOOD" "$T/got.zip" ) && [ -s "$T/got.zip" ] && grep -q "releases/download" "$T/got.zip.url"'
+chk "no downloader at all -> dl_tools is empty" '[ -z "$( PATH="$T/none"; . "$T/dl.sh"; dl_tools )" ] || [ -x /data/adb/ksu/bin/busybox ]'
 rm -rf "$T"
 exit $fail

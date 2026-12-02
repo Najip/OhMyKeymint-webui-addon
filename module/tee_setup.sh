@@ -124,11 +124,28 @@ manager() {
   command -v magisk >/dev/null 2>&1 && echo "magisk --install-module"
 }
 
-download() {  # url out
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 15 --max-time 180 -o "$2" "$1" 2>/dev/null
-  elif command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1" 2>/dev/null
-  else return 2; fi
+# Downloader. Stock Android has no curl and no wget on its PATH, so after curl this tries the busybox that comes with the
+# root manager (KernelSU, APatch, Magisk); its wget handles https and follows GitHub's redirects.
+dl_tools() {
+  command -v curl >/dev/null 2>&1 && echo curl
+  for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox $(command -v busybox 2>/dev/null); do
+    [ -x "$_b" ] && echo "$_b"
+  done
+  command -v wget >/dev/null 2>&1 && echo wget
 }
+dl_get() {  # url out: 0 when the file arrived and is not empty
+  for _t in $(dl_tools); do
+    rm -f "$2"
+    case "$_t" in
+      curl) curl -fsSL --connect-timeout 15 --max-time 180 -o "$2" "$1" 2>/dev/null ;;
+      wget) wget -q -T 30 -O "$2" "$1" 2>/dev/null ;;
+      *)    "$_t" wget -q -T 30 -O "$2" "$1" 2>/dev/null ;;
+    esac
+    [ -s "$2" ] && return 0
+  done
+  rm -f "$2"; return 1
+}
+download() { dl_get "$1" "$2"; }
 
 is_original() {
   [ -f "$1" ] || return 1
@@ -148,7 +165,7 @@ fetch() {
   rm -f "$ZIP"; mkdir -p "$TMPD"
   if [ -n "$OMK_TEST_API_FILE" ]; then rel=$(cat "$OMK_TEST_API_FILE" 2>/dev/null)
   else
-    command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || { echo "TEE_RESULT=nodownloader"; return 1; }
+    [ -n "$(dl_tools)" ] || { echo "TEE_RESULT=nodownloader"; return 1; }
     t="$TMPD/omk_release.json"; rm -f "$t"; download "$API" "$t"; rel=$(cat "$t" 2>/dev/null); rm -f "$t"
   fi
   [ -n "$rel" ] || { echo "TEE_RESULT=noapi"; return 1; }

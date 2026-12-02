@@ -16,6 +16,28 @@ ZIP="$TMPD/omk_control_update.zip"
 LOG="$HOME_DIR/update.log"
 BASE="https://github.com/Najip/OhMyKeymint-webui-addon/releases/download/"
 
+# Downloader. Stock Android has no curl and no wget on its PATH, so after curl this tries the busybox that comes with the
+# root manager (KernelSU, APatch, Magisk); its wget handles https and follows GitHub's redirects.
+dl_tools() {
+  command -v curl >/dev/null 2>&1 && echo curl
+  for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox $(command -v busybox 2>/dev/null); do
+    [ -x "$_b" ] && echo "$_b"
+  done
+  command -v wget >/dev/null 2>&1 && echo wget
+}
+dl_get() {  # url out: 0 when the file arrived and is not empty
+  for _t in $(dl_tools); do
+    rm -f "$2"
+    case "$_t" in
+      curl) curl -fsSL --connect-timeout 15 --max-time 180 -o "$2" "$1" 2>/dev/null ;;
+      wget) wget -q -T 30 -O "$2" "$1" 2>/dev/null ;;
+      *)    "$_t" wget -q -T 30 -O "$2" "$1" 2>/dev/null ;;
+    esac
+    [ -s "$2" ] && return 0
+  done
+  rm -f "$2"; return 1
+}
+
 is_ours() { [ -f "$1" ] && unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | grep -q '^id=omk_control$'; }
 
 manager() {
@@ -28,11 +50,9 @@ manager() {
 fetch() {
   case "$1" in "$BASE"*.zip) ;; *) echo "UPD_RESULT=badurl"; return 1 ;; esac
   case "$1" in *[!A-Za-z0-9._/:+-]*) echo "UPD_RESULT=badurl"; return 1 ;; esac
-  rm -f "$ZIP"
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 15 --max-time 180 -o "$ZIP" "$1" 2>/dev/null
-  elif command -v wget >/dev/null 2>&1; then wget -q -O "$ZIP" "$1" 2>/dev/null
-  else echo "UPD_RESULT=nodownloader"; return 1; fi
-  [ -s "$ZIP" ] || { rm -f "$ZIP"; echo "UPD_RESULT=nodownload"; return 1; }
+  rm -f "$ZIP"; mkdir -p "$TMPD"
+  [ -n "$(dl_tools)" ] || { echo "UPD_RESULT=nodownloader"; return 1; }
+  dl_get "$1" "$ZIP" || { rm -f "$ZIP"; echo "UPD_RESULT=nodownload"; return 1; }
   is_ours "$ZIP" || { rm -f "$ZIP"; echo "UPD_RESULT=badzip"; return 1; }
   echo "UPD_ZIP=$ZIP"; echo "UPD_RESULT=ok"
 }
@@ -52,6 +72,12 @@ install_zip() {
     # manager marker on the live module means the install is only finished at the next boot.
     st=$(cat "$HOME_DIR/install_state" 2>/dev/null)
     case "$st" in hot|reboot) ;; *) if [ -f "$LIVE/update" ]; then st=reboot; else st=hot; fi ;; esac
+    # Hot install: customize.sh finishes in the background (removes the manager's update marker and the staged copy).
+    # Wait for that here, so closing the manager afterwards cannot cut it off.
+    if [ "$st" = hot ]; then
+      n=0
+      while { [ -f "$LIVE/update" ] || [ -d "$ADB/modules_update/omk_control" ]; } && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
+    fi
     echo "UPD_APPLY=$st"
     echo "UPD_RESULT=ok"
   else echo "UPD_RESULT=failed"; return 1; fi
