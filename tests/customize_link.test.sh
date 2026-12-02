@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fixture test for the volume-key questions and their effects in customize.sh (Tricky Addon removal, link or separate).
+# Fixture test for the volume-key questions and their effects in customize.sh (link or separate; Tricky Addon is left alone).
 cd "$(dirname "$0")/.." || exit 1
 fail=0
 chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
@@ -33,23 +33,19 @@ chk "... Volume UP -> linked" '[ "$(st LINK_KIND)" = ours ]'
 reset; echo 0 > "$T/adb/omk_control/link_omk"; run "down" >/dev/null
 chk "... Volume DOWN -> separate" '[ "$(st LINK_KIND)" = none ]'
 
-# --- Tricky Addon installed (its link is on the OMK card)
+# --- Tricky Addon installed (its link is on the OMK card): it is never removed or marked, only the link question is asked
 reset; ta
 OUT=$(run "")
-chk "Tricky Addon + no key -> removal is the default" '[ -f "$M/TA_utl/remove" ] && echo "$OUT" | grep -q "will be removed"'
-chk "... its link is replaced by ours right away (no second question)" '[ "$(st LINK_KIND)" = ours ] && ! echo "$OUT" | grep -q "Where should"'
+chk "Tricky Addon: no removal question, no mark" '! echo "$OUT" | grep -qi "remove it" && [ ! -f "$M/TA_utl/remove" ]'
+chk "... asked where; no key = separate, TA link untouched" 'echo "$OUT" | grep -q "Where should" && [ "$(st LINK_KIND)" = tricky ]'
+reset; ta; run "up" >/dev/null
+chk "Volume UP -> ours replaces the TA link, TA stays installed" '[ ! -f "$M/TA_utl/remove" ] && [ -d "$M/TA_utl" ] && [ "$(st LINK_KIND)" = ours ]'
+chk "switching ours off later gives the TA link back" 'sh "$M/omk_control/link.sh" off >/dev/null; [ "$(st LINK_KIND)" = tricky ]'
 reset; ta; run "down" >/dev/null
-chk "Tricky Addon + Volume DOWN -> removed" '[ -f "$M/TA_utl/remove" ]'
-reset; ta; OUT=$(run "up")
-chk "Tricky Addon + Volume UP -> kept, then asked where (no key = separate)" '[ ! -f "$M/TA_utl/remove" ] && echo "$OUT" | grep -q "Keeping Tricky Addon" && echo "$OUT" | grep -q "Where should" && [ "$(st LINK_KIND)" = tricky ]'
-reset; ta; run "up up" >/dev/null
-chk "keep + link -> ours replaces TA link, TA stays" '[ ! -f "$M/TA_utl/remove" ] && [ "$(st LINK_KIND)" = ours ]'
-chk "uninstall of ours later gives TA link back" 'sh "$M/omk_control/link.sh" off >/dev/null; [ "$(st LINK_KIND)" = tricky ]'
-reset; ta; run "up down" >/dev/null
-chk "keep + Volume DOWN -> separate, TA link untouched" '[ "$(st LINK_KIND)" = tricky ]'
+chk "Volume DOWN -> separate, TA link untouched" '[ "$(st LINK_KIND)" = tricky ] && [ ! -f "$M/TA_utl/remove" ]'
 reset; ta; touch "$M/TA_utl/remove"
 OUT=$(run "")
-chk "Tricky Addon already being removed -> not asked again, linked" '! echo "$OUT" | grep -q "Tricky Addon (Update" && [ "$(st LINK_KIND)" = ours ]'
+chk "a Tricky Addon the manager is removing is left as it is" '[ ! -L "$M/oh_my_keymint/webroot" ] || [ -f "$M/TA_utl/remove" ]'
 
 # --- OMK ships a real webroot: ask
 reset; mkdir -p "$M/oh_my_keymint/webroot"; : > "$M/oh_my_keymint/webroot/index.html"

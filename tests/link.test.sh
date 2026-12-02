@@ -105,11 +105,44 @@ chk "off never overwrites a description OMK changed itself" '[ "$(odesc)" = "Cha
 L on >/dev/null; L off >/dev/null; L desc "Y" >/dev/null
 chk "not linked -> desc leaves the card alone" '[ "$(odesc)" = "Changed by OMK update" ]'
 
-# --- removing Tricky Addon (done by the manager on the next reboot)
+# --- Tricky Addon state (it is only reported, never changed by us)
 mkdir -p "$TA/webui"; printf 'id=TA_utl\nversion=v5.0\n' > "$TA/module.prop"
-chk "ta-remove marks it" 'L ta-remove >/dev/null; [ -f "$TA/remove" ] && [ "$(val "$(L status)" TA_STATE)" = removing ]'
-chk "ta-keep undoes it" 'L ta-keep >/dev/null; [ ! -f "$TA/remove" ] && [ "$(val "$(L status)" TA_STATE)" = installed ]'
-chk "ta-remove with TA absent -> absent" 'rm -rf "$TA"; [ "$(val "$(L ta-remove)" LINK_RESULT)" = absent ]'
+chk "TA installed" '[ "$(val "$(L status)" TA_STATE)" = installed ]'
+touch "$TA/remove"
+chk "TA marked for removal by the manager -> removing" '[ "$(val "$(L status)" TA_STATE)" = removing ]'
+rm -f "$TA/remove"; touch "$TA/disable"
+chk "TA disabled -> disabled" '[ "$(val "$(L status)" TA_STATE)" = disabled ]'
+rm -rf "$TA"
+chk "TA uninstalled by the user -> absent" '[ "$(val "$(L status)" TA_STATE)" = absent ]'
+chk "no more ta-remove / ta-keep commands (nothing is touched)" 'mkdir -p "$TA"; L ta-remove >/dev/null; [ ! -f "$TA/remove" ]; rm -rf "$TA"'
+
+# --- Tricky Addon installed again after it was gone: our link is switched off, our own card gets its WebUI back
+rm -rf "$TA" "$OMK/webroot" "$T/adb/modules_update"; rm -f "$T/adb/omk_control/ta_seen"
+mkdir -p "$OMK"; rm -rf "$OURS/webui"; mkdir -p "$OURS/webroot"; echo "<html>ours</html>" > "$OURS/webroot/index.html"
+L status >/dev/null          # first look: TA absent is remembered, nothing else happens
+L on >/dev/null
+chk "linked while Tricky Addon is absent" '[ "$(val "$(L status)" LINK_KIND)" = ours ] && [ ! -e "$OURS/webroot" ]'
+mkdir -p "$TA/webui"; echo "<html>ta</html>" > "$TA/webui/index.html"; printf 'id=TA_utl\nname=Tricky Addon\nversion=v5.1\n' > "$TA/module.prop"
+S=$(L status)
+chk "TA installed again -> link switched off" '[ "$(val "$S" LINK_WANT)" = 0 ] && [ "$(val "$S" LINK_KIND)" != ours ]'
+chk "... our own card has its WebUI (Open button) again" '[ -f "$OURS/webroot/index.html" ] && [ ! -e "$OURS/webui" ]'
+chk "... TA still reported, with its version" '[ "$(val "$S" TA_STATE)" = installed ] && [ "$(val "$S" TA_VERSION)" = v5.1 ]'
+# TA's own boot linking now puts its WebUI on the OMK card; then the user replaces it explicitly, TA stays installed
+ln -s "$TA/webui" "$OMK/webroot"
+L on >/dev/null
+chk "replace: ours on the OMK card, Tricky Addon not removed" '[ "$(val "$(L status)" LINK_KIND)" = ours ] && [ -d "$TA/webui" ] && [ ! -f "$TA/remove" ]'
+chk "... and a later status does not undo it (TA was already there)" '[ "$(val "$(L status)" LINK_KIND)" = ours ] && [ "$(val "$(L status)" LINK_WANT)" = 1 ]'
+# a pending install (waiting for a reboot) counts as present too
+L off >/dev/null; rm -rf "$TA" "$OMK/webroot"; L status >/dev/null; L on >/dev/null
+mkdir -p "$T/adb/modules_update/TA_utl"; printf 'id=TA_utl\nversion=v5.2\n' > "$T/adb/modules_update/TA_utl/module.prop"
+S=$(L status)
+chk "TA pending install detected -> link switched off" '[ "$(val "$S" LINK_WANT)" = 0 ] && [ "$(val "$S" TA_STATE)" = installed ] && [ "$(val "$S" TA_VERSION)" = v5.2 ]'
+# TA that was there all along does not switch a deliberate link off
+rm -rf "$T/adb/modules_update"; mkdir -p "$TA/webui"; L status >/dev/null; L on >/dev/null; L sync >/dev/null
+chk "TA there all along -> link stays on" '[ "$(val "$(L status)" LINK_KIND)" = ours ]'
+# one that is on its way out counts as gone
+touch "$TA/remove"; L status >/dev/null; rm -f "$TA/remove"
+chk "marked for removal, then back -> counts as installed again" '[ "$(val "$(L status)" LINK_WANT)" = 0 ]'
 
 rm -rf "$T"
 exit $fail

@@ -28,8 +28,7 @@ The WebUI follows the system language by default: English, Chinese (简体中文
 
 The installer reads the volume keys (10 seconds each, counted down on screen from the moment the question is shown; no key press takes the default). `[+]` is Volume UP and `[-]` is Volume DOWN.
 
-- **Tricky Addon found** (module id `TA_utl`): *Remove it?* Volume DOWN `[-]` = yes, Volume UP `[+]` = no, no key = **yes**. Removal is the manager's own, so Tricky Addon goes away at the next reboot and can be undone before that (Main tab, or keep it with Volume UP now). Tricky Addon puts its own WebUI on the Oh My Keymint card, which gets in the way of this one.
-- **WebUI on the Oh My Keymint card.** Oh My Keymint has no WebUI of its own, so when its card is empty (or only holds Tricky Addon's link that is being removed) this WebUI is **linked there right away, without a question**. If something else is on the card, or you earlier chose to keep it separate: Volume UP `[+]` = linked (the default WebUI of the OMK card), Volume DOWN `[-]` or no key = separate (only on this module's own card). While linked, this module's own card has no Open button and shows one short line: default WebUI of Oh My Keymint, open it from that card, plus the status; switching the link off brings the Open button back. You can change it later on the Main tab.
+- **WebUI on the Oh My Keymint card.** Oh My Keymint has no WebUI of its own, so when its card is empty this WebUI is **linked there right away, without a question**. If something else is on the card, or you earlier chose to keep it separate: Volume UP `[+]` = linked (the default WebUI of the OMK card), Volume DOWN `[-]` or no key = separate (only on this module's own card). While linked, this module's own card has no Open button and shows one short line: default WebUI of Oh My Keymint, open it from that card, plus the status; switching the link off brings the Open button back. You can change it later on the Main tab.
 
 ## Uninstall
 

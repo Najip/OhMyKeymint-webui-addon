@@ -1,18 +1,14 @@
 /* OhMyKeymint-webui-addon - translations (English default, Chinese, Indonesian). */
 (function (root) {
   'use strict';
-
   const LANG_KEY = 'omk_control_lang';
   const SUPPORTED = ['en', 'zh', 'id'];
-
   const I18N = {
     en: {
       'app.title': 'OhMyKeymint-webui-addon',
       'app.loading': 'Loading…',
       'app.sub': 'WebUI addon for the original Oh My Keymint (qwq233 / James Clef): edit target apps, trust values, device identity, filter and keyboxes.',
-
       'err.waitFirstStart': 'OMK has not created this file yet. Reboot so it starts once, then try again.',
-
       'tab.integrity': 'Play Integrity',
       'pi.engine': 'Built-in Play Integrity',
       'pi.off.use': 'Disabled, using {name} instead',
@@ -37,16 +33,13 @@
       'pi.act.kill': 'Restart Play Integrity', 'pi.act.export': 'Export config',
       'tab.targets': 'Targets', 'tab.main': 'Main', 'tab.trust': 'Trust', 'tab.device': 'Device',
       'tab.filter': 'Filter', 'tab.keybox': 'Keybox', 'tab.raw': 'Raw', 'tab.tools': 'Tools', 'tab.settings': 'Settings',
-
       'err.noBridge': 'No KernelSU WebUI bridge (open this from KernelSU or WebUI X)',
       'banner.cannotRead': 'Cannot read {files} in {dir}. OMK creates them on its first start, so reboot once if you just installed it. Saving is disabled until then.',
       'banner.reboot': 'A reboot is needed for your last change to fully apply.',
-
       'btn.save': 'Save', 'btn.saveFile': 'Save file', 'btn.add': 'Add', 'btn.install': 'Install', 'btn.restore': 'Restore',
       'btn.confirm': 'Tap again to confirm', 'btn.rebootNow': 'Reboot now', 'btn.rebootDevice': 'Reboot device',
       'btn.restartKeymint': 'Restart keymint', 'btn.restartInjector': 'Restart injector',
       'btn.keymint': 'keymint', 'btn.injector': 'injector', 'btn.both': 'both',
-
       'toast.nothingChanged': 'Nothing changed',
       'toast.saved': 'Saved {n} change(s). Backup kept.',
       'toast.savedReboot': 'Saved {n} change(s). Backup kept. Reboot required.',
@@ -62,7 +55,6 @@
       'toast.restoreFailed': 'Restore failed: {err}',
       'toast.saveFileDone': 'Saved',
       'toast.targetsSaved': 'Saved. Applies to new requests; reopen the affected apps.',
-
       'form.notInFile': ' (not in file)',
       'form.notInFileDefault': ' (not in file, default {d})',
       'form.listPlaceholder': 'one package per line',
@@ -70,7 +62,6 @@
       'val.patch': 'use auto, latest or YYYY-MM-DD',
       'val.vb': 'use auto, random or 64 hex characters',
       'val.logLevel': 'use off, error, warn, info, debug or trace',
-
       'targets.note': 'Only apps switched on here are intercepted by OMK (the "scoop" list in injector.toml). Per-package [scoop.*] tables are left untouched.',
       'targets.noList': 'No scoop list found yet; saving will create one.',
       'targets.listTitle': 'App list',
@@ -99,14 +90,12 @@
       'targets.auto.recent': 'Recently added: {list}',
       'targets.auto.onToast': 'New apps will be added automatically',
       'targets.auto.offToast': 'New apps will not be added',
-
       'main.note': 'config.toml [main] (the keymint daemon).',
       'trust.note': 'config.toml [trust]. Pick a preset or Custom; the small line shows what Default means on this phone. The crypto seeds are intentionally not editable here.',
       'device.note': 'config.toml [device]. Leave a field empty to use the system value shown as Default; OMK needs these keys, so the value is written to the file.',
       'filter.note': 'injector.toml [main], [filter] and [intercept]. The log level here belongs to the injector, not to keymint.',
       'filter.intercept': 'Intercepted calls (advanced)',
       'filter.interceptWarn': 'Leave these on unless you know what each one does.',
-
       'hint.logLevel': 'keymint log verbosity. debug is the default and best for bug reports. Needs a keymint restart.',
       'hint.retire': 'On: changing the effective TEE or StrongBox keybox deletes client keys attested under the old identity (apps may need to re-register). Off: keep those keys. Applies on the next keybox reload.',
       'hint.biometric': 'Insecure compatibility switch. Keep it off unless diagnosing a confirmed device-specific biometric problem. Applies without a restart.',
@@ -115,7 +104,6 @@
       'hint.allowUnknown': 'Let callers whose package cannot be resolved pass the filter.',
       'field.injectorEnabled': 'Injector enabled',
       'field.filterEnabled': 'Filter enabled',
-
       'keybox.note': 'TEE uses keybox.xml. StrongBox can have its own keybox_strongbox.xml; without it StrongBox follows the TEE keybox. OMK watches both files and reloads on change, no restart needed. Files are replaced in one step and the old one is backed up. Keybox content is never shown back.',
       'keybox.retireOn': 'Key retirement is on (default): changing a keybox deletes keys attested under the old identity, so apps may need to re-register. Change it in the Main tab.',
       'keybox.retireOff': 'Key retirement is off: existing keys stay usable after a keybox change.',
@@ -131,15 +119,12 @@
       'keybox.remove': 'Remove (follow TEE)',
       'keybox.removed': 'StrongBox keybox removed, now follows TEE.',
       'keybox.removeFailed': 'Nothing to remove, or it failed',
-
       'raw.warn': 'Edit the files directly. A malformed config.toml can stop keymint from starting, so double-check before saving. A backup is made on every save.',
-
       'tools.restart': 'Restart',
       'tools.rebootNote': 'Most changes only need a restart. A reboot is only needed after switching vb_key / vb_hash away from "random".',
       'tools.backups': 'Backups',
       'tools.noBackups': 'No backups yet',
       'tools.backupNote': 'Backups live in {dir} (mode 700 folder). Keybox backups are stored there too and contain private keys, treat them like a password.',
-
       'settings.langCard': 'Language',
       'settings.langDesc': 'Follow the system language, or pick one manually.',
       'settings.themeCard': 'Color Theme',
@@ -291,16 +276,17 @@
       'link.title': 'WebUI on the Oh My Keymint card',
       'link.desc': 'Oh My Keymint has no WebUI of its own. Here you choose which WebUI opens when you tap its card in your module manager. While it is set there, the card of this module has no Open button and shows its status as the default WebUI of Oh My Keymint; switch it off to get the Open button back.',
       'link.cur': 'Opens from the OMK card',
+      'link.switch': 'Default WebUI of Oh My Keymint',
+      'link.now': 'Now on the OMK card: {what}',
+      'link.ta.note': "Its WebUI link on the OMK card is replaced while this is on. It is put back when you switch this off or uninstall this module.",
+      'link.ta.note2': 'Its WebUI is on the OMK card now. Replacing it does not remove Tricky Addon; its link comes back when you switch this off or uninstall this module.',
+      'link.ta.replace': "Replace Tricky Addon's WebUI with this one",
       'link.k.ours': 'This WebUI', 'link.k.tricky': "Tricky Addon's WebUI", 'link.k.link': "Another module's WebUI", 'link.k.dir': 'A WebUI shipped with OMK',
       'link.k.none': 'Nothing', 'link.k.other': 'Unknown (a file is in the way)',
-      'link.use': 'Open this WebUI from the OMK card', 'link.restore': 'Put it back as before',
       'link.oursNote': 'Linked, not copied. It is put back at every boot, and uninstalling this module gives the card back to what it showed before.',
       'link.done': 'Linked: this WebUI now opens from the OMK card', 'link.undone': 'Put back as before',
       'link.failed': 'Could not change the link ({why})',
-      'link.ta.installed': 'Installed', 'link.ta.disabled': 'Installed, switched off', 'link.ta.removing': 'Removed at next reboot',
-      'link.ta.remove': 'Remove Tricky Addon', 'link.ta.keep': 'Keep Tricky Addon',
-      'link.ta.removingNote': 'Tricky Addon is marked for removal and goes away at the next reboot. Its target tools stop working then.',
-      'link.ta.marked': 'Tricky Addon will be removed at the next reboot', 'link.ta.kept': 'Tricky Addon will stay',
+      'link.ta.installed': 'Installed', 'link.ta.disabled': 'Installed, switched off',
       'self.update': 'Update to {tag}',
       'self.downloading': 'Downloading {tag}...',
       'self.installing': 'Installing...',
@@ -378,14 +364,11 @@
       'keybox.i.serial': 'Serial',
       'keybox.i.until': 'until {date}',
     },
-
     zh: {
       'app.title': 'OhMyKeymint-webui-addon',
       'app.loading': '加载中…',
       'app.sub': '原版 Oh My Keymint（qwq233 / James Clef）的 WebUI 附加模块：编辑目标应用、信任值、设备标识、过滤规则和密钥库。',
-
       'err.waitFirstStart': 'OMK 尚未创建此文件。请重启让它启动一次，然后再试。',
-
       'tab.integrity': 'Play Integrity',
       'pi.engine': '内置 Play Integrity',
       'pi.off.use': '已停用，改用 {name}',
@@ -410,16 +393,13 @@
       'pi.act.kill': '重启 Play Integrity', 'pi.act.export': '导出配置',
       'tab.targets': '目标应用', 'tab.main': '主要', 'tab.trust': '信任', 'tab.device': '设备',
       'tab.filter': '过滤', 'tab.keybox': '密钥库', 'tab.raw': '原始文件', 'tab.tools': '工具', 'tab.settings': '设置',
-
       'err.noBridge': '未检测到 KernelSU WebUI 接口（请在 KernelSU 或 WebUI X 中打开）',
       'banner.cannotRead': '无法读取 {dir} 中的 {files}。OMK 首次启动时才会创建它们，刚安装的话请先重启一次。在此之前无法保存。',
       'banner.reboot': '你上一次的更改需要重启后才能完全生效。',
-
       'btn.save': '保存', 'btn.saveFile': '保存文件', 'btn.add': '添加', 'btn.install': '安装', 'btn.restore': '恢复',
       'btn.confirm': '再点一次确认', 'btn.rebootNow': '立即重启', 'btn.rebootDevice': '重启设备',
       'btn.restartKeymint': '重启 keymint', 'btn.restartInjector': '重启 injector',
       'btn.keymint': 'keymint', 'btn.injector': 'injector', 'btn.both': '全部',
-
       'toast.nothingChanged': '没有更改',
       'toast.saved': '已保存 {n} 项更改，并保留备份。',
       'toast.savedReboot': '已保存 {n} 项更改，并保留备份。需要重启。',
@@ -435,7 +415,6 @@
       'toast.restoreFailed': '恢复失败：{err}',
       'toast.saveFileDone': '已保存',
       'toast.targetsSaved': '已保存。对新请求生效，请重新打开相关应用。',
-
       'form.notInFile': '（文件中没有）',
       'form.notInFileDefault': '（文件中没有，默认 {d}）',
       'form.listPlaceholder': '每行一个包名',
@@ -443,7 +422,6 @@
       'val.patch': '请使用 auto、latest 或 YYYY-MM-DD',
       'val.vb': '请使用 auto、random 或 64 位十六进制字符',
       'val.logLevel': '请使用 off、error、warn、info、debug 或 trace',
-
       'targets.note': '只有在此处打开的应用才会被 OMK 拦截（即 injector.toml 中的 "scoop" 列表）。各应用的 [scoop.*] 子表保持不变。',
       'targets.noList': '尚未找到 scoop 列表，保存时会创建。',
       'targets.listTitle': '应用列表',
@@ -472,14 +450,12 @@
       'targets.auto.recent': '最近添加：{list}',
       'targets.auto.onToast': '新应用将自动添加',
       'targets.auto.offToast': '新应用不会被添加',
-
       'main.note': 'config.toml [main]（keymint 守护进程）。',
       'trust.note': 'config.toml [trust]。选择预设或「自定义」；下方小字显示默认值在这台手机上的实际含义。加密种子不在此处编辑。',
       'device.note': 'config.toml [device]。留空即使用小字「默认」所示的系统值；OMK 需要这些键，所以会把该值写入文件。',
       'filter.note': 'injector.toml 的 [main]、[filter] 和 [intercept]。这里的日志级别属于 injector，而非 keymint。',
       'filter.intercept': '拦截的调用（高级）',
       'filter.interceptWarn': '除非清楚每一项的作用，否则请保持开启。',
-
       'hint.logLevel': 'keymint 日志级别。默认 debug，最适合提交问题报告。需要重启 keymint。',
       'hint.retire': '开启：更换生效的 TEE 或 StrongBox 密钥库时，会删除在旧身份下认证的客户端密钥（应用可能需要重新注册）。关闭：保留这些密钥。在下次密钥库重新加载时生效。',
       'hint.biometric': '不安全的兼容开关。除非在排查已确认的设备特定生物识别问题，否则请保持关闭。无需重启即可生效。',
@@ -488,7 +464,6 @@
       'hint.allowUnknown': '允许无法解析包名的调用方通过过滤。',
       'field.injectorEnabled': '启用 Injector',
       'field.filterEnabled': '启用过滤',
-
       'keybox.note': 'TEE 使用 keybox.xml。StrongBox 可以单独使用 keybox_strongbox.xml；没有该文件时 StrongBox 沿用 TEE 密钥库。OMK 会监视这两个文件并在变化时自动重新加载，无需重启。文件会一次性替换，旧文件会先备份。密钥库内容不会回显。',
       'keybox.retireOn': '密钥清理已开启（默认）：更换密钥库会删除在旧身份下认证的密钥，应用可能需要重新注册。可在“主要”标签页中修改。',
       'keybox.retireOff': '密钥清理已关闭：更换密钥库后现有密钥仍可使用。',
@@ -504,15 +479,12 @@
       'keybox.remove': '移除（沿用 TEE）',
       'keybox.removed': '已移除 StrongBox 密钥库，现在沿用 TEE。',
       'keybox.removeFailed': '没有可移除的文件，或操作失败',
-
       'raw.warn': '直接编辑文件。格式错误的 config.toml 可能导致 keymint 无法启动，保存前请再检查。每次保存都会创建备份。',
-
       'tools.restart': '重启',
       'tools.rebootNote': '大多数更改只需重启服务。只有把 vb_key / vb_hash 从 "random" 改成其他值后才需要重启设备。',
       'tools.backups': '备份',
       'tools.noBackups': '暂无备份',
       'tools.backupNote': '备份位于 {dir}（权限 700 的目录）。密钥库备份也存放在这里，含有私钥，请像对待密码一样保管。',
-
       'settings.langCard': '语言',
       'settings.langDesc': '跟随系统语言，或手动选择。',
       'settings.themeCard': '颜色主题',
@@ -664,16 +636,17 @@
       'link.title': 'Oh My Keymint 卡片上的 WebUI',
       'link.desc': 'Oh My Keymint 自带没有 WebUI。在这里选择在模块管理器中点击它的卡片时打开哪个 WebUI。设置后，本模块自己的卡片不再有“打开”按钮，只显示它是 Oh My Keymint 默认 WebUI 的状态；关闭后“打开”按钮会恢复。',
       'link.cur': 'OMK 卡片当前打开',
+      'link.switch': 'Oh My Keymint 的默认 WebUI',
+      'link.now': 'OMK 卡片当前是：{what}',
+      'link.ta.note': '开启后，它在 OMK 卡片上的 WebUI 链接会被替换；关闭本开关或卸载本模块时会放回去。',
+      'link.ta.note2': '它的 WebUI 目前在 OMK 卡片上。替换不会移除 Tricky Addon；关闭本开关或卸载本模块时，它的链接会放回去。',
+      'link.ta.replace': '用本 WebUI 替换 Tricky Addon 的 WebUI',
       'link.k.ours': '本 WebUI', 'link.k.tricky': 'Tricky Addon 的 WebUI', 'link.k.link': '其他模块的 WebUI', 'link.k.dir': 'OMK 自带的 WebUI',
       'link.k.none': '无', 'link.k.other': '未知（有文件挡住）',
-      'link.use': '从 OMK 卡片打开本 WebUI', 'link.restore': '恢复原状',
       'link.oursNote': '是链接而不是复制。每次开机都会恢复，卸载本模块会让卡片恢复为之前显示的内容。',
       'link.done': '已链接：现在可从 OMK 卡片打开本 WebUI', 'link.undone': '已恢复原状',
       'link.failed': '无法更改链接（{why}）',
-      'link.ta.installed': '已安装', 'link.ta.disabled': '已安装，已关闭', 'link.ta.removing': '下次重启时移除',
-      'link.ta.remove': '移除 Tricky Addon', 'link.ta.keep': '保留 Tricky Addon',
-      'link.ta.removingNote': 'Tricky Addon 已标记为移除，将在下次重启时删除，届时它的目标工具将停止工作。',
-      'link.ta.marked': 'Tricky Addon 将在下次重启时移除', 'link.ta.kept': 'Tricky Addon 将保留',
+      'link.ta.installed': '已安装', 'link.ta.disabled': '已安装，已关闭',
       'self.update': '更新到 {tag}',
       'self.downloading': '正在下载 {tag}…',
       'self.installing': '正在安装…',
@@ -751,14 +724,11 @@
       'keybox.i.serial': '序列号',
       'keybox.i.until': '至 {date}',
     },
-
     id: {
       'app.title': 'OhMyKeymint-webui-addon',
       'app.loading': 'Memuat…',
       'app.sub': 'Addon WebUI untuk Oh My Keymint asli (qwq233 / James Clef): atur aplikasi target, nilai trust, identitas perangkat, filter, dan keybox.',
-
       'err.waitFirstStart': 'OMK belum membuat file ini. Reboot agar OMK berjalan sekali, lalu coba lagi.',
-
       'tab.integrity': 'Play Integrity',
       'pi.engine': 'Play Integrity bawaan',
       'pi.off.use': 'Nonaktif, memakai {name}',
@@ -783,16 +753,13 @@
       'pi.act.kill': 'Mulai ulang Play Integrity', 'pi.act.export': 'Ekspor konfigurasi',
       'tab.targets': 'Target', 'tab.main': 'Utama', 'tab.trust': 'Kepercayaan', 'tab.device': 'Perangkat',
       'tab.filter': 'Filter', 'tab.keybox': 'Keybox', 'tab.raw': 'Mentah', 'tab.tools': 'Alat', 'tab.settings': 'Pengaturan',
-
       'err.noBridge': 'Jembatan WebUI KernelSU tidak ditemukan (buka dari KernelSU atau WebUI X)',
       'banner.cannotRead': 'Tidak bisa membaca {files} di {dir}. OMK membuatnya saat pertama kali berjalan, jadi reboot sekali jika baru dipasang. Penyimpanan dinonaktifkan sampai saat itu.',
       'banner.reboot': 'Perubahan terakhirmu perlu reboot agar berlaku sepenuhnya.',
-
       'btn.save': 'Simpan', 'btn.saveFile': 'Simpan file', 'btn.add': 'Tambah', 'btn.install': 'Pasang', 'btn.restore': 'Pulihkan',
       'btn.confirm': 'Ketuk lagi untuk konfirmasi', 'btn.rebootNow': 'Reboot sekarang', 'btn.rebootDevice': 'Reboot perangkat',
       'btn.restartKeymint': 'Restart keymint', 'btn.restartInjector': 'Restart injector',
       'btn.keymint': 'keymint', 'btn.injector': 'injector', 'btn.both': 'keduanya',
-
       'toast.nothingChanged': 'Tidak ada perubahan',
       'toast.saved': '{n} perubahan disimpan. Cadangan disimpan.',
       'toast.savedReboot': '{n} perubahan disimpan. Cadangan disimpan. Perlu reboot.',
@@ -808,7 +775,6 @@
       'toast.restoreFailed': 'Gagal memulihkan: {err}',
       'toast.saveFileDone': 'Tersimpan',
       'toast.targetsSaved': 'Tersimpan. Berlaku untuk permintaan baru; buka ulang aplikasi terkait.',
-
       'form.notInFile': ' (tidak ada di file)',
       'form.notInFileDefault': ' (tidak ada di file, bawaan {d})',
       'form.listPlaceholder': 'satu paket per baris',
@@ -816,7 +782,6 @@
       'val.patch': 'gunakan auto, latest atau YYYY-MM-DD',
       'val.vb': 'gunakan auto, random atau 64 karakter hex',
       'val.logLevel': 'gunakan off, error, warn, info, debug atau trace',
-
       'targets.note': 'Hanya aplikasi yang diaktifkan di sini yang dicegat OMK (daftar "scoop" di injector.toml). Tabel [scoop.*] per paket tidak diubah.',
       'targets.noList': 'Daftar scoop belum ditemukan; menyimpan akan membuatnya.',
       'targets.listTitle': 'Daftar aplikasi',
@@ -845,14 +810,12 @@
       'targets.auto.recent': 'Baru ditambahkan: {list}',
       'targets.auto.onToast': 'Aplikasi baru akan ditambahkan otomatis',
       'targets.auto.offToast': 'Aplikasi baru tidak akan ditambahkan',
-
       'main.note': 'config.toml [main] (daemon keymint).',
       'trust.note': 'config.toml [trust]. Pilih preset atau Kustom; teks kecil menunjukkan arti nilai bawaan di ponsel ini. Seed kripto sengaja tidak bisa diubah di sini.',
       'device.note': 'config.toml [device]. Kosongkan kolom untuk memakai nilai sistem yang tertulis sebagai Bawaan; OMK membutuhkan kunci ini, jadi nilainya ditulis ke file.',
       'filter.note': 'injector.toml [main], [filter] dan [intercept]. Level log di sini milik injector, bukan keymint.',
       'filter.intercept': 'Panggilan yang dicegat (lanjutan)',
       'filter.interceptWarn': 'Biarkan aktif kecuali kamu tahu fungsi masing-masing.',
-
       'hint.logLevel': 'Tingkat log keymint. debug adalah bawaan dan paling cocok untuk laporan bug. Perlu restart keymint.',
       'hint.retire': 'Aktif: mengganti keybox TEE atau StrongBox yang berlaku akan menghapus kunci klien yang diatestasi dengan identitas lama (aplikasi mungkin perlu mendaftar ulang). Nonaktif: kunci tetap dipertahankan. Berlaku saat keybox dimuat ulang berikutnya.',
       'hint.biometric': 'Saklar kompatibilitas yang tidak aman. Biarkan nonaktif kecuali sedang mendiagnosis masalah biometrik khusus perangkat yang sudah dikonfirmasi. Berlaku tanpa restart.',
@@ -861,7 +824,6 @@
       'hint.allowUnknown': 'Izinkan pemanggil yang nama paketnya tidak bisa dikenali melewati filter.',
       'field.injectorEnabled': 'Injector aktif',
       'field.filterEnabled': 'Filter aktif',
-
       'keybox.note': 'TEE memakai keybox.xml. StrongBox bisa punya keybox_strongbox.xml sendiri; tanpa file itu StrongBox mengikuti keybox TEE. OMK memantau kedua file dan memuat ulang saat berubah, tanpa restart. File diganti sekaligus dan yang lama dicadangkan. Isi keybox tidak pernah ditampilkan kembali.',
       'keybox.retireOn': 'Penghapusan kunci aktif (bawaan): mengganti keybox menghapus kunci yang diatestasi dengan identitas lama, jadi aplikasi mungkin perlu mendaftar ulang. Ubah di tab Utama.',
       'keybox.retireOff': 'Penghapusan kunci nonaktif: kunci yang ada tetap bisa dipakai setelah keybox diganti.',
@@ -877,15 +839,12 @@
       'keybox.remove': 'Hapus (ikuti TEE)',
       'keybox.removed': 'Keybox StrongBox dihapus, sekarang mengikuti TEE.',
       'keybox.removeFailed': 'Tidak ada yang bisa dihapus, atau gagal',
-
       'raw.warn': 'Edit file secara langsung. config.toml yang rusak bisa membuat keymint gagal start, jadi periksa lagi sebelum menyimpan. Cadangan dibuat setiap kali menyimpan.',
-
       'tools.restart': 'Restart',
       'tools.rebootNote': 'Sebagian besar perubahan cukup restart. Reboot hanya perlu setelah mengganti vb_key / vb_hash dari "random".',
       'tools.backups': 'Cadangan',
       'tools.noBackups': 'Belum ada cadangan',
       'tools.backupNote': 'Cadangan ada di {dir} (folder mode 700). Cadangan keybox juga disimpan di sana dan berisi kunci privat, perlakukan seperti kata sandi.',
-
       'settings.langCard': 'Bahasa',
       'settings.langDesc': 'Ikuti bahasa sistem, atau pilih manual.',
       'settings.themeCard': 'Tema Warna',
@@ -1037,16 +996,17 @@
       'link.title': 'WebUI di kartu Oh My Keymint',
       'link.desc': 'Oh My Keymint tidak punya WebUI sendiri. Di sini Anda memilih WebUI mana yang terbuka saat kartunya diketuk di pengelola modul. Selama diatur di sana, kartu modul ini tidak punya tombol Buka dan hanya menampilkan statusnya sebagai WebUI bawaan Oh My Keymint; matikan untuk mengembalikan tombol Buka.',
       'link.cur': 'Terbuka dari kartu OMK',
+      'link.switch': 'WebUI bawaan Oh My Keymint',
+      'link.now': 'Saat ini di kartu OMK: {what}',
+      'link.ta.note': 'Tautan WebUI-nya di kartu OMK diganti selama ini menyala. Dikembalikan saat Anda mematikannya atau menghapus modul ini.',
+      'link.ta.note2': 'WebUI-nya sedang ada di kartu OMK. Menggantinya tidak menghapus Tricky Addon; tautannya kembali saat Anda mematikan ini atau menghapus modul ini.',
+      'link.ta.replace': 'Ganti WebUI Tricky Addon dengan yang ini',
       'link.k.ours': 'WebUI ini', 'link.k.tricky': 'WebUI Tricky Addon', 'link.k.link': 'WebUI modul lain', 'link.k.dir': 'WebUI bawaan OMK',
       'link.k.none': 'Tidak ada', 'link.k.other': 'Tidak dikenal (ada berkas yang menghalangi)',
-      'link.use': 'Buka WebUI ini dari kartu OMK', 'link.restore': 'Kembalikan seperti semula',
       'link.oursNote': 'Ditautkan, bukan disalin. Dipasang lagi di setiap boot, dan menghapus modul ini mengembalikan kartu ke tampilan sebelumnya.',
       'link.done': 'Tertaut: WebUI ini sekarang terbuka dari kartu OMK', 'link.undone': 'Dikembalikan seperti semula',
       'link.failed': 'Gagal mengubah tautan ({why})',
-      'link.ta.installed': 'Terpasang', 'link.ta.disabled': 'Terpasang, dimatikan', 'link.ta.removing': 'Dihapus saat reboot berikutnya',
-      'link.ta.remove': 'Hapus Tricky Addon', 'link.ta.keep': 'Pertahankan Tricky Addon',
-      'link.ta.removingNote': 'Tricky Addon ditandai untuk dihapus dan hilang saat reboot berikutnya. Alat targetnya berhenti bekerja saat itu.',
-      'link.ta.marked': 'Tricky Addon akan dihapus saat reboot berikutnya', 'link.ta.kept': 'Tricky Addon akan dipertahankan',
+      'link.ta.installed': 'Terpasang', 'link.ta.disabled': 'Terpasang, dimatikan',
       'self.update': 'Perbarui ke {tag}',
       'self.downloading': 'Mengunduh {tag}...',
       'self.installing': 'Memasang...',
@@ -1125,10 +1085,8 @@
       'keybox.i.until': 'sampai {date}',
     },
   };
-
   let mode = 'system';
   let lang = 'en';
-
   function detectSystemLang() {
     const list = [];
     if (navigator.languages && navigator.languages.length) list.push(...navigator.languages);
@@ -1141,9 +1099,7 @@
     }
     return 'en';
   }
-
   function resolve() { return SUPPORTED.includes(mode) ? mode : detectSystemLang(); }
-
   function t(key, vars) {
     let s = (I18N[lang] || I18N.en)[key];
     if (s === undefined) s = I18N.en[key];
@@ -1151,7 +1107,6 @@
     if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])));
     return s;
   }
-
   function setMode(m) {
     mode = (m === 'system' || SUPPORTED.includes(m)) ? m : 'system';
     try { localStorage.setItem(LANG_KEY, mode); } catch (e) { /* storage can be unavailable */ }
@@ -1160,13 +1115,11 @@
     document.title = t('app.title');
     return lang;
   }
-
   function init() {
     let stored = null;
     try { stored = localStorage.getItem(LANG_KEY); } catch (e) { /* ignore */ }
     setMode(stored || 'system');
   }
-
   const api = { I18N, SUPPORTED, t, setMode, init, getMode: () => mode, getLang: () => lang };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.I18n = api;

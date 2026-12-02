@@ -834,36 +834,36 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const run = async (cmd, okMsg) => {
       const r = await sh('sh ' + q(LINK_SH) + ' ' + cmd);
       const res = (r.out.match(/^LINK_RESULT=(.*)$/m) || [])[1];
-      if (!r.ok || res !== 'ok') { toast(t('link.failed', { why: res || r.err || '?' }), true); return; }
+      if (!r.ok || res !== 'ok') { toast(t('link.failed', { why: res || r.err || '?' }), true); render(); return; }
       toast(okMsg);
       await loadAll(); render();
     };
-    const cur = { ours: ['ok', '✅'], tricky: ['info', '🟡'], link: ['info', '🟡'], dir: ['info', 'ℹ️'], none: ['info', '💤'], other: ['warn', '⚠️'] }[l.kind] || ['warn', '⚠️'];
+    // One switch, instant, and it follows the last state: on = this WebUI is the default WebUI of the OMK card.
+    const sw = h('input', { type: 'checkbox' });
+    sw.checked = ours;
+    sw.addEventListener('change', () => (sw.checked ? run('on', t('link.done')) : run('off', t('link.undone'))));
     const rows = [
-      h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('small', {}, t('link.cur'))),
-        h('span', { class: 'pill ' + cur[0] }, cur[1] + ' ' + t('link.k.' + l.kind)))];
-    const actions = [];
-    if (ours) actions.push(confirmBtn(t('link.restore'), 'btn', () => run('off', t('link.undone'))));
-    else actions.push(h('button', { class: 'btn primary', onclick: () => run('on', t('link.done')) }, t('link.use')));
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('link.switch')),
+          h('small', {}, ours ? t('link.cur') : t('link.now', { what: t('link.k.' + l.kind) }))),
+        h('label', { class: 'switch' }, sw, h('span', { class: 'slider' })))];
     if (ours) rows.push(h('p', { class: 'note' }, t('link.oursNote')));
+    // Only while Tricky Addon is really there. Uninstalled by hand (or marked for removal) -> this part is not shown at all.
     const ta = l.ta;
-    if (ta.state !== 'absent') {
+    if (ta.state === 'installed' || ta.state === 'disabled') {
       rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, 'Tricky Addon'), h('small', {}, ta.version)),
-        h('span', { class: 'pill ' + (ta.state === 'removing' ? 'warn' : 'info') }, t('link.ta.' + ta.state))));
-      if (ta.state === 'removing') {
-        rows.push(h('p', { class: 'note' }, t('link.ta.removingNote')));
-        actions.push(h('button', { class: 'btn', onclick: () => run('ta-keep', t('link.ta.kept')) }, t('link.ta.keep')));
-        actions.push(confirmBtn(t('btn.rebootDevice'), 'btn', () => { sh('reboot'); }));
-      } else {
-        actions.push(confirmBtn(t('link.ta.remove'), 'btn', () => run('ta-remove', t('link.ta.marked'))));
-      }
+        h('span', { class: 'pill info' }, t('link.ta.' + ta.state))));
+      rows.push(h('p', { class: 'note' }, t(ours ? 'link.ta.note' : 'link.ta.note2')));
+      // Tricky Addon is back (or was never replaced): take the OMK card over without removing it. Switching off gives its link back.
+      if (!ours) rows.push(h('div', { class: 'actions' },
+        h('button', { class: 'btn primary', onclick: () => run('on', t('link.done')) }, t('link.ta.replace'))));
     }
     return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('link.title')),
       h('p', { class: 'note' }, t('link.desc')),
-      ...rows,
-      h('div', { class: 'actions' }, ...actions));
+      ...rows);
   }
+
 
   // ---- Updates (Settings): the same whether the WebUI is opened from this module's own card or from the Oh My Keymint card.
   const selfUi = { busy: false, log: '', updated: '' };

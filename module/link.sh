@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Makes this WebUI the default WebUI of the Oh My Keymint module card, or puts it back on this module's own card.
-# Usage: sh link.sh status | on | off | sync | desc <text> | ta-remove | ta-keep
+# Usage: sh link.sh status | on | off | sync | desc <text>
 #
 # How: the manager opens "<module>/webroot" for the card of that module. OMK has no WebUI of its own;
 # the one people usually see there is Tricky Addon's (module id TA_utl), which links its folder into
@@ -13,6 +13,10 @@
 # "off" (and "sync" when OMK is gone) moves them back so the WebUI is never left unreachable.
 # While it is linked, the description line of OMK's card in the manager also carries our status ("desc"), like our own card does.
 # The original description is saved and put back by "off" (and so when this module is uninstalled).
+# Tricky Addon coming back: it is noticed when it goes from absent to present (installed again, or a pending install). If this
+# WebUI was linked at that moment, the link is switched off again so this module's own card has its WebUI (Open button) back
+# and the OMK card is Tricky Addon's again. The WebUI has a button to replace Tricky Addon's WebUI with this one afterwards,
+# which never removes Tricky Addon.
 # OMK's own files are never touched. Only the webroot entry and the description line in its module folder change.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 MODS="$ADB/modules"
@@ -26,6 +30,22 @@ ST="$HOME_DIR/link"
 FLAG="$HOME_DIR/link_omk"
 W="$OMK/webroot"
 OMK_PROP="$OMK/module.prop"
+
+TA_SEEN="$HOME_DIR/ta_seen"
+
+# Tricky Addon is there (installed, or installed and waiting for a reboot), and not on its way out.
+ta_present() {
+  { [ -d "$TA" ] && [ ! -f "$TA/remove" ]; } || { [ -f "$ADB/modules_update/TA_utl/module.prop" ] && [ ! -f "$TA/remove" ]; }
+}
+# Remembers whether Tricky Addon was there last time; when it has just appeared while we were linked, switch the link off.
+ta_check() {
+  [ -d "$HOME_DIR" ] || return 0
+  cur=0; ta_present && cur=1
+  prev=$(cat "$TA_SEEN" 2>/dev/null)
+  echo "$cur" > "$TA_SEEN"
+  if [ "$cur" = 1 ] && [ "$prev" = 0 ] && [ "$(cat "$FLAG" 2>/dev/null)" = 1 ]; then off >/dev/null; fi
+  return 0
+}
 
 # none | ours | tricky | link | dir | other
 kind() {
@@ -138,6 +158,7 @@ off() {
 
 # At boot: if the link is wanted but something else is on the card now (OMK or Tricky Addon was updated), put ours back.
 sync() {
+  ta_check
   [ "$(cat "$FLAG" 2>/dev/null)" = 1 ] || return 0
   # OMK is gone: our WebUI goes back on its own card so it stays reachable
   [ -d "$OMK" ] || { to_webroot; return 0; }
@@ -145,6 +166,7 @@ sync() {
 }
 
 status() {
+  ta_check
   if [ -d "$OMK" ]; then echo "LINK_OMK=present"; else echo "LINK_OMK=absent"; fi
   k=$(kind)
   echo "LINK_KIND=$k"
@@ -152,11 +174,12 @@ status() {
   if [ "$(cat "$FLAG" 2>/dev/null)" = 1 ]; then echo "LINK_WANT=1"; else echo "LINK_WANT=0"; fi
   echo "LINK_ORIG=$(cat "$ST/orig_kind" 2>/dev/null || echo none)"
   if [ -f "$MODS/omk_control/remove" ]; then echo "SELF_STATE=removing"; else echo "SELF_STATE=installed"; fi
-  if [ -d "$TA" ]; then
+  if [ -d "$TA" ] || ta_present; then
     if [ -f "$TA/remove" ]; then s=removing; elif [ -f "$TA/disable" ]; then s=disabled; else s=installed; fi
     echo "TA_STATE=$s"
-    echo "TA_VERSION=$(prop "$TA" version)"
-    echo "TA_NAME=$(prop "$TA" name)"
+    TAD="$TA"; [ -d "$TA" ] || TAD="$ADB/modules_update/TA_utl"
+    echo "TA_VERSION=$(prop "$TAD" version)"
+    echo "TA_NAME=$(prop "$TAD" name)"
   else
     echo "TA_STATE=absent"
   fi
@@ -167,8 +190,6 @@ case "$1" in
   off)       off ;;
   sync)      sync ;;
   desc)      desc "$2" ;;
-  ta-remove) [ -d "$TA" ] && touch "$TA/remove" && echo "LINK_RESULT=ok" || echo "LINK_RESULT=absent" ;;
-  ta-keep)   rm -f "$TA/remove"; echo "LINK_RESULT=ok" ;;
   *)         status ;;
 esac
 exit 0

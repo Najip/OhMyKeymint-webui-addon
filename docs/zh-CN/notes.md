@@ -19,9 +19,9 @@
 管理器会为模块卡片打开 `<模块>/webroot`。Oh My Keymint 没有，所以它的卡片没有 WebUI。Tricky Addon（`TA_utl`）补上了这个空缺：每次开机时，如果那里还没有东西，它就把自己的文件夹链接到 `/data/adb/modules/oh_my_keymint/webroot`。本模块可以对自己的 WebUI 做同样的事（`link.sh`，由安装程序和主页上的 **Oh My Keymint 卡片上的 WebUI** 卡片使用）：
 
 - **是链接，不是复制。** 该条目是指向本模块 `webroot` 的符号链接，所以更新本模块就会更新 OMK 卡片打开的内容。
-- **卡片上原有的内容会被记住**（Tricky Addon 的链接，或将来 OMK 自带的真实文件夹），点按**恢复原状**时以及卸载本模块时会放回去。OMK 自己的文件不会被改动，只有那一个 `webroot` 条目会变。
+- **卡片上原有的内容会被记住**（Tricky Addon 的链接，或将来 OMK 自带的真实文件夹），关闭链接开关以及卸载本模块时会放回去。OMK 自己的文件从不改动，只有那一个 `webroot` 条目会变。只有一个开关，跟随最后的状态，无需重启。
 - **开机后保持。** 如果 Tricky Addon 或 OMK 更新改动了卡片，只要链接开关是开的，`link.sh sync`（开机时以及开机完成后再执行一次）就会把我们的放回去。
-- 也可以在同一张卡片里移除 **Tricky Addon**（由管理器完成，下次重启时生效）。它的卸载脚本会删除 OMK 卡片上任何 `webroot` 链接，包括我们的，下次开机再放回。
+- **本模块从不移除 Tricky Addon。** 卡片上它的那一行只在 Tricky Addon 确实已安装时显示；如果你手动卸载了它，这部分就会消失。之后若再次安装，`link.sh` 会发现（上次检查时不存在，现在存在），关闭我们的链接，并把 WebUI 还给本模块自己的卡片，打开按钮随之恢复。**用本 WebUI 替换 Tricky Addon 的 WebUI** 按钮可以在不移除 Tricky Addon 的情况下再次链接我们的；关闭开关或卸载本模块时，Tricky Addon 的链接会放回去。它的卸载脚本会删除 OMK 卡片上任何 `webroot` 链接，包括我们的，下次开机会把我们的放回去。
 - 选择保存在文件 `/data/adb/omk_control/link_omk`（`1` = 链接，`0` = 独立）。
 - **链接期间本模块自己的卡片**没有 WebUI（没有“打开”按钮；管理器只对有 `webroot` 的模块显示“打开”，所以我们的文件暂时放在 `webui` 里）。它的描述只有一行：“🔗 Default WebUI of Oh My Keymint (open it from that card) · ✅ Active · 🟢 RKP-Mfr-Auto-Match”。关闭链接、卸载 OMK 或卸载本模块都会恢复原状，WebUI 不会变得无法访问。
 - **OMK 卡片的描述**在链接期间也会显示我们的状态行（例如「[🧩 WebUI addon · ✅ Active · 🟢 RKP-Mfr-Auto-Match] Custom keystore implementation…」），和本模块自己的卡片一样。只有 OMK 的 `module.prop` 中的 `description=` 一行会变。原文会被保存，并在你关闭链接以及卸载本模块时恢复。如果期间 OMK 更新了，OMK 的新文字会被当作原文保留，而且恢复时绝不会覆盖不是我们写入的描述。OMK 卡片上的**打开**和**卸载**按钮属于管理器，始终只作用于 OMK 本身。

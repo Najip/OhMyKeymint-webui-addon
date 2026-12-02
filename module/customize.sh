@@ -117,36 +117,14 @@ ask_key() {
   esac
 }
 
-TA_DIR="$ADB/modules/TA_utl"
-TA_ACT=keep
-[ -d "$TA_DIR" ] && [ -f "$TA_DIR/remove" ] && TA_ACT=remove   # already on its way out
-if [ -d "$TA_DIR" ] && [ ! -f "$TA_DIR/remove" ] && [ "$AUTO" = 0 ]; then
-  ui_print " "
-  ui_print "*********************************************************"
-  ui_print " Tricky Addon (Update Target List) is installed."
-  ui_print " It can put its own WebUI on the Oh My Keymint card,"
-  ui_print " which gets in the way of this one."
-  ui_print " Remove it? It is removed at the next reboot."
-  ui_print " "
-  ui_print " [+] Volume UP   = No, keep it"
-  ui_print " [-] Volume DOWN = Yes, remove it"
-  ui_print " (no key in $KEY_WAIT seconds = Yes)"
-  ask_key
-  case "$KEY" in
-    up) TA_ACT=keep;   ui_print " "; ui_print " - Keeping Tricky Addon" ;;
-    *)  TA_ACT=remove; ui_print " "; ui_print " - Tricky Addon will be removed at the next reboot" ;;
-  esac
-fi
-
-# Where should this WebUI show up? Nothing else on the Oh My Keymint card (or only Tricky Addon's, which is going away),
-# and no earlier "separate" choice: link right away without asking. Otherwise ask.
+# Where should this WebUI show up? Nothing on the Oh My Keymint card and no earlier "separate" choice: link right away
+# without asking. Otherwise ask (Tricky Addon's WebUI link on that card is left alone unless you say yes, and it is put
+# back when the link is switched off or this module is uninstalled).
 OMK_W="$ADB/modules/oh_my_keymint/webroot"
 LINK_WANT=$(cat "$HOME_DIR/link_omk" 2>/dev/null)
 CARD_FREE=0
 if [ ! -e "$OMK_W" ] && [ ! -L "$OMK_W" ]; then
   CARD_FREE=1
-elif [ "$TA_ACT" = remove ] && [ -L "$OMK_W" ]; then
-  case "$(readlink "$OMK_W")" in "$TA_DIR"/*) CARD_FREE=1 ;; esac
 fi
 ui_print " "
 ui_print "*********************************************************"
@@ -232,7 +210,6 @@ fi
 
 # Apply the choices
 if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
-  [ "$TA_ACT" = remove ] && sh "$LIVE_DIR/link.sh" ta-remove >/dev/null 2>&1
   if [ "$LINK_ACT" = link ]; then
     case "$(sh "$LIVE_DIR/link.sh" on 2>/dev/null | sed -n 's/^LINK_RESULT=//p')" in
       ok) ui_print "- Linked: this WebUI is now also on the Oh My Keymint card" ;;

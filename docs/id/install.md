@@ -28,8 +28,7 @@ WebUI mengikuti bahasa sistem secara default: Inggris, Mandarin (简体中文) a
 
 Installer membaca tombol volume (10 detik tiap pertanyaan, dihitung mundur di layar sejak pertanyaan tampil; tanpa menekan tombol dipakai nilai default). `[+]` adalah Volume ATAS dan `[-]` adalah Volume BAWAH.
 
-- **Tricky Addon ditemukan** (id modul `TA_utl`): *Hapus?* Volume BAWAH `[-]` = ya, Volume ATAS `[+]` = tidak, tanpa tombol = **ya**. Penghapusan dilakukan manajer sendiri, jadi Tricky Addon hilang saat reboot berikutnya dan bisa dibatalkan sebelum itu (tab Main, atau pertahankan sekarang dengan Volume ATAS). Tricky Addon menaruh WebUI-nya sendiri di kartu Oh My Keymint, yang menghalangi WebUI ini.
-- **WebUI di kartu Oh My Keymint.** Oh My Keymint tidak punya WebUI sendiri, jadi bila kartunya kosong (atau hanya berisi tautan Tricky Addon yang sedang dihapus) WebUI ini **langsung ditautkan ke sana tanpa bertanya**. Bila ada hal lain di kartu itu, atau Anda sebelumnya memilih terpisah: Volume ATAS `[+]` = tertaut (WebUI bawaan kartu OMK), Volume BAWAH `[-]` atau tanpa tombol = terpisah (hanya di kartu modul ini). Selama tertaut, kartu modul ini tidak punya tombol Buka dan menampilkan satu baris singkat: WebUI bawaan Oh My Keymint, buka dari kartu itu, plus statusnya; mematikan tautan mengembalikan tombol Buka. Bisa diubah nanti di tab Main.
+- **WebUI di kartu Oh My Keymint.** Oh My Keymint tidak punya WebUI sendiri, jadi bila kartunya kosong WebUI ini **langsung ditautkan ke sana tanpa bertanya**. Bila ada hal lain di kartu itu, atau Anda sebelumnya memilih terpisah: Volume ATAS `[+]` = tertaut (WebUI bawaan kartu OMK), Volume BAWAH `[-]` atau tanpa tombol = terpisah (hanya di kartu modul ini). Selama tertaut, kartu modul ini tidak punya tombol Buka dan menampilkan satu baris singkat: WebUI bawaan Oh My Keymint, buka dari kartu itu, plus statusnya; mematikan tautan mengembalikan tombol Buka. Bisa diubah nanti di tab Main.
 
 ## Uninstall
 
