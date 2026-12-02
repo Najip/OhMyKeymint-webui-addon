@@ -1571,9 +1571,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (await importTo('sb', txt, (seg || 'download') + (/\.xml$/i.test(seg) ? '' : '-url'))) sbUrlIn.value = '';
       } catch (e) { toast(String((e && e.message) || e), true); }
     }
-    const sbFileBtn = h('button', { class: 'btn small', onclick: () => sbFileIn.click() }, t('keybox.impFile'));
-    const sbUrlGo = h('button', { class: 'btn', onclick: sbImportUrl }, t('keybox.urlGo'));
-    const sbGate = (ok) => { [sbFileBtn, sbUrlGo, sbUrlIn].forEach((el) => { el.disabled = !ok; }); };
+    // Locked controls are greyed but still tappable (a disabled element gets no tap), so a tap can say why nothing happens.
+    let sbLocked = true;
+    const sbNeedTick = () => { toast(t('sbw.needTick'), true); };
+    const sbFileBtn = h('button', { class: 'btn small', onclick: () => { if (sbLocked) sbNeedTick(); else sbFileIn.click(); } }, t('keybox.impFile'));
+    const sbUrlGo = h('button', { class: 'btn', onclick: () => { if (sbLocked) sbNeedTick(); else sbImportUrl(); } }, t('keybox.urlGo'));
+    sbUrlIn.addEventListener('focus', () => { if (sbLocked) { sbUrlIn.blur(); sbNeedTick(); } });
+    sbUrlIn.addEventListener('click', () => { if (sbLocked) sbNeedTick(); });
+    const sbGate = (ok) => {
+      sbLocked = !ok;
+      [sbFileBtn, sbUrlGo, sbUrlIn].forEach((el) => { el.classList.toggle('sb-locked', sbLocked); el.setAttribute('aria-disabled', sbLocked ? 'true' : 'false'); });
+      sbUrlIn.readOnly = sbLocked;
+    };
     const sbCard = h('div', { class: 'card sb-import' },
       h('div', { class: 'card-title' }, t('keybox.sbTitle')),
       h('p', { class: 'note' }, t('keybox.sbNote')),
