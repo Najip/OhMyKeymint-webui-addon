@@ -10,7 +10,7 @@ M="$T/adb/modules"
 mkdir -p "$M/oh_my_keymint" "$M/omk_control/bin" "$T/adb/omk" "$T/cfg" "$T/adb/omk_control"
 cp -r module/. "$M/omk_control/"
 printf 'id=oh_my_keymint\nversion=v1.0\nauthor=James Clef\nupdateJson=https://raw.githubusercontent.com/qwq233/OhMyKeymint/main/update.json\n' > "$M/oh_my_keymint/module.prop"
-echo 1 > "$T/adb/omk/keymint-daemon.pid"
+echo $$ > "$T/adb/omk/keymint-daemon.pid"   # a live process this user owns (pid 1 cannot be checked without root)
 : > "$T/cfg/config.toml"; : > "$T/cfg/injector.toml"
 printf '<?xml version="1.0"?>\n<AndroidAttestation><Keybox DeviceID="x"><Key><PrivateKey>-----BEGIN EC PRIVATE KEY-----\nAA\n-----END EC PRIVATE KEY-----</PrivateKey><CertificateChain><Certificate>-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----</Certificate></CertificateChain></Key></Keybox></AndroidAttestation>\n' > "$T/cfg/keybox.xml"
 : > "$M/omk_control/bin/dl.jar"; printf '#!/bin/sh\n' > "$T/app_process"; chmod +x "$T/app_process"; export DL_APP="$T/app_process"
