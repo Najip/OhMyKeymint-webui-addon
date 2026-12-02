@@ -325,6 +325,9 @@ fi
 # Show the status in the module manager right away.
 [ "$HOT_OK" = "1" ] && sh "$LIVE_DIR/status.sh"
 
+# Tell the WebUI updater how this install ended: hot (live now) or reboot (the manager finishes it at the next boot).
+printf '%s\n' "$([ "$HOT_OK" = "1" ] && echo hot || echo reboot)" > "$HOME_DIR/install_state" 2>/dev/null
+
 if [ "$HOT_OK" = "1" ]; then
   ui_print "- Hot-install complete (WebUI ready immediately, no reboot required)"
   ui_print "- If the manager still shows the old version or WebUI: close and reopen the manager,"

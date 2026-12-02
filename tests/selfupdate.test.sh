@@ -25,6 +25,18 @@ chk "someone else's zip refused and removed" '[ "$(FAKE_ZIP="$T/bad.zip" PATH="$
 printf '#!/bin/sh\n[ -f "$OMK_TEST_ADB/omk_control/auto_update" ] && echo "marker present" || echo "marker missing"\necho "installing $1"\nexit ${FAKE_RC:-0}\n' > "$T/bin/mgr"; chmod +x "$T/bin/mgr"
 export OMK_TEST_MANAGER="$T/bin/mgr"
 chk "install runs the manager with the marker" '[ "$(val "$(R install "$T/good.zip")")" = ok ] && grep -q "marker present" "$T/adb/omk_control/update.log" && grep -q "installing $T/good.zip" "$T/adb/omk_control/update.log"'
+# customize.sh of the new version writes install_state; the updater passes it on as UPD_APPLY
+printf '#!/bin/sh\nprintf "%%s\\n" "$FAKE_STATE" > "$OMK_TEST_ADB/omk_control/install_state"\nexit 0\n' > "$T/bin/mgr2"; chmod +x "$T/bin/mgr2"
+applyof() { printf '%s\n' "$1" | sed -n 's/^UPD_APPLY=//p'; }
+chk "hot install reported as hot" '[ "$(OMK_TEST_MANAGER="$T/bin/mgr2" FAKE_STATE=hot applyof "$(OMK_TEST_MANAGER="$T/bin/mgr2" FAKE_STATE=hot R install "$T/good.zip")")" = hot ]'
+chk "reboot install reported as reboot" '[ "$(applyof "$(OMK_TEST_MANAGER="$T/bin/mgr2" FAKE_STATE=reboot R install "$T/good.zip")")" = reboot ]'
+chk "no state written + pending marker -> reboot" 'touch "$T/adb/modules/omk_control/update"; [ "$(applyof "$(R install "$T/good.zip")")" = reboot ]; rm -f "$T/adb/modules/omk_control/update"'
+chk "no state written, nothing pending -> hot" '[ "$(applyof "$(R install "$T/good.zip")")" = hot ]'
+chk "a failed install prints no UPD_APPLY" '[ -z "$(applyof "$(FAKE_RC=3 R install "$T/good.zip")")" ]'
+# the line in customize.sh that writes install_state (HOT_OK=1 -> hot, anything else -> reboot)
+sed -n '/^# Tell the WebUI updater how this install ended/,/^printf/p' module/customize.sh > "$T/state.sh"
+chk "customize.sh writes hot when the hot install worked" '( HOT_OK=1; HOME_DIR="$T/adb/omk_control"; . "$T/state.sh" ); [ "$(cat "$T/adb/omk_control/install_state")" = hot ]'
+chk "customize.sh writes reboot when it did not" '( HOT_OK=0; HOME_DIR="$T/adb/omk_control"; . "$T/state.sh" ); [ "$(cat "$T/adb/omk_control/install_state")" = reboot ]'
 chk "marker is gone afterwards" '[ ! -f "$T/adb/omk_control/auto_update" ]'
 chk "failed install reported, marker still removed" '[ "$(FAKE_RC=3 val "$(FAKE_RC=3 R install "$T/good.zip")")" = failed ] && [ ! -f "$T/adb/omk_control/auto_update" ]'
 chk "foreign zip never reaches the manager" '[ "$(val "$(R install "$T/bad.zip")")" = badzip ]'

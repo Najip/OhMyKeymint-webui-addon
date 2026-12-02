@@ -6,7 +6,7 @@
 #           any volume key questions (marker file auto_update): it keeps what you chose before.
 #   remove  marks this module for removal at the next reboot (the manager runs uninstall.sh then; that puts the Oh My
 #           Keymint card back as it was). keep undoes that.
-# Prints UPD_RESULT=... lines; the installer's own output is in /data/adb/omk_control/update.log.
+# Prints UPD_RESULT=... lines (after install also UPD_APPLY=hot|reboot); the installer's own output is in /data/adb/omk_control/update.log.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
 HOME_DIR="$ADB/omk_control"
@@ -43,10 +43,18 @@ install_zip() {
   m=$(manager); [ -n "$m" ] || { echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
   : > "$HOME_DIR/auto_update"
+  rm -f "$HOME_DIR/install_state"
   $m "$z" > "$LOG" 2>&1; rc=$?
   rm -f "$HOME_DIR/auto_update"
   [ "$z" = "$ZIP" ] && rm -f "$ZIP"
-  if [ $rc -eq 0 ]; then echo "UPD_RESULT=ok"; else echo "UPD_RESULT=failed"; return 1; fi
+  if [ $rc -eq 0 ]; then
+    # customize.sh of the new version says how it ended: hot (live now) or reboot. If it did not say, a pending
+    # manager marker on the live module means the install is only finished at the next boot.
+    st=$(cat "$HOME_DIR/install_state" 2>/dev/null)
+    case "$st" in hot|reboot) ;; *) if [ -f "$LIVE/update" ]; then st=reboot; else st=hot; fi ;; esac
+    echo "UPD_APPLY=$st"
+    echo "UPD_RESULT=ok"
+  else echo "UPD_RESULT=failed"; return 1; fi
 }
 
 case "$1" in

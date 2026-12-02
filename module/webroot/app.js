@@ -100,12 +100,12 @@
   }
 
   let toastTimer;
-  function toast(msg, bad) {
+  function toast(msg, bad, ms) {
     const el = document.getElementById('toast');
     el.textContent = msg;
     el.className = 'show' + (bad ? ' bad' : '');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.className = ''; }, 3200);
+    toastTimer = setTimeout(() => { el.className = ''; }, ms || 3200);
   }
 
   // Button that needs a second tap within 3s.
@@ -1006,11 +1006,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   // ---- Updates (Settings): the same whether the WebUI is opened from this module's own card or from the OhMyKeymint card.
-  const selfUi = { busy: false, log: '', updated: '' };
+  const selfUi = { busy: false, log: '', updated: '', apply: 'hot' };
   const selfResult = (out) => ((out || '').match(/^UPD_RESULT=(.*)$/m) || [])[1] || '';
   async function installSelfUpdate(sl) {
     if (selfUi.busy) return;
-    selfUi.busy = true; selfUi.log = ''; selfUi.updated = ''; render();
+    selfUi.busy = true; selfUi.log = ''; selfUi.updated = ''; selfUi.apply = 'hot'; render();
     try {
       toast(t('self.downloading', { tag: sl.tag }));
       let r = await sh('sh ' + q(SELFUPD) + ' fetch ' + q(sl.zip));
@@ -1024,7 +1024,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (res !== 'ok') { toast(t('self.failed', { why: res || r.err || '?' }), true); return; }
       await sh('rm -f /data/adb/omk_control/self_update.note; sh /data/adb/modules/omk_control/status.sh');
       selfUi.updated = sl.tag;
-      toast(t('self.done', { tag: sl.tag }));
+      selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
+      // Hot install: live now, reload the WebUI (reopen the manager if it still shows the old version).
+      // Reboot: the manager finishes the install at the next boot.
+      toast(t(selfUi.apply === 'reboot' ? 'self.doneReboot' : 'self.doneHot', { tag: sl.tag }), false, 9000);
     } finally { selfUi.busy = false; render(); }
   }
   function updateCard() {
@@ -1046,8 +1049,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const actions = [];
     const notes = [];
     if (selfUi.updated) {
-      notes.push(h('p', { class: 'note' }, t('self.reload', { tag: selfUi.updated })));
-      actions.push(h('button', { class: 'btn primary', onclick: () => location.reload() }, t('self.reloadBtn')));
+      if (selfUi.apply === 'reboot') actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+      else actions.push(h('button', { class: 'btn primary', onclick: () => location.reload() }, t('self.reloadBtn')));
     } else if (removing) {
       notes.push(h('p', { class: 'note warn' }, t('self.removingNote')));
       actions.push(h('button', { class: 'btn', onclick: async () => { await sh('sh ' + q(SELFUPD) + ' keep'); toast(t('self.kept')); await loadAll(); render(); } }, t('self.undo')));
