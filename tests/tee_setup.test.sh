@@ -80,6 +80,9 @@ rel "https://github.com/qwq233/OhMyKeymint/releases/download/v9/a;x.zip"; chk "o
 printf '{"tag_name":"v9","assets":[]}' > "$T/rel.json";                  chk "release without a zip is reported" '[ "$(val "$(S fetch)")" = noasset ]'
 rel "https://github.com/qwq233/OhMyKeymint/releases/download/v9/a.zip"
 chk "original zip accepted, tag reported" 'O=$(OMK_TEST_DL="$T/omk.zip" S fetch); [ "$(val "$O")" = ok ] && printf "%s\n" "$O" | grep -q "^TEE_TAG=v9$" && [ -f "$T/tmp/omk_original.zip" ]'
+B2="https://github.com/qwq233/OhMyKeymint/releases/download/v9"
+printf '{"tag_name":"v9","assets":[{"name":"d.zip","browser_download_url":"%s/OhMyKeymint-debug-arm64-v8a-v9.zip"},{"name":"r.zip","browser_download_url":"%s/OhMyKeymint-release-arm64-v8a-v9.zip"}]}' "$B2" "$B2" > "$T/rel.json"
+chk "OMK: the release build is taken, not the debug one listed first" 'OMK_TEST_DL="$T/omk.zip" S fetch | grep -q "^TEE_URL=.*OhMyKeymint-release-arm64-v8a-v9.zip$"'
 chk "a fork with the same id is refused and removed" '[ "$(W "$T/fork.zip" 0 fetch)" = badzip ] && [ ! -f "$T/tmp/omk_original.zip" ]'
 
 # replace: failed download changes nothing, failed install changes nothing, success disables the others

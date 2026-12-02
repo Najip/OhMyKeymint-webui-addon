@@ -22,6 +22,8 @@
   const BK = HOME + '/backup';
   const AUTO_FLAG = HOME + '/auto_target';
   const AUTO_LOG = HOME + '/auto_target.log';
+  // Telephony values (IMEI, IMEI2, MEID) typed in the Device tab, key=value per line. Private (600): never in logs.
+  const TEL_USER = HOME + '/telephony_user';
   // Apps the user switched off here: the new-app monitor does not switch them on again when they are reinstalled.
   const AUTO_SKIP = HOME + '/auto_skip.list';
   const SB_ACK = HOME + '/strongbox_ack';
@@ -243,9 +245,10 @@
     const p = await shParts([
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
-      ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD],
+      ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'],
     ]);
     const g = (k) => p[k] || { ok: false, out: '' };
+    state.telUser = kvOf(g('tel').out);
     state.props = {};
     g('props').out.split('\n').forEach((l) => { const m = /^\[([^\]]+)\]: \[(.*)\]$/.exec(l); if (m) state.props[m[1]] = m[2].trim(); });
     const ver = g('ver').out.replace(/\r/g, '').split('\n');
@@ -259,7 +262,7 @@
       const m = kvOf(o.out);
       state.omk = { status: m.OMK_STATUS || 'missing', reason: m.OMK_REASON || '', version: m.OMK_VERSION || '?', author: m.OMK_AUTHOR || '?',
         running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
-        mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '' };
+        mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0 };
     }
     // Whose WebUI opens from the OhMyKeymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
     state.link = null;
@@ -383,7 +386,14 @@
           const sys = d.prop ? [pv].concat((PROP_ALTS[d.prop] || []).map((n) => state.props[n] || '')).filter(Boolean) : [];
           if (cur && sys.includes(cur)) { ctrl.value = ''; defVal = cur; } else defVal = pv;
           ctrl.placeholder = defVal;
-          cueEl = h('small', { class: 'cue' }, d.prop ? t('cue.default', { v: defVal || t('cue.unknown') }) : t('cue.defaultEmpty'));
+          // Telephony (IMEI, IMEI2, MEID; no system property): with "Override telephony values" off, OMK finds these on
+          // the phone and writes them into config.toml itself. A value that you did not type here (the WebUI remembers
+          // what you typed, TEL_USER) is such a found one: shown empty, under Default, and kept as it is when you save.
+          if (!d.prop && cur && T.getBool(text, 'device', 'overrideTelephonyProperties') !== true && (state.telUser || {})[d.key] !== cur) {
+            ctrl.value = ''; defVal = cur; ctrl.placeholder = cur;
+          }
+          cueEl = h('small', { class: 'cue' }, d.prop ? t('cue.default', { v: defVal || t('cue.unknown') })
+            : (defVal ? t('cue.telFound', { v: defVal }) : t('cue.defaultEmpty')));
         }
         getVal = () => ctrl.value.trim();
       }
@@ -407,6 +417,8 @@
         let v = c.getVal();
         // Device identity: empty means "use the system property value". OMK needs these keys present, so write the value.
         if (c.d.prop && v === '') { v = c.defVal || ''; if (v === '') continue; }
+        // a telephony value OMK found: left empty, it stays as it is
+        if (c.d.prop === '' && v === '' && c.defVal) continue;
         // OMK: leaving "random" for another value only takes effect after a reboot.
         if ((c.d.key === 'vb_key' || c.d.key === 'vb_hash') && c.cur === 'random' && v !== 'random') needReboot = true;
         const same = c.d.type === 'bool' ? (c.missing ? v === !!c.d.defaultVal : v === c.cur)
@@ -439,6 +451,17 @@
         state[j[0]] = j[2];
       }
       if (needReboot) state.needReboot = true;
+      // remember which telephony values were typed here (see the Device tab), so they keep showing as typed
+      const tel = ctrls.filter((c) => c.d.section === 'device' && c.d.prop === '');
+      if (tel.length) {
+        const next = Object.assign({}, state.telUser || {});
+        tel.forEach((c) => { const v = String(c.getVal() || '').trim(); if (v) next[c.d.key] = v; else delete next[c.d.key]; });
+        if (JSON.stringify(next) !== JSON.stringify(state.telUser || {})) {
+          const lines = Object.keys(next).filter((k) => /^[a-z0-9]+$/.test(k) && /^[0-9A-Fa-f]{1,20}$/.test(next[k])).map((k) => k + '=' + next[k]);
+          await sh(lines.length ? "printf '%s\\n' " + lines.map(q).join(' ') + ' > ' + q(TEL_USER) + '; chmod 600 ' + q(TEL_USER) : 'rm -f ' + q(TEL_USER));
+          state.telUser = next;
+        }
+      }
       toast(t(needReboot ? 'toast.savedReboot' : 'toast.saved', { n: changed }));
       render();
     });
@@ -878,9 +901,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(OMK_RELEASES) }, t('omk.install')));
     }
     if (st === 'restart') actions.appendChild(confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); }));
-    if (state.latest && state.latest.newer) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
+    if (state.latest && state.latest.newer && state.latest.zip && !(selfUi.kind === 'omk' && selfUi.updated)) {
+      actions.appendChild(confirmBtn(t('omk.updateTo', { tag: state.latest.tag }), 'btn primary', () => installSelfUpdate(state.latest, 'omk')));
+    } else if (state.latest && state.latest.newer && !selfUi.updated) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
+    if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
-    if (present) actions.appendChild(h('button', { class: 'btn', onclick: checkUpdate }, t('omk.checkUpdate')));
+    if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
     return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, actions);
   }
 
@@ -901,22 +927,43 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return { tag: String(rel.tag_name), url: rel.html_url || ('https://github.com/' + repo + '/releases/latest'), zip: zipAsset ? zipAsset.browser_download_url : '' };
   }
 
-  // Manual only: asks GitHub for the newest full OMK release, compares when both versions parse,
-  // and leaves a one-line note that the module manager shows next to the status.
-  async function checkUpdate() {
-    toast(t('omk.checking'));
-    let rel;
-    try { rel = await latestFullRelease('qwq233/OhMyKeymint'); } catch (e) { toastErr('UPD-08', t('omk.checkFailed')); return; }
-    if (!rel) { toast(t('upd.noFull'), true); return; }
-    // The installed OMK version may carry a build suffix, so only the numbers are compared.
-    const cmp = window.OMKVer.isNewer(state.omk.version, rel.tag, true);
-    const newer = cmp === true;
-    state.latest = { tag: rel.tag, url: rel.url, newer, comparable: cmp !== null };
+  // Manual only. Oh My Keymint publishes full releases only (its CI builds need a GitHub login to download, and it has
+  // no pre-releases), so there is no channel to pick. The answer comes from OMK's own update link, the update.json on
+  // its "changelog" branch, which is what the module manager reads too: compared by versionCode, so the "-<commit>"
+  // suffix of its tags does not matter. Size and SHA-256 of that zip come from the GitHub release (when GitHub answers).
+  const OMK_UPDATE_JSON = 'https://raw.githubusercontent.com/qwq233/OhMyKeymint/changelog/update.json';
+  const OMK_DL = 'https://github.com/qwq233/OhMyKeymint/releases/download/';
+  // quiet: the check made by itself when the WebUI opens (no toasts), so an update the module manager shows for OMK
+  // shows here too.
+  async function checkUpdate(quiet) {
+    quiet = quiet === true;
+    if (!quiet) toast(t('omk.checking'));
+    let u;
+    try {
+      const r = await fetch(OMK_UPDATE_JSON + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      u = await r.json();
+    } catch (e) { if (!quiet) toastErr('UPD-08', t('omk.checkFailed')); return; }
+    const tag = String(u.version || ''), code = parseInt(u.versionCode, 10) || 0;
+    const zip = String(u.zipUrl || '').startsWith(OMK_DL) && /\.zip$/i.test(u.zipUrl) ? String(u.zipUrl) : '';
+    if (!tag || !code) { if (!quiet) toast(t('upd.noFull'), true); return; }
+    const mine = state.omk.code || 0;
+    const newer = mine > 0 ? code > mine : window.OMKVer.isNewer(state.omk.version, tag, true) === true;
+    let size = 0, sha = '';
+    if (newer && zip) {
+      try {
+        const rel = await ghJson('https://api.github.com/repos/qwq233/OhMyKeymint/releases/tags/' + encodeURIComponent(tag));
+        const a = (rel.assets || []).find((x) => x.browser_download_url === zip);
+        if (a) { size = a.size || 0; sha = /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest : ''; }
+      } catch (e) { /* the zip is still checked to be the original OMK; only the checksum is skipped */ }
+    }
+    state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0 };
     // "OMK-update" on the card, so it cannot be mistaken for an update of this WebUI ("WebUI-update").
-    const note = newer ? '⬆️ OMK-update: ' + rel.tag : '';
+    const note = newer ? '⬆️ OMK-update: ' + tag : '';
     await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
+    if (quiet) { if (newer) softRender(); return; }
     render();
-    toast(newer ? t('omk.update.newer', { tag: rel.tag }) : state.latest.comparable ? t('omk.update.current') : t('omk.update.unknown', { tag: rel.tag }));
+    toast(newer ? t('omk.update.newer', { tag }) : t('omk.update.current'));
   }
 
   // This addon's own update check (Settings). Three channels, all looked up in one press (two GitHub requests, no login):
@@ -1296,13 +1343,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Notes and buttons of the window, for the state the update is in (nothing while it runs: it cannot be stopped midway).
   function renderUpdWin() {
-    updWin.title.textContent = t('upd.title');
+    updWin.title.textContent = selfUi.kind === 'omk' ? t('omk.updTitle') : t('upd.title');
     updWin.notes.textContent = ''; updWin.actions.textContent = '';
     const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t('btn.close'));
     if (selfUi.busy) return;
     if (selfUi.updated) {
       if (selfUi.apply === 'reboot') {
-        updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.rebootNote')));
+        updWin.notes.appendChild(h('p', { class: 'note warn' }, t(selfUi.kind === 'omk' ? 'omk.rebootNote' : 'prog.rebootNote')));
         updWin.actions.appendChild(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
         updWin.actions.appendChild(closeBtn());
       } else if (selfUi.count > 0) {
@@ -1319,7 +1366,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (selfUi.conn) {
         // all tries failed: Try again unlocks after RETRY_LOCK seconds; a quiet report link in case the internet is fine
         updWin.notes.appendChild(h('p', { class: 'note warn' }, t('prog.connGiveUp', { m: NET_TRIES })));
-        const again = h('button', { class: 'btn primary', onclick: () => { if (Date.now() >= (selfUi.retryAt || 0)) installSelfUpdate(selfUi.lastSl); } });
+        const again = h('button', { class: 'btn primary', onclick: () => { if (Date.now() >= (selfUi.retryAt || 0)) installSelfUpdate(selfUi.lastSl, selfUi.kind); } });
         const paint = () => {
           const left = Math.ceil(((selfUi.retryAt || 0) - Date.now()) / 1000);
           again.textContent = left > 0 ? t('prog.tryAgainIn', { n: left }) : t('prog.tryAgainBtn');
@@ -1441,10 +1488,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function stopRetryTimer() { if (retryTimer) { clearInterval(retryTimer); retryTimer = null; } }
   const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
-  async function installSelfUpdate(sl) {
+  // kind: 'self' (this addon) or 'omk' (Oh My Keymint itself: same window, its own zip and checks, always ends in a reboot).
+  async function installSelfUpdate(sl, kind) {
     if (selfUi.busy) return;
+    kind = kind === 'omk' ? 'omk' : 'self';
+    const ZIP = kind === 'omk' ? '/data/local/tmp/omk_original_update.zip' : ZIP_FILE;
+    const CMD = kind === 'omk' ? 'omk-' : '';
     stopClose(); stopRetryTimer();
-    selfUi.busy = true; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false; selfUi.lastSl = sl;
+    selfUi.busy = true; selfUi.kind = kind; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false; selfUi.lastSl = sl;
     let cliPrefix = '';
     progCli(''); progShow(true); progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run', true);
     renderUpdWin(); updWinOpen(true);
@@ -1456,7 +1507,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const poll = async () => {
       while (!done) {
         const pt0 = Date.now();
-        const r = await sh('for f in ' + q(ZIP_FILE + '.part') + ' ' + q(ZIP_FILE) + '; do [ -f "$f" ] && { echo "SIZE=$(wc -c < "$f")"; break; }; done; echo "@@"; cat ' + q(PROG_FILE) + ' 2>/dev/null | tail -n 200');
+        const r = await sh('for f in ' + q(ZIP + '.part') + ' ' + q(ZIP) + '; do [ -f "$f" ] && { echo "SIZE=$(wc -c < "$f")"; break; }; done; echo "@@"; cat ' + q(PROG_FILE) + ' 2>/dev/null | tail -n 200');
         if (done) break;
         const out = String(r.out || '');
         const size = parseInt(((out.match(/^SIZE=\s*(\d+)/m) || [])[1]) || '0', 10);
@@ -1496,9 +1547,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       for (let tryNo = 1; ; tryNo++) {
         // Start from an empty output: the previous update's progress file and zip are still there until the script
         // gets to them, and the first reads would show them.
-        await sh('rm -f ' + q(PROG_FILE) + ' ' + q(ZIP_FILE) + ' ' + q(ZIP_FILE + '.part'));
+        await sh('rm -f ' + q(PROG_FILE) + ' ' + q(ZIP) + ' ' + q(ZIP + '.part'));
         t0 = Date.now(); startPoll();
-        r = await sh('sh ' + q(SELFUPD) + ' fetch ' + q(sl.zip) + (sl.sha ? ' ' + q(sl.sha) : ''));
+        r = await sh('sh ' + q(SELFUPD) + ' ' + CMD + 'fetch ' + q(sl.zip) + (sl.sha ? ' ' + q(sl.sha) : ''));
         res = selfResult(r.out);
         await stopPoll();
         if (res === 'ok' || !isConnFail(res, detailOf(r.out)) || tryNo >= NET_TRIES) break;
@@ -1513,19 +1564,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       phase = 'install'; t0 = Date.now();
       progSet(t('prog.installing'), 60, 'run');
       startPoll();
-      r = await sh('sh ' + q(SELFUPD) + ' install');
+      r = await sh('sh ' + q(SELFUPD) + ' ' + CMD + 'install');
       res = selfResult(r.out);
       await stopPoll();
       if (res !== 'ok') { fail(res || r.err || '?', r.out); return; }
       setFailCount(0); selfUi.failCount = 0;
-      await sh('rm -f /data/adb/omk_control/self_update.note; sh /data/adb/modules/omk_control/status.sh');
+      await sh('rm -f /data/adb/omk_control/' + (kind === 'omk' ? 'update.note' : 'self_update.note') + '; sh /data/adb/modules/omk_control/status.sh');
       selfUi.updated = sl.tag;
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
       progSet(t(selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot', { tag: sl.tag }), 100, 'ok');
       await progWait();   // let the bar reach 100 % before anything else
-      if (selfUi.apply === 'reboot') toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
+      if (kind === 'omk') toast(t('omk.doneReboot', { tag: sl.tag }), false, 9000);
+      else if (selfUi.apply === 'reboot') toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
       else { toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000); setTimeout(startClose, 700); }
-    } finally { done = true; selfUi.busy = false; renderUpdWin(); render(); }
+    } finally { done = true; selfUi.busy = false; renderUpdWin(); if (kind === 'omk' && selfUi.updated) await loadAll(); render(); }
   }
   function updateCard() {
     const removing = !!(state.link && state.link.selfRemoving);
@@ -1545,7 +1597,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (sl && sl.none) rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, t('upd.noneShort'))));
     const actions = [];
     const notes = [];
-    if (selfUi.updated) {
+    const mine = selfUi.kind !== 'omk';   // the window may hold an Oh My Keymint update: that one shows on the Main tab
+    if (selfUi.updated && mine) {
       // the update window has the details; the card offers the next step again in case the window was closed
       if (selfUi.apply === 'reboot') {
         notes.push(h('p', { class: 'note warn' }, t('prog.rebootNote')));
@@ -1558,11 +1611,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
     } else {
       if (ch !== 'release') notes.push(h('p', { class: 'note warn' }, t('upd.warn.' + ch)));
-      if (selfUi.failed && !selfUi.busy) notes.push(h('p', { class: 'note warn' }, t('prog.failed', { why: selfUi.failed })));
+      if (mine && selfUi.failed && !selfUi.busy) notes.push(h('p', { class: 'note warn' }, t('prog.failed', { why: selfUi.failed })));
       if (sl && sl.newer && sl.zip) actions.push(confirmBtn(t('self.update', { tag: sl.tag }), 'btn primary', () => installSelfUpdate(sl)));
       else if (sl && sl.newer) actions.push(h('button', { class: 'btn primary', onclick: () => openExternal(sl.url) }, t('omk.update')));
       actions.push(h('button', { class: 'btn', disabled: selfUi.busy ? 'disabled' : null, onclick: checkSelfUpdate }, t('omk.checkUpdate')));
-      if (selfUi.failed && !selfUi.busy) actions.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
+      if (mine && selfUi.failed && !selfUi.busy) actions.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     }
     return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('upd.title')),
@@ -2463,5 +2516,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // The rest loads while the page is already open (spinner at the bottom right), then the page is redrawn once.
     // The manager's module description is refreshed last, it is not needed on screen.
     bg(loadSlow().then(() => { softRender(); perfMark('everything loaded', performance.now()); }).then(() => refreshManagerStatus()));
+    // OMK's own update link (raw file, not the GitHub API): an OMK update the module manager shows also shows here.
+    if (state.omk && state.omk.status !== 'missing') bg(timed('background: OMK update link', checkUpdate(true)));
   })();
 })();

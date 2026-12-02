@@ -180,14 +180,16 @@ fetch() {
   fi
   [ -n "$rel" ] || { [ -n "$DL_ERR" ] && echo "TEE_DETAIL=$DL_ERR"; echo "TEE_RESULT=noapi"; return 1; }
   tag=$(printf '%s' "$rel" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-  url=$(printf '%s' "$rel" | grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*\.zip"' | head -n 1 | sed 's/.*:[[:space:]]*"//; s/"$//')
+  # OMK publishes debug and release builds: take the release one (the first zip only when none says release).
+  urls=$(printf '%s' "$rel" | grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*\.zip"' | sed 's/.*:[[:space:]]*"//; s/"$//')
+  url=$(printf '%s\n' "$urls" | grep -i -- '-release-' | head -n 1); [ -n "$url" ] || url=$(printf '%s\n' "$urls" | head -n 1)
   [ -n "$url" ] || { echo "TEE_RESULT=noasset"; return 1; }
   case "$url" in "$BASE"*) ;; *) echo "TEE_RESULT=badurl"; return 1 ;; esac
   case "$url" in *[!A-Za-z0-9._/:+%-]*) echo "TEE_RESULT=badurl"; return 1 ;; esac
   if [ -n "$OMK_TEST_DL" ]; then cp -f "$OMK_TEST_DL" "$ZIP"; else download "$url" "$ZIP"; fi
   [ -s "$ZIP" ] || { rm -f "$ZIP"; [ -n "$DL_ERR" ] && echo "TEE_DETAIL=$DL_ERR"; echo "TEE_RESULT=nodownload"; return 1; }
   is_original "$ZIP" || { rm -f "$ZIP"; echo "TEE_RESULT=badzip"; return 1; }
-  echo "TEE_TAG=$tag"; echo "TEE_RESULT=ok"
+  echo "TEE_TAG=$tag"; echo "TEE_URL=$url"; echo "TEE_RESULT=ok"
 }
 
 install_zip() {

@@ -77,5 +77,17 @@ chk "sha256 match passes and says so" '[ "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:
 chk "sha256 mismatch fails, file deleted" '[ "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" "sha256:0000000000000000000000000000000000000000000000000000000000000000")")" = badhash ] && [ ! -f "$T/tmp/omk_control_update.zip" ] && grep -q "does not match GitHub" "$P"'
 chk "no hash given: still downloads" '[ "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD")")" = ok ]'
 chk "odd hash text is ignored, not run" '[ "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" "\$(reboot)")")" = ok ]'
+# Oh My Keymint itself (omk-fetch / omk-install): only qwq233's original from its own releases, always ends in reboot
+OMKURL="https://github.com/qwq233/OhMyKeymint/releases/download/1.3.1-abc1234/OhMyKeymint-release-arm64-v8a-1.3.1-abc1234.zip"
+printf 'id=oh_my_keymint\nversion=1.3.1-abc1234\nauthor=James Clef\nupdateJson=https://raw.githubusercontent.com/qwq233/OhMyKeymint/changelog/update.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/omk.zip" module.prop)
+printf 'id=oh_my_keymint\nversion=9\nauthor=Someone\nupdateJson=https://raw.githubusercontent.com/someone/fork/main/update.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/fork.zip" module.prop)
+chk "omk: this addon's own release link refused" '[ "$(val "$(R omk-fetch "$GOOD")")" = badurl ]'
+chk "omk: the original OMK release accepted" '[ "$(FAKE_ZIP="$T/omk.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/omk.zip" PATH="$T/bin:$PATH" R omk-fetch "$OMKURL")")" = ok ] && [ -f "$T/tmp/omk_original_update.zip" ] && grep -q "the original Oh My Keymint" "$P"'
+chk "omk: a fork's zip refused" '[ "$(FAKE_ZIP="$T/fork.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/fork.zip" PATH="$T/bin:$PATH" R omk-fetch "$OMKURL")")" = badzip ] && [ ! -f "$T/tmp/omk_original_update.zip" ]'
+chk "omk: this addon's zip refused" '[ "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R omk-fetch "$OMKURL")")" = badzip ]'
+FAKE_ZIP="$T/omk.zip" PATH="$T/bin:$PATH" R omk-fetch "$OMKURL" >/dev/null
+export OMK_TEST_MANAGER="$T/bin/mgr"; O=$(R omk-install)
+chk "omk: install runs the manager, no marker, ends in reboot" '[ "$(val "$O")" = ok ] && [ "$(applyof "$O")" = reboot ] && grep -q "marker missing" "$T/adb/omk_control/omk_update.log" && [ ! -f "$T/tmp/omk_original_update.zip" ]'
+chk "omk: a failed install says so" 'cp "$T/omk.zip" "$T/tmp/omk_original_update.zip"; [ "$(FAKE_RC=2 val "$(FAKE_RC=2 R omk-install)")" = failed ]'
 rm -rf "$T"
 exit $fail

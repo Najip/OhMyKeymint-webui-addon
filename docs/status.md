@@ -29,7 +29,9 @@ It is refreshed after install, shortly after every boot (`service.sh`), and when
 
 ### Update check
 
-Under Main, **Check for update** asks GitHub for the latest OMK release (only when you press it, nothing runs in the background). Only **full releases** count: drafts, pre-releases and `-pre` tags are ignored. When both version strings can be read as numbers (like `1.2.3` or `v1.2.3`) they are compared and a newer release shows a **Get update** button that opens the release page. If the format cannot be compared, only the latest tag is shown. The note is stored in `/data/adb/omk_control/update.note` and cleared when you are up to date.
+Oh My Keymint is checked against its own update link: the `update.json` on the `changelog` branch of qwq233/OhMyKeymint, the same file your module manager reads. So when the manager shows an OMK update, the WebUI shows it too: it looks once each time it opens (one small file, not the GitHub API), and **Check for update** on Main looks again. Versions are compared by `versionCode`, so the `-<commit>` part of OMK's tags (`1.3.0-7742865`) does not matter. OMK only publishes full releases (its CI builds need a GitHub login to download, and it has no pre-releases), so there is no channel to pick.
+
+When there is a newer one, **Update OMK to …** (tap twice) installs it in the same update window as this addon's own updates: progress bar, live output, the SHA-256 GitHub publishes for the zip, and a check that it is qwq233's original (id, author and update link). Your manager's installer does the install; OMK's service is replaced at the next boot, so it always ends with **Reboot device**. The installer output is kept in `/data/adb/omk_control/omk_update.log`. The note on the module card (`⬆️ OMK-update: …`) is stored in `/data/adb/omk_control/update.note` and cleared once you are up to date.
 
 ### This addon's own updates
 

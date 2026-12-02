@@ -6,6 +6,8 @@
 #           any volume key questions (marker file auto_update): it keeps what you chose before.
 #   remove  marks this module for removal at the next reboot (the manager runs uninstall.sh then; that puts the Oh My
 #           Keymint card back as it was). keep undoes that.
+#   omk-fetch <url> [sha256] | omk-install   the same for Oh My Keymint itself (qwq233's original only: id, author and
+#           update link are checked). Its native service is only replaced at the next boot, so it always ends in "reboot".
 # Prints UPD_RESULT=... lines (after install also UPD_APPLY=hot|reboot); the installer's own output is in /data/adb/omk_control/update.log.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
@@ -18,6 +20,13 @@ LOG="$HOME_DIR/update.log"
 # own output as it comes. Kept after the update, so a failure can be read and reported.
 PROG="$HOME_DIR/update.progress"
 BASE="https://github.com/Najip/OhMyKeymint-webui-addon/releases/download/"
+WHAT=self
+case "$1" in omk-*)
+  WHAT=omk
+  ZIP="$TMPD/omk_original_update.zip"
+  BASE="https://github.com/qwq233/OhMyKeymint/releases/download/"
+  LOG="$HOME_DIR/omk_update.log" ;;
+esac
 
 # Downloader. Stock Android has no curl or wget for shell scripts, so the first choice is our own tiny downloader
 # (bin/dl.jar, source in tools/dl): it runs with Android's app_process and uses the phone's own HTTPS stack and
@@ -61,7 +70,18 @@ sha_of() {
   return 1
 }
 
-is_ours() { [ -f "$1" ] && unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | grep -q '^id=omk_control$'; }
+is_ours() {
+  [ -f "$1" ] || return 1
+  if [ "$WHAT" = omk ]; then
+    p=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r') || return 1
+    printf '%s\n' "$p" | grep -q '^id=oh_my_keymint$' || return 1
+    printf '%s\n' "$p" | grep -qE '^author=(James Clef|qwq233)$' || return 1
+    printf '%s\n' "$p" | tr 'A-Z' 'a-z' | grep -q '^updatejson=https://raw.githubusercontent.com/qwq233/ohmykeymint/'
+    return
+  fi
+  unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | grep -q '^id=omk_control$'
+}
+OURS_TXT="this module (id omk_control)"; [ "$WHAT" = omk ] && OURS_TXT="the original Oh My Keymint (id, author and update link checked)"
 
 manager() {
   if [ -n "$OMK_TEST_MANAGER" ]; then echo "$OMK_TEST_MANAGER"; return; fi
@@ -91,14 +111,15 @@ fetch() {
       echo "UPD_DETAIL=checksum mismatch"; echo "UPD_RESULT=badhash"; return 1
     fi
   fi
-  is_ours "$ZIP" || { rm -f "$ZIP"; echo "! The file is not this module (wrong or damaged zip)" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
-  echo "- Checked: it is this module (id omk_control)" >> "$PROG"
+  is_ours "$ZIP" || { rm -f "$ZIP"; echo "! The file is not $OURS_TXT (wrong or damaged zip)" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
+  echo "- Checked: it is $OURS_TXT" >> "$PROG"
   echo "UPD_ZIP=$ZIP"; echo "UPD_RESULT=ok"
 }
 
 install_zip() {
   z="${1:-$ZIP}"
-  is_ours "$z" || { echo "! The file is not this module" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
+  is_ours "$z" || { echo "! The file is not $OURS_TXT" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
+  [ "$WHAT" = omk ] && { install_omk "$z"; return; }
   m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
   : > "$HOME_DIR/auto_update"
@@ -127,7 +148,25 @@ install_zip() {
   else echo "! The installer failed (exit code $rc), see the lines above" >> "$PROG"; echo "UPD_RESULT=failed"; return 1; fi
 }
 
+# Oh My Keymint: the manager's installer, output to omk_update.log and the live progress file. No marker, no hot install:
+# OMK's service is replaced at the next boot.
+install_omk() {
+  m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
+  mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
+  rm -f "$HOME_DIR/update.rc"
+  echo "- Installing Oh My Keymint with ${m%% *}" >> "$PROG"
+  { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
+  rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
+  [ "$1" = "$ZIP" ] && rm -f "$ZIP"
+  if [ "$rc" -eq 0 ]; then
+    echo "- Done: Oh My Keymint is updated at the next reboot" >> "$PROG"
+    echo "UPD_APPLY=reboot"; echo "UPD_RESULT=ok"
+  else echo "! The installer failed (exit code $rc), see the lines above" >> "$PROG"; echo "UPD_RESULT=failed"; return 1; fi
+}
+
 case "$1" in
+  omk-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog omk-update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  omk-install) r=$(install_zip "$2"); echo "$r"; dlog omk-update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   install) r=$(install_zip "$2"); echo "$r"; dlog update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   remove)  [ -d "$LIVE" ] && : > "$LIVE/remove" && echo "UPD_RESULT=ok" || echo "UPD_RESULT=failed" ;;
