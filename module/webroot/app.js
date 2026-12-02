@@ -207,7 +207,8 @@
     const r = await sh(script);
     const res = {};
     const re = /\n@@OMK:(\w+)@@\n([\s\S]*?)\n@@OMK-RC:(\d+)@@\n/g;
-    const text = '\n' + r.out;
+    // KernelSU trims the trailing newline of the output: put it back, or the last part (the props) is never matched.
+    const text = '\n' + r.out.replace(/\r/g, '') + '\n';
     let m;
     while ((m = re.exec(text))) res[m[1]] = { ok: m[3] === '0', out: m[2] };
     return res;
