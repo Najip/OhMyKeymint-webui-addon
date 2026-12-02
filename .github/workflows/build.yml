@@ -146,7 +146,7 @@ jobs:
           include-hidden-files: true
 
       # CI artifacts need a GitHub login to download, so the WebUI's Canary channel could not reach them. Every CI build on main
-      # is also attached to ONE rolling public pre-release with the tag "canary" (the old zip is removed, the tag moves).
+      # is also attached to ONE rolling public pre-release with the tag "canary" (deleted and created again every build, so its date is the deploy time).
       - name: Publish Canary (rolling)
         if: steps.meta.outputs.mode == 'ci' && github.event_name != 'pull_request'
         env:
@@ -163,23 +163,18 @@ jobs:
             echo "commit: ${GITHUB_SHA}"
           } > /tmp/canary_notes.md
 
+          # Delete and recreate the release (and its tag) on every build, so its date is the time of this deploy.
+          # Editing it in place would keep the date of the first canary ever published.
+          gh release delete canary --cleanup-tag --yes >/dev/null 2>&1 || true
+          git push origin :refs/tags/canary >/dev/null 2>&1 || true
           git tag -f canary "${GITHUB_SHA}"
           git push -f origin refs/tags/canary
 
-          if gh release view canary >/dev/null 2>&1; then
-            for a in $(gh release view canary --json assets --jq '.assets[].name'); do
-              gh release delete-asset canary "$a" --yes
-            done
-            gh release upload canary "$ZIP" --clobber
-            gh release edit canary --prerelease --latest=false --target "${GITHUB_SHA}" \
-              --title "OhMyKeymint-webui-addon canary (rolling CI build)" --notes-file /tmp/canary_notes.md
-          else
-            gh release create canary "$ZIP" \
-              --prerelease --latest=false \
-              --target "${GITHUB_SHA}" \
-              --title "OhMyKeymint-webui-addon canary (rolling CI build)" \
-              --notes-file /tmp/canary_notes.md
-          fi
+          gh release create canary "$ZIP" \
+            --prerelease --latest=false \
+            --target "${GITHUB_SHA}" \
+            --title "OhMyKeymint-webui-addon canary (rolling CI build)" \
+            --notes-file /tmp/canary_notes.md
 
       - name: Publish Pre-Release
         if: steps.meta.outputs.mode == 'pre'
