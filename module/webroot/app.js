@@ -402,6 +402,24 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     "stat -c 'L|%Y|%n' /data/user/0/*/cache /data/user/0/*/code_cache /data/user/0/*/shared_prefs /data/user/0/*/databases 2>/dev/null; " +
     "pm list packages 2>/dev/null | sed -n 's/^package:/A|/p' | sort -u; } | awk -F'|' '" + APPS_AWK + "'";
 
+  // App names (labels) come from the manager's WebUI bridge, ksu.getPackagesInfo, when it has one. Without it (or on any
+  // error) the list simply shows the package names, as before.
+  async function loadLabels(pkgs) {
+    const out = {};
+    try {
+      if (typeof ksu === 'undefined' || typeof ksu.getPackagesInfo !== 'function') return out;
+      for (let i = 0; i < pkgs.length; i += 120) {
+        let r = ksu.getPackagesInfo(JSON.stringify(pkgs.slice(i, i + 120)));
+        if (r && typeof r.then === 'function') r = await r;
+        if (typeof r === 'string') r = JSON.parse(r);
+        if (!Array.isArray(r)) continue;
+        r.forEach((x) => { if (x && x.packageName && typeof x.appLabel === 'string' && x.appLabel.trim()) out[x.packageName] = x.appLabel.trim(); });
+      }
+    } catch (e) { /* names are optional */ }
+    return out;
+  }
+  const appTitle = (a) => a.label || a.pkg;
+
   let appCache = null; // null = not loaded, [] = loaded (maybe empty)
   async function loadApps() {
     if (appCache) return appCache;
@@ -411,6 +429,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const p = line.split('|');
       return { pkg: p[0], type: p[1] || 'user', installTs: parseInt(p[2] || '0', 10) || 0, usedTs: parseInt(p[3] || '0', 10) || 0 };
     }).filter((a) => a.pkg);
+    const names = await loadLabels(appCache.map((a) => a.pkg));
+    appCache.forEach((a) => { if (names[a.pkg]) a.label = names[a.pkg]; });
     return appCache;
   }
 
@@ -465,14 +485,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       list.forEach((p) => { if (!map.has(p)) map.set(p, { pkg: p, type: 'user', installTs: 0, usedTs: 0, missing: true }); });
       const s = appUi.search.trim().toLowerCase();
       const dir = appUi.asc ? 1 : -1;
-      const items = Array.from(map.values()).filter((a) => !s || a.pkg.toLowerCase().includes(s)).sort((a, b) => {
+      const items = Array.from(map.values()).filter((a) => !s || a.pkg.toLowerCase().includes(s) || (a.label || '').toLowerCase().includes(s)).sort((a, b) => {
         if (appUi.sortKey === 'selected') {
           const x = list.includes(a.pkg), y = list.includes(b.pkg);
           if (x !== y) return (x ? -1 : 1) * dir;
         } else if (appUi.sortKey === 'install' && a.installTs !== b.installTs) return (a.installTs - b.installTs) * dir;
         else if (appUi.sortKey === 'used' && a.usedTs !== b.usedTs) return (a.usedTs - b.usedTs) * dir;
-        else if (appUi.sortKey === 'name') return a.pkg.localeCompare(b.pkg) * dir;
-        return a.pkg.localeCompare(b.pkg);
+        else if (appUi.sortKey === 'name') return appTitle(a).localeCompare(appTitle(b)) * dir || a.pkg.localeCompare(b.pkg);
+        return appTitle(a).localeCompare(appTitle(b)) || a.pkg.localeCompare(b.pkg);
       });
       shown = items;
       countEl.textContent = t('targets.count', { n: items.length, e: list.length });
@@ -493,7 +513,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (a.missing) badges.push(h('span', { class: 'pill warn' }, t('targets.notInstalled')));
         container.appendChild(h('div', { class: 'app-item' },
           appIcon(a),
-          h('div', { class: 'info' }, h('div', { class: 'app-pkg' }, a.pkg), badges.length ? h('div', { class: 'badges' }, ...badges) : null),
+          h('div', { class: 'info' }, a.label && a.label !== a.pkg ? h('div', { class: 'app-name' }, a.label) : null, h('div', { class: a.label && a.label !== a.pkg ? 'app-pkg app-sub' : 'app-pkg' }, a.pkg), badges.length ? h('div', { class: 'badges' }, ...badges) : null),
           h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }))));
       });
     };
