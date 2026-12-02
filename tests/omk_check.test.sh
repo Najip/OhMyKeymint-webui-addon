@@ -9,7 +9,7 @@ mk() { # name author updateJson [extra-dir-file]
   mkdir -p "$T/adb/modules" "$T/adb/modules_update"
 }
 put() { # dir author updateJson
-  mkdir -p "$1"; { echo "id=oh_my_keymint"; echo "name=Oh My Keymint"; echo "version=v1.2.3"; echo "author=$2"; [ -n "$3" ] && echo "updateJson=$3"; true; } > "$1/module.prop"
+  mkdir -p "$1"; { echo "id=oh_my_keymint"; echo "name=OhMyKeymint"; echo "version=v1.2.3"; echo "author=$2"; [ -n "$3" ] && echo "updateJson=$3"; true; } > "$1/module.prop"
 }
 expect() { # label state source
   out=$(sh "$CHECK"); st=$(echo "$out" | sed -n 's/^OMK_STATE=//p'); so=$(echo "$out" | sed -n 's/^OMK_SOURCE=//p')

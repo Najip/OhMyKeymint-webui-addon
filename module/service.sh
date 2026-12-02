@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Boot: (1) put our WebUI back on the Oh My Keymint card if that was chosen (link.sh, in case OMK or Tricky Addon replaced it),
+# Boot: (1) put our WebUI back on the OhMyKeymint card if that was chosen (link.sh, in case OMK or Tricky Addon replaced it),
 # (2) refresh the status shown in the module manager once OMK has had time to start,
 # (3) record the boot state of the Play Integrity provider, (4) start the small monitor that adds newly installed apps
 # to the target list (autotarget.sh, switched on/off in the Targets tab). The module has no mounts and no native code.

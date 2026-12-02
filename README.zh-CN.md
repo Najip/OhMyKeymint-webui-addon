@@ -7,6 +7,8 @@
 ## 推荐
 
 | 模块 | 说明 |
+
+遇到问题？在 WebUI 中打开 **设置 > 调试日志 > 反馈问题**，会打开预填好的 GitHub 问题反馈表单。如果其他密钥库引擎与它搭配时无法正常使用，也请反馈。
 | --- | --- |
 | [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint)（James Clef） | **必需：原版 OMK。** 本附加模块仅支持原版，分支版本（例如 ITxiao6666 的）会被拒绝。 |
 | [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | 推荐搭配。已安装时主页显示 🟢，未安装时显示 🟡 和安装按钮。 |

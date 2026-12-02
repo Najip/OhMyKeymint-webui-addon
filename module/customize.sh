@@ -9,10 +9,11 @@ SKIPUNZIP=1
 ADB="${OMK_TEST_ADB:-/data/adb}"
 LIVE_DIR="$ADB/modules/omk_control"
 HOME_DIR="$ADB/omk_control"
+dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"; return 0; }
 
-ui_print "- Installing OhMyKeymint-webui-addon (WebUI for Oh My Keymint)"
+ui_print "- Installing OhMyKeymint-webui-addon (WebUI for OhMyKeymint)"
 
-# Require the original Oh My Keymint (qwq233/OhMyKeymint) before touching anything.
+# Require the original OhMyKeymint (qwq233/OhMyKeymint) before touching anything.
 # A copy installed a moment ago, even before the reboot, counts as installed.
 OMK_TMP="${TMPDIR:-/data/local/tmp}"
 unzip -o "$ZIPFILE" omk_check.sh -d "$OMK_TMP" >&2 || abort "! Failed to read the package"
@@ -24,31 +25,31 @@ mfr() { printf '%s\n' "$OMK_INFO" | sed -n "s/^MFR_$1=//p" | head -n 1; }
 
 # Same status words and emoji as the WebUI.
 case "$(omk STATUS)" in
-  active)   ui_print "- ✅ Active: Oh My Keymint $(omk VERSION) is running" ;;
-  restart)  ui_print "- 🔄 Needs restart: Oh My Keymint $(omk VERSION) was just installed and starts after the next reboot" ;;
+  active)   ui_print "- ✅ Active: OhMyKeymint $(omk VERSION) is running" ;;
+  restart)  ui_print "- 🔄 Needs restart: OhMyKeymint $(omk VERSION) was just installed and starts after the next reboot" ;;
   inactive)
     if [ "$(omk REASON)" = "disabled" ]; then
-      ui_print "- 💤 Inactive: Oh My Keymint $(omk VERSION) is installed but disabled in your manager"
+      ui_print "- 💤 Inactive: OhMyKeymint $(omk VERSION) is installed but disabled in your manager"
     else
-      ui_print "- 💤 Inactive: Oh My Keymint $(omk VERSION) is installed but its daemon is not running"
+      ui_print "- 💤 Inactive: OhMyKeymint $(omk VERSION) is installed but its daemon is not running"
     fi ;;
   error)
     case "$(omk REASON)" in
-      noconfig) ui_print "- ⚠️ Error: Oh My Keymint is running but its config.toml cannot be read" ;;
-      fork)       ui_print "- ⚠️ Error: a fork of Oh My Keymint is installed (author: $(omk AUTHOR)); only the original by James Clef (qwq233) is supported" ;;
-      unverified) ui_print "- ⚠️ Error: could not verify the installed Oh My Keymint is the original (no update link in its module.prop)" ;;
+      noconfig) ui_print "- ⚠️ Error: OhMyKeymint is running but its config.toml cannot be read" ;;
+      fork)       ui_print "- ⚠️ Error: a fork of OhMyKeymint is installed (author: $(omk AUTHOR)); only the original by James Clef (qwq233) is supported" ;;
+      unverified) ui_print "- ⚠️ Error: could not verify the installed OhMyKeymint is the original (no update link in its module.prop)" ;;
     esac ;;
   *)        ui_print "- 🔍 No OMK found" ;;
 esac
 
-# The WebUI is installed anyway. It edits only the original Oh My Keymint, so without it the WebUI stays greyed out
+# The WebUI is installed anyway. It edits only the original OhMyKeymint, so without it the WebUI stays greyed out
 # until it is installed (below, or later from the Main tab).
 case "$(omk STATE)" in
   ok) : ;;
   missing)
-    ui_print "- The original Oh My Keymint (James Clef, qwq233) is not installed. This WebUI is installed anyway and stays greyed out until it is." ;;
+    ui_print "- The original OhMyKeymint (James Clef, qwq233) is not installed. This WebUI is installed anyway and stays greyed out until it is." ;;
   *)
-    ui_print "- Only the original Oh My Keymint (James Clef, qwq233) is supported. This WebUI is installed anyway but will not edit that module." ;;
+    ui_print "- Only the original OhMyKeymint (James Clef, qwq233) is supported. This WebUI is installed anyway but will not edit that module." ;;
 esac
 [ "$(omk STATUS)" = "restart" ] && ui_print "- The WebUI is ready now and can save once OMK has created its config"
 
@@ -119,7 +120,7 @@ ask_key() {
   esac
 }
 
-# Other keystore injectors (Tricky Store, TEESimulator, ...) conflict with Oh My Keymint when both are on. Nothing is ever
+# Other keystore injectors (Tricky Store, TEESimulator, ...) conflict with OhMyKeymint when both are on. Nothing is ever
 # removed: the other one is only switched off, and you can switch it on again in your module manager.
 # TEE_ACT: none | disable (the original is already installed) | replace (download and install it, then disable the other)
 TEE_ACT=none
@@ -138,7 +139,7 @@ if [ -f "$OMK_TMP/tee_setup.sh" ]; then
     if [ "$AUTO" = 1 ]; then
       ui_print " Started from the WebUI: nothing is changed here."
     elif [ "$(omk STATE)" = "ok" ] && [ "$(omk DISABLED)" = 0 ]; then
-      ui_print " Oh My Keymint is installed. Switch the other one off?"
+      ui_print " OhMyKeymint is installed. Switch the other one off?"
       ui_print " (disabled only, not removed)"
       ui_print " "
       ui_print " [+] Volume UP   = switch it off"
@@ -147,7 +148,7 @@ if [ -f "$OMK_TMP/tee_setup.sh" ]; then
       ask_key
       [ "$KEY" = up ] && TEE_ACT=disable
     elif [ "$(omk STATE)" = "missing" ]; then
-      ui_print " Replace it with the original Oh My Keymint?"
+      ui_print " Replace it with the original OhMyKeymint?"
       ui_print " The latest release is downloaded and installed, then the other is"
       ui_print " switched off (disabled only, not removed). If the download fails,"
       ui_print " nothing is changed."
@@ -162,12 +163,12 @@ if [ -f "$OMK_TMP/tee_setup.sh" ]; then
     ui_print "*********************************************************"
     ui_print " "
   elif [ "$(omk STATE)" = "missing" ] && [ "$AUTO" != 1 ]; then
-    # No keystore engine installed or switched on at all: offer the original Oh My Keymint. Here the default is to install.
+    # No keystore engine installed or switched on at all: offer the original OhMyKeymint. Here the default is to install.
     ui_print " "
     ui_print "*********************************************************"
     ui_print " No keystore engine is installed or switched on"
-    ui_print " (Oh My Keymint, Tricky Store, TEESimulator, ...)."
-    ui_print " Install the original Oh My Keymint (James Clef, qwq233)?"
+    ui_print " (OhMyKeymint, Tricky Store, TEESimulator, ...)."
+    ui_print " Install the original OhMyKeymint (James Clef, qwq233)?"
     ui_print " The latest release is downloaded and installed right after this"
     ui_print " install finishes. If the download fails, nothing is changed."
     ui_print " "
@@ -177,13 +178,13 @@ if [ -f "$OMK_TMP/tee_setup.sh" ]; then
     TEE_ACT=replace
     ask_key
     [ "$KEY" = up ] && TEE_ACT=none
-    case "$TEE_ACT" in replace) ui_print " - Oh My Keymint: install" ;; *) ui_print " - Oh My Keymint: not installed (this WebUI stays greyed out until it is)" ;; esac
+    case "$TEE_ACT" in replace) ui_print " - OhMyKeymint: install" ;; *) ui_print " - OhMyKeymint: not installed (this WebUI stays greyed out until it is)" ;; esac
     ui_print "*********************************************************"
     ui_print " "
   fi
 fi
 
-# Where should this WebUI show up? Nothing on the Oh My Keymint card and no earlier "separate" choice: link right away
+# Where should this WebUI show up? Nothing on the OhMyKeymint card and no earlier "separate" choice: link right away
 # without asking. Otherwise ask (Tricky Addon's WebUI link on that card is left alone unless you say yes, and it is put
 # back when the link is switched off or this module is uninstalled).
 OMK_W="$ADB/modules/oh_my_keymint/webroot"
@@ -196,11 +197,11 @@ ui_print " "
 ui_print "*********************************************************"
 if [ "$LINK_WANT" = 1 ]; then
   LINK_ACT=link
-  ui_print " WebUI: staying linked on the Oh My Keymint card"
+  ui_print " WebUI: staying linked on the OhMyKeymint card"
   ui_print " (change it on the Main tab)"
 elif [ "$CARD_FREE" = 1 ] && [ "$LINK_WANT" != 0 ]; then
   LINK_ACT=link
-  ui_print " The Oh My Keymint card has no WebUI,"
+  ui_print " The OhMyKeymint card has no WebUI,"
   ui_print " so this one is linked there too"
   ui_print " (change it on the Main tab)"
 elif [ "$AUTO" = 1 ]; then
@@ -209,7 +210,7 @@ elif [ "$AUTO" = 1 ]; then
 else
   ui_print " Where should this WebUI show up?"
   ui_print " "
-  ui_print " [+] Volume UP   = on the Oh My Keymint card too (linked)"
+  ui_print " [+] Volume UP   = on the OhMyKeymint card too (linked)"
   ui_print "                   and on this module's own card"
   ui_print " [-] Volume DOWN = only on this module's own card (separate)"
   ui_print " (no key in $KEY_WAIT seconds = separate)"
@@ -230,6 +231,7 @@ unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || abort "! Failed to extr
 touch "$MODPATH/skip_mount"
 
 mkdir -p "$HOME_DIR/backup"
+dlog install "OMK $(omk STATE)/$(omk STATUS), link=$LINK_ACT, engine=$TEE_ACT, auto=$AUTO"
 chmod 700 "$HOME_DIR" "$HOME_DIR/backup"
 
 HOT_OK=0
@@ -248,6 +250,7 @@ else
   cp -f "$MODPATH/link.sh" "$LIVE_DIR/link.sh"
   cp -f "$MODPATH/selfupdate.sh" "$LIVE_DIR/selfupdate.sh"
   cp -f "$MODPATH/tee_setup.sh" "$LIVE_DIR/tee_setup.sh"
+  cp -f "$MODPATH/debuglog.sh" "$LIVE_DIR/debuglog.sh"
   touch "$LIVE_DIR/skip_mount"
 
   # Swap the WebUI through a staging directory. If staging or the final rename
@@ -279,8 +282,8 @@ fi
 if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
   if [ "$LINK_ACT" = link ]; then
     case "$(sh "$LIVE_DIR/link.sh" on 2>/dev/null | sed -n 's/^LINK_RESULT=//p')" in
-      ok) ui_print "- Linked: this WebUI is now also on the Oh My Keymint card" ;;
-      *)  ui_print "! Could not link the WebUI to the Oh My Keymint card (it stays on this module's card)" ;;
+      ok) ui_print "- Linked: this WebUI is now also on the OhMyKeymint card" ;;
+      *)  ui_print "! Could not link the WebUI to the OhMyKeymint card (it stays on this module's card)" ;;
     esac
   else
     sh "$LIVE_DIR/link.sh" off >/dev/null 2>&1
@@ -295,7 +298,7 @@ if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/tee_setup.sh" ]; then
       ui_print "- The other keystore injector is switched off (not removed). It takes effect after a reboot" ;;
     replace)
       # Installing another module from inside this install would collide with the manager, so it runs right after this one is done.
-      ui_print "- Oh My Keymint will be downloaded and installed right after this install finishes."
+      ui_print "- OhMyKeymint will be downloaded and installed right after this install finishes."
       ui_print "  Then the other injector is switched off and you reboot. Progress: Main tab"
       if [ "$MODPATH" = "$LIVE_DIR" ]; then
         ( sleep 25; sh "$LIVE_DIR/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1; sh "$LIVE_DIR/status.sh" ) >/dev/null 2>&1 &

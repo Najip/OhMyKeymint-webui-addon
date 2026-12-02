@@ -42,7 +42,7 @@ chk "... Volume UP = no" 'echo "$OUT" | grep -q "TEE_ACT=none" && echo "$OUT" | 
 
 reset; inj tricky_store "Tricky Store"
 OUT=$(run missing 0 "")
-chk "other injector, OMK missing -> asked, names it" 'echo "$OUT" | grep -q "Tricky Store v1" && echo "$OUT" | grep -q "Replace it with the original Oh My Keymint"'
+chk "other injector, OMK missing -> asked, names it" 'echo "$OUT" | grep -q "Tricky Store v1" && echo "$OUT" | grep -q "Replace it with the original OhMyKeymint"'
 chk "... no key = no (nothing disabled)" 'echo "$OUT" | grep -q "TEE_ACT=none" && [ ! -f "$M/tricky_store/disable" ]'
 OUT=$(run missing 0 "down")
 chk "... Volume DOWN = no" 'echo "$OUT" | grep -q "TEE_ACT=none" && [ ! -f "$M/tricky_store/disable" ]'
@@ -66,7 +66,7 @@ chk "an injector that is already switched off is not a conflict (the install que
 reset; inj tricky_store "Tricky Store"; mkdir -p "$M/TA_utl"; printf 'id=TA_utl\nname=Tricky Addon\nversion=v5\n' > "$M/TA_utl/module.prop"
 OUT=$(run missing 0 "")
 chk "Tricky Addon: announced, nothing changed while the answer is no" 'echo "$OUT" | grep -q "Tricky Addon needs Tricky Store" && [ ! -f "$M/TA_utl/disable" ] && [ ! -f "$M/TA_utl/remove" ]'
-reset; inj tricky_store "Tricky Store"; mkdir -p "$M/TA_utl"; printf 'id=TA_utl\nname=Tricky Addon\nversion=v5\n' > "$M/TA_utl/module.prop"; inj oh_my_keymint "Oh My Keymint"
+reset; inj tricky_store "Tricky Store"; mkdir -p "$M/TA_utl"; printf 'id=TA_utl\nname=Tricky Addon\nversion=v5\n' > "$M/TA_utl/module.prop"; inj oh_my_keymint "OhMyKeymint"
 OUT=$(run ok 0 "up")
 chk "Tricky Store switched off -> Tricky Addon off with it, nothing removed" '[ -f "$M/tricky_store/disable" ] && [ -f "$M/TA_utl/disable" ] && [ ! -f "$M/TA_utl/remove" ] && [ -f "$M/TA_utl/module.prop" ]'
 

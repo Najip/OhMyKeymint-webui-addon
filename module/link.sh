@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Makes this WebUI the default WebUI of the Oh My Keymint module card, or puts it back on this module's own card.
+# Makes this WebUI the default WebUI of the OhMyKeymint module card, or puts it back on this module's own card.
 # Usage: sh link.sh status | on | off | sync | desc <text>
 #
 # How: the manager opens "<module>/webroot" for the card of that module. OMK has no WebUI of its own;
@@ -26,6 +26,7 @@ OURS_DIR="$MODS/omk_control"
 WEBUI="$OURS_DIR/webui"
 WEBROOT="$OURS_DIR/webroot"
 HOME_DIR="$ADB/omk_control"
+dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"; return 0; }
 ST="$HOME_DIR/link"
 FLAG="$HOME_DIR/link_omk"
 W="$OMK/webroot"
@@ -186,9 +187,9 @@ status() {
 }
 
 case "$1" in
-  on)        on ;;
-  off)       off ;;
-  sync)      sync ;;
+  on)        on; dlog link "on -> $(kind)" ;;
+  off)       off; dlog link "off -> $(kind)" ;;
+  sync)      sync; dlog link "sync -> $(kind)" ;;
   desc)      desc "$2" ;;
   *)         status ;;
 esac

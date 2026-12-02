@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Detects the original Oh My Keymint (qwq233/OhMyKeymint) and prints KEY=VALUE lines.
+# Detects the original OhMyKeymint (qwq233/OhMyKeymint) and prints KEY=VALUE lines.
 # Used by customize.sh (refuse to install) and by the WebUI (status card).
 #
 # OMK_STATE:  ok          original OMK found

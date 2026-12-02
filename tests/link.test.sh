@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fixture test for link.sh: our WebUI on the Oh My Keymint card, and putting the card back as it was.
+# Fixture test for link.sh: our WebUI on the OhMyKeymint card, and putting the card back as it was.
 cd "$(dirname "$0")/.." || exit 1
 fail=0
 chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
@@ -83,7 +83,7 @@ mv "$OMK.gone" "$OMK"
 
 
 # --- the OMK card's description carries our status while linked, and the original comes back
-mkdir -p "$OMK"; printf 'id=oh_my_keymint\nname=Oh My Keymint\nversion=1.3.0\nauthor=James Clef\ndescription=Custom keystore implementation\n' > "$OMK/module.prop"
+mkdir -p "$OMK"; printf 'id=oh_my_keymint\nname=OhMyKeymint\nversion=1.3.0\nauthor=James Clef\ndescription=Custom keystore implementation\n' > "$OMK/module.prop"
 rm -rf "$OMK/webroot"
 odesc() { sed -n 's/^description=//p' "$OMK/module.prop"; }
 L on >/dev/null; L desc "🧩 WebUI addon · ✅ Active" >/dev/null

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fixture test for tee_setup.sh: finding other keystore injectors, disabling (never removing) them, fetching the
-# original Oh My Keymint from its own GitHub releases only, and replace = install first, disable only on success.
+# original OhMyKeymint from its own GitHub releases only, and replace = install first, disable only on success.
 cd "$(dirname "$0")/.." || exit 1
 fail=0
 chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
@@ -9,7 +9,7 @@ M="$T/adb/modules"; mkdir -p "$T/adb/omk_control" "$M" "$T/tmp" "$T/bin" "$T/pkg
 mod() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=%s\n' "$1" "$2" "$3" > "$M/$1/module.prop"; }
 mod tricky_store "Tricky Store" v1.4.1
 mod TEESimulator "TEESimulator" v3.0
-mod oh_my_keymint "Oh My Keymint" v1
+mod oh_my_keymint "OhMyKeymint" v1
 mod omk_control "OhMyKeymint-webui-addon" v0.1
 mod TA_utl "Tricky Addon - Update Targetlist" v5
 mod zygisk_thing "Some Zygisk Module" v1
@@ -21,7 +21,7 @@ W() { ( OMK_TEST_DL="$1"; FAKE_RC="$2"; export OMK_TEST_DL FAKE_RC; shift 2; val
 
 R=$(S scan)
 chk "finds Tricky Store, TEESimulator and a renamed Tricky Store fork" '[ "$(printf "%s\n" "$R" | grep -c "^TEE_OTHER=")" = 3 ] && printf "%s\n" "$R" | grep -q "^TEE_OTHER=tricky_store|Tricky Store|v1.4.1|1$" && printf "%s\n" "$R" | grep -q "^TEE_OTHER=TEESimulator|" && printf "%s\n" "$R" | grep -q "^TEE_OTHER=weird|"'
-chk "never lists Oh My Keymint, this module, Tricky Addon or unrelated modules" '! printf "%s\n" "$R" | grep -q "oh_my_keymint\|omk_control\|TA_utl\|zygisk_thing"'
+chk "never lists OhMyKeymint, this module, Tricky Addon or unrelated modules" '! printf "%s\n" "$R" | grep -q "oh_my_keymint\|omk_control\|TA_utl\|zygisk_thing"'
 touch "$M/TEESimulator/disable"; touch "$M/weird/remove"
 R=$(S scan)
 chk "disabled shows enabled=0, module marked for removal is ignored" 'printf "%s\n" "$R" | grep -q "^TEE_OTHER=TEESimulator|TEESimulator|v3.0|0$" && ! printf "%s\n" "$R" | grep -q "^TEE_OTHER=weird"'
@@ -57,10 +57,10 @@ rm -rf "$FX"; mkdir -p "$M"; fmod tricky_store "TEESimulator-RS" supervisor
 chk "TEESimulator-RS (shares the tricky_store id) found" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER=tricky_store|TEESimulator-RS|"'
 rm -rf "$FX"; mkdir -p "$M"; fmod ts_custom "Whatever" libTrickyStore.so
 chk "a custom id is found through the provider library" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER=ts_custom|"'
-rm -rf "$FX"; mkdir -p "$M"; fmod hma_oss "HMA-OSS Zygisk" ""; fmod something "Open Source Stuff OSS" ""; fmod omk_ui "Oh My Keymint WebUI by someone" ""; fmod other_ui "OMK addon" ""
+rm -rf "$FX"; mkdir -p "$M"; fmod hma_oss "HMA-OSS Zygisk" ""; fmod something "Open Source Stuff OSS" ""; fmod omk_ui "OhMyKeymint WebUI by someone" ""; fmod other_ui "OMK addon" ""
 chk "HMA-OSS, other OSS modules and WebUIs for OMK are not injectors" '! OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER="'
-rm -rf "$FX"; mkdir -p "$M"; fmod omk_copy "Oh My Keymint (copy)" ""
-chk "an Oh My Keymint copy under another id counts as another injector" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER=omk_copy|"'
+rm -rf "$FX"; mkdir -p "$M"; fmod omk_copy "OhMyKeymint (copy)" ""
+chk "an OhMyKeymint copy under another id counts as another injector" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_OTHER=omk_copy|"'
 rm -rf "$FX"; mkdir -p "$M"; fmod teesim "TEESimulator" ""; fmod TA_utl "Tricky Addon" ""
 chk "TEESimulator (teesim) off does not take Tricky Addon with it" 'OMK_TEST_ADB="$FX" sh module/tee_setup.sh scan | grep -q "^TEE_TA=0$" && OMK_TEST_ADB="$FX" sh module/tee_setup.sh disable >/dev/null && [ -f "$M/teesim/disable" ] && [ ! -f "$M/TA_utl/disable" ]'
 rm -rf "$FX"; mkdir -p "$M"; fmod tricky_store "TEESimulator-RS" supervisor; fmod TA_utl "Tricky Addon" ""
@@ -68,7 +68,7 @@ chk "TEESimulator-RS off takes Tricky Addon with it" 'OMK_TEST_ADB="$FX" sh modu
 M="$M0"; rm -rf "$FX"
 
 # release data + zips
-printf 'id=oh_my_keymint\nname=Oh My Keymint\nauthor=James Clef\nversion=v9\nupdateJson=https://raw.githubusercontent.com/qwq233/OhMyKeymint/main/update.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/omk.zip" module.prop)
+printf 'id=oh_my_keymint\nname=OhMyKeymint\nauthor=James Clef\nversion=v9\nupdateJson=https://raw.githubusercontent.com/qwq233/OhMyKeymint/main/update.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/omk.zip" module.prop)
 printf 'id=oh_my_keymint\nauthor=Someone\nversion=v9\nupdateJson=https://example.com/u.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/fork.zip" module.prop)
 rel() { printf '{"tag_name":"v9","assets":[{"name":"a.zip","browser_download_url":"%s"}]}' "$1" > "$T/rel.json"; }
 export OMK_TEST_API_FILE="$T/rel.json"

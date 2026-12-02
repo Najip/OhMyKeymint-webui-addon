@@ -51,6 +51,10 @@ The switch in the Targets tab is **on by default**. While it is on, `autotarget.
 
 OMK creates `config.toml` and `injector.toml` itself on its first start and puts generated secrets in them, so this addon never creates them. Until then the editing tabs are greyed out and locked (also while OMK is not installed), and the UI says why. Status and Settings stay usable.
 
+## Debug log (Settings)
+
+Off by default. While the switch is on, the helper scripts note what they do (link, keystore injector, update, install) in `/data/adb/omk_control/debug.log`; the log is kept small (about 200 KB). **Capture Snapshot** adds a block of diagnostics even with the switch off: module versions, device and ROM, root manager, the OhMyKeymint state, other keystore engines and whether they are on, the link state, the Play Integrity provider, whether the phone reports StrongBox, and the **names and sizes** of OhMyKeymint's files. It never contains file contents: no keybox, no target list. **Refresh**, **Copy** and **Clear** work on the log. **Report Issue** (needs the switch on) makes a snapshot and opens the GitHub bug report form in your browser with the version, device, root manager, OhMyKeymint, engines, Play Integrity provider and the end of the log filled in; nothing is sent until you post it on GitHub. There is deliberately no "save to Download": the log stays in the module's private folder and goes out only when you copy or report it.
+
 ## Tests
 
 Run the helper tests with `./build.sh` (it runs them before zipping) or by hand:

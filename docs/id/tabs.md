@@ -15,7 +15,7 @@ Addon ini mengedit `/data/misc/keystore/omk/config.toml` (trust, identitas peran
 | Filter | injector `[main]` (log level milik injector, terpisah dari yang keymint di Main), `[filter]`, `[intercept]` |
 | Raw | Edit kedua file sebagai teks |
 | Tools | Restart keymint / injector, pulihkan backup |
-| Settings | Bahasa (System, English, 简体中文, Bahasa Indonesia), tema warna (System, Light, Dark, AMOLED), **Pembaruan** (kanal Release / Pre-release / Canary (CI), cek pembaruan, perbarui; lihat [Notes](notes.md)), tautan |
+| Settings | Bahasa (System, English, 简体中文, Bahasa Indonesia), tema warna (System, Light, Dark, AMOLED), **Pembaruan** (kanal Release / Pre-release / Canary (CI), cek pembaruan, perbarui; lihat [Notes](notes.md)), tautan, **Log debug** (lihat [Catatan](notes.md)) |
 
 Kedua log level adalah pengaturan yang berbeda (`config.toml [main]` untuk daemon keymint, `injector.toml [main]` untuk injector), jadi keduanya dipertahankan.
 

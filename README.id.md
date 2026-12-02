@@ -4,6 +4,8 @@
 
 Addon WebUI KernelSU untuk [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK) **asli** oleh qwq233 (pembuat modul: James Clef). Ini modul terpisah: hanya membaca dan menulis file konfigurasi milik OMK, menampilkan status OMK di halaman pertama dan di manajer modul, dan terpasang langsung (hot install) tanpa reboot.
 
+Menemukan masalah? Di WebUI buka **Pengaturan > Log debug > Laporkan Masalah**: formulir laporan bug GitHub yang sudah terisi akan terbuka. Bila mesin keystore lain tidak berfungsi di sampingnya, mohon laporkan juga.
+
 ## Direkomendasikan
 
 | Modul | Keterangan |

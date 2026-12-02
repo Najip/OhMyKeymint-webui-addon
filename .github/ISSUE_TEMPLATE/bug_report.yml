@@ -1,0 +1,103 @@
+name: Bug report
+description: Something not working
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fill the required fields or I can't help much. Open Settings in the WebUI, turn on **Debug log**, reproduce the problem, then tap **Report Issue** there to pre-fill this form.
+        This WebUI is made for the original OhMyKeymint by qwq233. Reports about other keystore engines that conflict with it are welcome too.
+  - type: input
+    id: version
+    attributes:
+      label: Module version
+      description: Shown in Settings > Updates, e.g. v0.1.1
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and ROM
+      placeholder: Xiaomi 14T Pro, HyperOS 3, Android 15
+    validations:
+      required: true
+  - type: input
+    id: root
+    attributes:
+      label: Root manager and version
+      placeholder: KernelSU / KernelSU Next / SukiSU / APatch / Magisk
+    validations:
+      required: true
+  - type: input
+    id: omk
+    attributes:
+      label: OhMyKeymint version
+      description: Original by qwq233, or a fork (say which)
+      placeholder: v1.2.3 (original) / ITxiao6666 fork
+    validations:
+      required: true
+  - type: input
+    id: engines
+    attributes:
+      label: Keystore engines installed
+      description: Pre-filled by Report Issue. Other engines such as Tricky Store or TEESimulator, and whether they are on.
+      placeholder: only OhMyKeymint / OhMyKeymint + Tricky Store (off) ...
+    validations:
+      required: true
+  - type: input
+    id: pif
+    attributes:
+      label: Play Integrity provider
+      placeholder: PIF Inject, Play Integrity Fork, none
+  - type: dropdown
+    id: tab
+    attributes:
+      label: Where in the WebUI
+      options:
+        - Main
+        - Keybox
+        - Play Integrity
+        - Targets
+        - Trust
+        - Device
+        - Filter
+        - Raw
+        - Tools
+        - Settings (updates, debug log)
+        - Installer / flashing
+        - Module manager card / description
+        - Other
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Also say what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Diagnostic / Debug log
+      description: Pre-filled by Report Issue in Settings, or paste it with the Copy button. Required.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: context
+    attributes:
+      label: Extra context
+      options:
+        - label: Debug log was enabled when reproducing
+        - label: The WebUI was opened from the OhMyKeymint card (linked)
+        - label: Tricky Addon is installed
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots, Duck Detector output, etc.

@@ -1,0 +1,87 @@
+#!/system/bin/sh
+# Debug log of this WebUI (Settings > Debug log), in the spirit of RKP-Mfr-Auto-Match's.
+# Usage: sh debuglog.sh on | off | status | snapshot | report | clear | log <tag> <message...>
+#   on / off   the switch. While it is on, the helper scripts (link, keystore injector, self update, installer) note what
+#              they did in /data/adb/omk_control/debug.log. Off by default.
+#   snapshot   writes one block of diagnostics into the log: versions, device, root manager, OMK state, keystore engines,
+#              link state, Play Integrity provider, and the names and sizes of OMK's files. Never file contents: no keybox,
+#              no target list.
+#   report     makes a snapshot, then prints the fields of the GitHub bug report form (VERSION= DEVICE= ROOT= OMK= TEE=
+#              PIF=) and, after LOG_BEGIN, the end of the log.
+#   clear      deletes the log.
+#   log        adds one line when the switch is on (used by the other scripts).
+ADB="${OMK_TEST_ADB:-/data/adb}"
+HOME_DIR="$ADB/omk_control"
+LOG="$HOME_DIR/debug.log"
+FLAG="$HOME_DIR/debug_log"
+MODS="$ADB/modules"
+D="${0%/*}"
+CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
+
+stamp() { date '+%Y-%m-%d %H:%M:%S' 2>/dev/null; }
+prop() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1 | tr -d '\r'; }
+gp() { command -v getprop >/dev/null 2>&1 && getprop "$1" 2>/dev/null; }
+add() { mkdir -p "$HOME_DIR" 2>/dev/null; chmod 700 "$HOME_DIR" 2>/dev/null; printf '%s\n' "$*" >> "$LOG"; }
+# keeps the log small: the newest 1500 lines once it grows past about 200 KB
+trim() { [ -f "$LOG" ] && [ "$(wc -c < "$LOG" 2>/dev/null)" -gt 200000 ] && { tail -n 1500 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"; }; return 0; }
+
+root_manager() {
+  for k in "$ADB/ksud" "$ADB/ksu/bin/ksud"; do
+    [ -x "$k" ] && { echo "KernelSU $("$k" --version 2>/dev/null | head -n 1 | sed 's/^ksud *//')"; return; }
+  done
+  for a in "$ADB/apd" "$ADB/ap/bin/apd"; do [ -x "$a" ] && { echo "APatch $("$a" --version 2>/dev/null | head -n 1)"; return; }; done
+  command -v magisk >/dev/null 2>&1 && { echo "Magisk $(magisk -v 2>/dev/null | head -n 1)"; return; }
+  echo unknown
+}
+
+device_line() { echo "$(gp ro.product.brand) $(gp ro.product.model), $(gp ro.build.display.id), Android $(gp ro.build.version.release) (SDK $(gp ro.build.version.sdk))"; }
+tee_line() {
+  out=""
+  for l in $(sh "$D/tee_setup.sh" scan 2>/dev/null | sed -n 's/^TEE_OTHER=\([^|]*\)|\([^|]*\)|\([^|]*\)|\([01]\)$/\1:\4/p'); do out="$out $l"; done
+  echo "other engines (id:enabled):${out:- none}"
+}
+pif_line() {
+  sh "$D/pif_check.sh" 2>/dev/null | sed -n 's/^PIF_MOD=\([^|]*\)|\([^|]*\)|\([^|]*\)|[^|]*|\([01]\)|.*/\2 \3 (on=\4)/p' | tr '\n' ';'
+}
+
+snapshot() {
+  add "=== snapshot $(stamp) ==="
+  add "module: omk_control $(prop version "$MODS/omk_control/module.prop") (code $(prop versionCode "$MODS/omk_control/module.prop"))"
+  add "device: $(device_line)"
+  add "security patch: $(gp ro.build.version.security_patch), vendor $(gp ro.vendor.build.security_patch)"
+  add "root: $(root_manager)"
+  add "OMK: $(sh "$D/omk_check.sh" 2>/dev/null | grep -E '^(OMK_|MFR_)' | tr '\n' ' ')"
+  add "$(tee_line)"
+  add "link: $(sh "$D/link.sh" status 2>/dev/null | grep -E '^(LINK_|TA_)' | tr '\n' ' ')"
+  add "play integrity: $(sh "$D/pif_check.sh" 2>/dev/null | grep -E '^(PIF_STATUS|PIF_MOD|ZYGISK_)' | tr '\n' ' ')"
+  sb=$( (pm has-feature android.hardware.strongbox_keystore 2>/dev/null || cmd package has-feature android.hardware.strongbox_keystore 2>/dev/null) | head -n 1)
+  add "strongbox feature: ${sb:-unknown}"
+  add "omk files (names and sizes only):"
+  [ -d "$CFGDIR" ] && ls -l "$CFGDIR" 2>/dev/null | sed 's/^/  /' >> "$LOG" || add "  (no $CFGDIR)"
+  for f in update.log tee_setup.log; do
+    [ -s "$HOME_DIR/$f" ] && { add "last of $f:"; tail -n 6 "$HOME_DIR/$f" | sed 's/^/  /' >> "$LOG"; }
+  done
+  add "=== end ==="
+  trim
+}
+
+case "$1" in
+  on)       mkdir -p "$HOME_DIR"; : > "$FLAG"; add "$(stamp) debug log: on"; echo "DBG_RESULT=ok" ;;
+  off)      add "$(stamp) debug log: off"; rm -f "$FLAG"; echo "DBG_RESULT=ok" ;;
+  status)   echo "DBG_ON=$([ -f "$FLAG" ] && echo 1 || echo 0)"; echo "DBG_LINES=$( [ -f "$LOG" ] && wc -l < "$LOG" || echo 0)" ;;
+  snapshot) snapshot; echo "DBG_RESULT=ok" ;;
+  clear)    rm -f "$LOG"; echo "DBG_RESULT=ok" ;;
+  log)      [ -f "$FLAG" ] && { shift; t="$1"; shift; add "$(stamp) $t: $*"; trim; }; echo "DBG_RESULT=ok" ;;
+  report)
+    snapshot
+    echo "VERSION=$(prop version "$MODS/omk_control/module.prop")"
+    echo "DEVICE=$(device_line)"
+    echo "ROOT=$(root_manager)"
+    echo "OMK=$(sh "$D/omk_check.sh" 2>/dev/null | sed -n 's/^OMK_VERSION=//p' | head -n 1) ($(sh "$D/omk_check.sh" 2>/dev/null | sed -n 's/^OMK_STATE=//p' | head -n 1))"
+    echo "TEE=$(tee_line)"
+    echo "PIF=$(pif_line)"
+    echo "LOG_BEGIN"
+    tail -n 80 "$LOG" 2>/dev/null ;;
+  *)        echo "usage: debuglog.sh on | off | status | snapshot | report | clear | log <tag> <message>" ;;
+esac
+exit 0

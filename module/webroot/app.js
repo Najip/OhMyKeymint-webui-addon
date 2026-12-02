@@ -1,4 +1,4 @@
-/* OhMyKeymint-webui-addon - WebUI for Oh My Keymint (config.toml / injector.toml) */
+/* OhMyKeymint-webui-addon - WebUI for OhMyKeymint (config.toml / injector.toml) */
 (function () {
   'use strict';
 
@@ -33,6 +33,7 @@
   const LINK_SH = '/data/adb/modules/omk_control/link.sh';
   const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
+  const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
 
   // ---------- shell bridge ----------
@@ -152,7 +153,7 @@
         running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
         mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '' };
     }
-    // Whose WebUI opens from the Oh My Keymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
+    // Whose WebUI opens from the OhMyKeymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
     state.link = null;
     if (lk.ok && /^LINK_OMK=/m.test(lk.out)) {
       const m = {};
@@ -160,7 +161,7 @@
       state.link = { omk: m.LINK_OMK === 'present', kind: m.LINK_KIND || 'none', want: m.LINK_WANT === '1',
         ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' }, selfRemoving: m.SELF_STATE === 'removing' };
     }
-    // Other keystore injectors (Tricky Store, TEESimulator, ...) that would fight with Oh My Keymint
+    // Other keystore injectors (Tricky Store, TEESimulator, ...) that would fight with OhMyKeymint
     state.teeTA = te.ok && /^TEE_TA=1$/m.test(te.out);
     state.tee = (te.ok ? te.out : '').split('\n').filter((l) => l.startsWith('TEE_OTHER=')).map((l) => {
       const a = l.slice(10).split('|');
@@ -672,7 +673,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     const yes = (v) => t(v ? 'omk.yes' : 'omk.no');
     const present = st !== 'missing';
-    const rows = [[t('omk.row.module'), 'Oh My Keymint', false]];
+    const rows = [[t('omk.row.module'), 'OhMyKeymint', false]];
     if (present) {
       rows.push([t('omk.row.version'), o.version, false]);
       rows.push([t('omk.row.author'), o.author, st === 'error' && (o.reason === 'fork')]);
@@ -876,7 +877,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('p', { class: 'note' }, t('tee.note')));
   }
 
-  // Which WebUI opens from the Oh My Keymint card. Ours can be linked there (link.sh), which also puts Tricky Addon's link
+  // Which WebUI opens from the OhMyKeymint card. Ours can be linked there (link.sh), which also puts Tricky Addon's link
   // (or whatever was there) back when it is switched off or this module is uninstalled.
   function linkCard() {
     const l = state.link;
@@ -916,7 +917,74 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
 
-  // ---- Updates (Settings): the same whether the WebUI is opened from this module's own card or from the Oh My Keymint card.
+  // ---- Debug log (Settings): a switch, a snapshot of diagnostics, copy, and a pre-filled GitHub bug report.
+  // Nothing is sent anywhere by this page; the report button only opens the GitHub form in the browser.
+  function buildIssueUrl(raw) {
+    const fields = {};
+    const logLines = [];
+    let inLog = false;
+    String(raw || '').split('\n').forEach((line) => {
+      if (inLog) { logLines.push(line); return; }
+      if (line === 'LOG_BEGIN') { inLog = true; return; }
+      const eq = line.indexOf('=');
+      if (eq > 0) fields[line.slice(0, eq)] = line.slice(eq + 1).trim();
+    });
+    let log = logLines.join('\n').trim();
+    if (log.length > 2400) log = log.slice(0, 1100) + '\n...\n[truncated for the link, use Copy for the full log]\n...\n' + log.slice(-1100);
+    const params = [['template', 'bug_report.yml'], ['version', fields.VERSION], ['device', fields.DEVICE], ['root', fields.ROOT],
+      ['omk', fields.OMK], ['engines', fields.TEE], ['pif', fields.PIF], ['log', log]];
+    const qs = params.filter((p) => p[1]).map((p) => encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]).replace(/'/g, '%27'));
+    return REPO_URL + '/issues/new?' + qs.join('&');
+  }
+  function copyText(txt) {
+    try { if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(txt).then(() => true, () => false); } catch (e) { /* fall through */ }
+    return new Promise((resolve) => {
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta); resolve(ok);
+    });
+  }
+  function debugCard() {
+    const box = h('div', { class: 'log-box' }, t('debug.empty'));
+    const sw = h('input', { type: 'checkbox' });
+    const report = h('button', { class: 'btn primary', disabled: 'disabled' }, t('btn.report'));
+    const hint = h('p', { class: 'note' }, t('debug.reportHint'));
+    const confirm = h('div', { class: 'note warn', style: 'display:none' }, h('div', {}, t('debug.reportWarn')));
+    const load = async () => {
+      const [st, tl] = await Promise.all([sh('sh ' + q(DBG_SH) + ' status'), sh('tail -n 100 ' + q(HOME + '/debug.log') + ' 2>/dev/null')]);
+      const on = /^DBG_ON=1$/m.test(st.out);
+      sw.checked = on; report.disabled = !on; hint.style.display = on ? 'none' : '';
+      box.textContent = (tl.out || '').trim() || t('debug.empty');
+      box.scrollTop = box.scrollHeight;
+    };
+    sw.addEventListener('change', async () => { await sh('sh ' + q(DBG_SH) + (sw.checked ? ' on' : ' off')); await load(); });
+    const capture = h('button', { class: 'btn primary', onclick: async () => { await sh('sh ' + q(DBG_SH) + ' snapshot'); await load(); toast(t('toast.captured')); } }, t('btn.capture'));
+    const refresh = h('button', { class: 'btn', onclick: async () => { await load(); toast(t('toast.logRefreshed')); } }, t('btn.refresh'));
+    const copy = h('button', { class: 'btn', onclick: async () => {
+      const ok = await copyText(box.textContent || ''); toast(t(ok ? 'toast.copied' : 'toast.copyFailed'), !ok);
+    } }, t('btn.copy'));
+    const clear = h('button', { class: 'btn', onclick: async () => { await sh('sh ' + q(DBG_SH) + ' clear'); await load(); toast(t('toast.cleared')); } }, t('btn.clear'));
+    report.addEventListener('click', () => { confirm.style.display = 'block'; });
+    const open = h('button', { class: 'btn primary', onclick: async () => {
+      confirm.style.display = 'none';
+      const r = await sh('sh ' + q(DBG_SH) + ' report');
+      await load();
+      openExternal(buildIssueUrl(r.out));
+    } }, t('btn.openGithub'));
+    const cancel = h('button', { class: 'btn', onclick: () => { confirm.style.display = 'none'; } }, t('btn.cancel'));
+    confirm.appendChild(h('div', { class: 'actions' }, open, cancel));
+    load();
+    return h('div', { class: 'card keep-active' },
+      h('div', { class: 'card-title' }, t('debug.title')),
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('debug.enable')), h('small', {}, t('debug.desc'))),
+        h('label', { class: 'switch' }, sw, h('span', { class: 'slider' }))),
+      h('div', { class: 'actions' }, capture, report, refresh, copy, clear),
+      hint, confirm, box);
+  }
+
+  // ---- Updates (Settings): the same whether the WebUI is opened from this module's own card or from the OhMyKeymint card.
   const selfUi = { busy: false, log: '', updated: '' };
   const selfResult = (out) => ((out || '').match(/^UPD_RESULT=(.*)$/m) || [])[1] || '';
   async function installSelfUpdate(sl) {
@@ -1637,6 +1705,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'setting-desc' }, t('settings.themeDesc')), themeGrid));
 
     wrap.appendChild(updateCard());
+    wrap.appendChild(debugCard());
 
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.linksCard')),
       h('div', { class: 'setting-desc' }, t('settings.linksDesc')),

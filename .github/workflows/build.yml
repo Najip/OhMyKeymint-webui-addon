@@ -123,6 +123,7 @@ jobs:
           sh tests/customize_pif.test.sh
           sh tests/link.test.sh
           sh tests/selfupdate.test.sh
+          sh tests/debuglog.test.sh
           sh tests/tee_setup.test.sh
           sh tests/customize_tee.test.sh
           sh tests/customize_link.test.sh

@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Keeps two keystore injectors from fighting each other (Tricky Store, TEESimulator, ... and Oh My Keymint).
+# Keeps two keystore injectors from fighting each other (Tricky Store, TEESimulator, ... and OhMyKeymint).
 # Used by the installer and by the WebUI ("Keystore injector" card on the Main tab).
 # Usage: sh tee_setup.sh scan | disable [id...] | fetch | install | replace
 #   scan      lists the other keystore injectors that are installed: TEE_OTHER=<id>|<name>|<version>|<enabled 1/0>
@@ -8,7 +8,7 @@
 #   disable   switches the given injectors off (default: every enabled one found by scan). They are only DISABLED:
 #             the module and its files stay, and you switch it on again in your module manager. Switching Tricky Store
 #             off also switches Tricky Addon off (it has nothing to manage without Tricky Store).
-#   fetch     downloads the latest release zip of the original Oh My Keymint (qwq233/OhMyKeymint, GitHub only) and checks
+#   fetch     downloads the latest release zip of the original OhMyKeymint (qwq233/OhMyKeymint, GitHub only) and checks
 #             that it really is that module
 #   install   runs the manager's own installer on the downloaded zip
 #   replace   fetch + install, and only when that worked, disable the other injectors. A failed download changes nothing,
@@ -17,6 +17,7 @@
 ADB="${OMK_TEST_ADB:-/data/adb}"
 TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
 HOME_DIR="$ADB/omk_control"
+dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"; return 0; }
 MODS="$ADB/modules"
 ZIP="$TMPD/omk_original.zip"
 LOG="$HOME_DIR/tee_setup.log"
@@ -28,7 +29,7 @@ prop() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1 | tr -d '\r'; }
 # Which keystore injector a module directory is (same families as RKP-Mfr-Auto-Match), or nothing.
 #   TrickyStore, TrickyStoreOSS and TEESimulatorRS share the id tricky_store; TEESimulator (JingMatrix) is teesim.
 # Known ids are certain; for other ids a provider-specific file or an exact name is needed. There is deliberately no
-# bare "*OSS*" match (HMA-OSS Zygisk and friends are not keystore modules). Never Oh My Keymint itself, this module or
+# bare "*OSS*" match (HMA-OSS Zygisk and friends are not keystore modules). Never OhMyKeymint itself, this module or
 # Tricky Addon.
 family() {  # dir id name
   d="$1"; id="$2"; nm=$(printf '%s' "$3" | tr 'A-Z' 'a-z')
@@ -52,7 +53,7 @@ family() {  # dir id name
     *"teesimulator"*"rs"*|*"teesimulator-rs"*) echo TEESimulatorRS; return 0 ;;
     *teesimulator*|*"tee simulator"*|*teesim*) echo TEESimulator; return 0 ;;
     *"tricky"*"store"*|*trickystore*) echo TrickyStore; return 0 ;;
-    *"oh my keymint"*|*ohmykeymint*)   # an Oh My Keymint copy under another id, but not a WebUI / addon for it
+    *"oh my keymint"*|*ohmykeymint*)   # an OhMyKeymint copy under another id, but not a WebUI / addon for it
       case "$nm" in *webui*|*addon*|*"web ui"*) return 1 ;; esac
       echo OhMyKeymint; return 0 ;;
   esac
@@ -160,10 +161,10 @@ replace() {
 
 case "$1" in
   scan)    scan; echo "TEE_RESULT=ok" ;;
-  disable) shift; disable_ids "$@"; echo "TEE_RESULT=ok" ;;
-  fetch)   fetch ;;
-  install) install_zip ;;
-  replace) replace ;;
+  disable) shift; r=$(disable_ids "$@"); echo "$r"; dlog tee "disable $* -> $(printf '%s' "$r" | tr '\n' ' ')"; echo "TEE_RESULT=ok" ;;
+  fetch)   r=$(fetch); echo "$r"; dlog tee "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  install) r=$(install_zip); echo "$r"; dlog tee "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  replace) r=$(replace); echo "$r"; dlog tee "replace -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   *)       echo "usage: tee_setup.sh scan | disable [id...] | fetch | install | replace" ;;
 esac
 exit 0

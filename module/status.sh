@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Writes the Oh My Keymint status (and an important-update note, if any) into this module's
+# Writes the OhMyKeymint status (and an important-update note, if any) into this module's
 # description, so the module manager shows it on the module card.
 # Called at boot (service.sh), after install (customize.sh) and by the WebUI.
 ADB="${OMK_TEST_ADB:-/data/adb}"
@@ -36,15 +36,15 @@ tag="$tag · $mfr$extra"
 # The same without the OMK version, for the OMK card (it already shows its own version).
 otag="🧩 WebUI addon · $st · $mfr$extra"
 
-# While this WebUI is the default WebUI of the Oh My Keymint card, this module's own card has no WebUI (no Open button).
+# While this WebUI is the default WebUI of the OhMyKeymint card, this module's own card has no WebUI (no Open button).
 # Its description then says so in one short line (no OMK version, that card shows its own) and points to the OMK card.
 # Keep SHORT_SEPARATE equal to the description in module.prop.
-SHORT_SEPARATE="WebUI addon for Oh My Keymint."
+SHORT_SEPARATE="WebUI addon for OhMyKeymint."
 full="[$tag] $SHORT_SEPARATE"
 if [ -f "$HERE/link.sh" ]; then
   ls=$(sh "$HERE/link.sh" status 2>/dev/null)
   if [ "$(printf '%s\n' "$ls" | sed -n 's/^LINK_KIND=//p')" = ours ] && [ "$(printf '%s\n' "$ls" | sed -n 's/^LINK_WANT=//p')" = 1 ]; then
-    full="🔗 Default WebUI of Oh My Keymint (open it from that card) · $st · $mfr$extra"
+    full="🔗 Default WebUI of OhMyKeymint (open it from that card) · $st · $mfr$extra"
   fi
 fi
 tmp="$PROP.status.$$.tmp"
@@ -58,7 +58,7 @@ else
   result="FAILED to build the new module.prop"
 fi
 rm -f "$tmp" 2>/dev/null
-# While this WebUI is linked on the Oh My Keymint card, that card shows the status too (its original description is kept
+# While this WebUI is linked on the OhMyKeymint card, that card shows the status too (its original description is kept
 # and put back when the link is switched off or this module is uninstalled).
 [ -f "$HERE/link.sh" ] && sh "$HERE/link.sh" desc "$otag" >/dev/null 2>&1
 # One line about the last run, so a missing status can be diagnosed: cat /data/adb/omk_control/status.log

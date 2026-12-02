@@ -6,7 +6,7 @@ OFF="https://raw.githubusercontent.com/qwq233/OhMyKeymint/changelog/update.json"
 setup() {
   T=$(mktemp -d); export OMK_TEST_ADB="$T/adb" OMK_TEST_CFG="$T/cfg"
   mkdir -p "$T/adb/modules/omk_control" "$T/adb/modules" "$T/adb/omk_control" "$T/cfg"
-  printf 'id=omk_control\nname=OMK Control\nversion=v1\ndescription=Control panel for Oh My Keymint.\n' > "$T/adb/modules/omk_control/module.prop"
+  printf 'id=omk_control\nname=OMK Control\nversion=v1\ndescription=Control panel for OhMyKeymint.\n' > "$T/adb/modules/omk_control/module.prop"
   cp module/omk_check.sh module/status.sh "$T/adb/modules/omk_control/"
 }
 omk() { mkdir -p "$T/adb/modules/oh_my_keymint"; printf 'id=oh_my_keymint\nversion=v1.2.3\nauthor=James Clef\nupdateJson=%s\n' "$OFF" > "$T/adb/modules/oh_my_keymint/module.prop"; }
@@ -16,7 +16,7 @@ check() { # label pattern
   d=$(desc)
   case "$d" in *"$2"*) echo "ok   $1";; *) echo "FAIL $1: $d"; fail=1;; esac
 }
-setup; run; check "no OMK" "[🔍 No OMK found"; check "short description" "] WebUI addon for Oh My Keymint."
+setup; run; check "no OMK" "[🔍 No OMK found"; check "short description" "] WebUI addon for OhMyKeymint."
 setup; omk; : > "$T/cfg/config.toml"; echo $$ > /dev/null; mkdir -p "$T/adb/omk"; echo $$ > "$T/adb/omk/keymint-daemon.pid"; run; check "active" "[✅ Active · OMK v1.2.3"
 check "mfr missing" "🟡 RKP-Mfr-Auto-Match not installed"
 mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; run; check "mfr installed" "🟢 RKP-Mfr-Auto-Match]"
@@ -34,10 +34,10 @@ run; case "$(odesc)" in "Custom keystore implementation") echo "ok   not linked 
 sh "$T/adb/modules/omk_control/link.sh" on >/dev/null; echo "⬆️ WebUI v9.9.9 available" > "$T/adb/omk_control/self_update.note"; run
 case "$(odesc)" in "[🧩 WebUI addon · 💤 Inactive · 🟡 RKP-Mfr-Auto-Match not installed · ⬆️ WebUI v9.9.9 available] Custom keystore implementation") echo "ok   linked -> OMK card shows the status";; *) echo "FAIL linked: $(odesc)"; fail=1;; esac
 check "our own card shows the update note too" "⬆️ WebUI v9.9.9 available"
-[ "$(desc)" = "🔗 Default WebUI of Oh My Keymint (open it from that card) · 💤 Inactive · 🟡 RKP-Mfr-Auto-Match not installed · ⬆️ WebUI v9.9.9 available" ] && echo "ok   linked: one short line, points to the OMK card" || { echo "FAIL linked line: $(desc)"; fail=1; }
+[ "$(desc)" = "🔗 Default WebUI of OhMyKeymint (open it from that card) · 💤 Inactive · 🟡 RKP-Mfr-Auto-Match not installed · ⬆️ WebUI v9.9.9 available" ] && echo "ok   linked: one short line, points to the OMK card" || { echo "FAIL linked line: $(desc)"; fail=1; }
 [ ! -e "$T/adb/modules/omk_control/webroot" ] && echo "ok   own card has no webroot while linked" || { echo "FAIL own webroot still there"; fail=1; }
 sh "$T/adb/modules/omk_control/link.sh" off >/dev/null; run
-check "unlinked -> own card back to the separate text" "] WebUI addon for Oh My Keymint."
+check "unlinked -> own card back to the separate text" "] WebUI addon for OhMyKeymint."
 [ -f "$T/adb/modules/omk_control/webroot/index.html" ] && echo "ok   unlinked -> own webroot back" || { echo "FAIL own webroot missing"; fail=1; }
 case "$(odesc)" in "Custom keystore implementation") echo "ok   unlinked -> original description back";; *) echo "FAIL restore: $(odesc)"; fail=1;; esac
 # module.prop ships the same short text the status line uses

@@ -10,6 +10,7 @@
 ADB="${OMK_TEST_ADB:-/data/adb}"
 TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
 HOME_DIR="$ADB/omk_control"
+dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"; return 0; }
 LIVE="$ADB/modules/omk_control"
 ZIP="$TMPD/omk_control_update.zip"
 LOG="$HOME_DIR/update.log"
@@ -49,8 +50,8 @@ install_zip() {
 }
 
 case "$1" in
-  fetch)   fetch "$2" ;;
-  install) install_zip "$2" ;;
+  fetch)   r=$(fetch "$2"); echo "$r"; dlog update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  install) r=$(install_zip "$2"); echo "$r"; dlog update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   remove)  [ -d "$LIVE" ] && : > "$LIVE/remove" && echo "UPD_RESULT=ok" || echo "UPD_RESULT=failed" ;;
   keep)    rm -f "$LIVE/remove"; echo "UPD_RESULT=ok" ;;
   *)       echo "usage: selfupdate.sh fetch <url> | install [zip] | remove | keep" ;;

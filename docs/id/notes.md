@@ -51,6 +51,10 @@ Sakelar di tab Targets **aktif secara bawaan**. Selama aktif, `autotarget.sh` me
 
 OMK membuat `config.toml` dan `injector.toml` sendiri saat pertama kali berjalan dan menaruh rahasia yang dihasilkan di dalamnya, jadi addon ini tidak pernah membuatnya. Sampai saat itu, tab pengeditan diabu-abukan dan dikunci (juga saat OMK belum terpasang), dan UI menjelaskan alasannya. Status dan Settings tetap bisa dipakai.
 
+## Log debug (Settings)
+
+Mati secara bawaan. Saat sakelar aktif, skrip pembantu mencatat yang dilakukannya (tautan, injektor keystore, pembaruan, instalasi) di `/data/adb/omk_control/debug.log`; log dijaga tetap kecil (sekitar 200 KB). **Ambil Snapshot** menambahkan blok diagnostik walau sakelar mati: versi modul, perangkat dan ROM, manajer root, status OhMyKeymint, mesin keystore lain dan apakah aktif, status tautan, penyedia Play Integrity, apakah ponsel melaporkan StrongBox, serta **nama dan ukuran** file OhMyKeymint. Tidak pernah berisi isi file: tanpa keybox, tanpa daftar target. **Segarkan**, **Salin** dan **Hapus** bekerja pada log. **Laporkan Masalah** (sakelar harus aktif) membuat snapshot dan membuka formulir laporan bug GitHub di browser dengan versi, perangkat, manajer root, OhMyKeymint, mesin, penyedia Play Integrity, dan akhir log sudah terisi; tidak ada yang dikirim sampai Anda mengirimkannya di GitHub. Sengaja tidak ada "simpan ke Download": log tetap di folder privat modul dan keluar hanya saat Anda menyalin atau melaporkannya.
+
 ## Tes
 
 Jalankan tes bantu dengan `./build.sh` (menjalankannya sebelum membuat zip) atau manual:
