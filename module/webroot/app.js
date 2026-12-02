@@ -1786,9 +1786,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('button', { class: 'btn small import-btn', onclick }, ic, h('span', {}, label)),
         note ? h('span', { class: 'imp-note' }, note) : null);
     }
-    // The three ways to bring in a keybox, for one slot (tee or sb): Repo (recommended), File, AOSP.
+    // Ways to bring in a keybox, for one slot. TEE: Repo (recommended), File, AOSP. StrongBox: File only (plus the link
+    // field below it); the repository page and the AOSP test key are TEE keyboxes, not StrongBox ones.
     function importStack(slot, guard, fileInput) {
       const go = (fn) => () => { if (guard && !guard()) return; fn(); };
+      if (slot === 'sb') return h('div', { class: 'import-stack' }, impBtn('file', t('keybox.impFile'), go(() => fileInput.click())), fileInput);
       return h('div', { class: 'import-stack' },
         impBtn('repo', t('keybox.impRepo'), go(() => openRepo(slot)), t('keybox.impRecommended')),
         impBtn('file', t('keybox.impFile'), go(() => fileInput.click())),
