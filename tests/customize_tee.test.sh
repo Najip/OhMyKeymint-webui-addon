@@ -24,7 +24,21 @@ OMK_DISABLED=$2"; omk() { printf '%s\n' "$OMK_INFO" | sed -n "s/^OMK_$1=//p" | h
 
 reset
 OUT=$(run missing 0 "up")
-chk "no other injector -> not asked" '! echo "$OUT" | grep -q "keystore injector" && echo "$OUT" | grep -q "TEE_ACT=none"'
+chk "no engine at all -> asks to install OMK, default is install" 'echo "$OUT" | grep -q "No keystore engine is installed" && echo "$OUT" | grep -q "TEE_ACT=none"'
+reset; OUT=$(run missing 0 "")
+chk "... no key = install" 'echo "$OUT" | grep -q "TEE_ACT=replace"'
+reset; OUT=$(run missing 0 "down")
+chk "... Volume DOWN = install" 'echo "$OUT" | grep -q "TEE_ACT=replace"'
+reset; OUT=$(run ok 0 "up")
+chk "OMK already installed and on, no other engine -> nothing asked" '! echo "$OUT" | grep -q "No keystore engine" && echo "$OUT" | grep -q "TEE_ACT=none"'
+reset; OUT=$(run ok 1 "up")
+chk "OMK installed but switched off by the user -> nothing asked" '! echo "$OUT" | grep -q "No keystore engine"'
+reset; OUT=$(run fork 0 "")
+chk "a fork of OMK is there -> nothing asked" '! echo "$OUT" | grep -q "No keystore engine"'
+reset; : > "$T/adb/omk_control/auto_update"; OUT=$(run missing 0 "")
+chk "started from the WebUI -> nothing asked, nothing installed" '! echo "$OUT" | grep -q "No keystore engine" && echo "$OUT" | grep -q "TEE_ACT=none"'
+reset; OUT=$(run missing 0 "up")
+chk "... Volume UP = no" 'echo "$OUT" | grep -q "TEE_ACT=none" && echo "$OUT" | grep -q "greyed out until"'
 
 reset; inj tricky_store "Tricky Store"
 OUT=$(run missing 0 "")
@@ -47,7 +61,7 @@ chk "OMK installed but switched off by the user -> the other one is theirs, not 
 
 reset; inj tricky_store "Tricky Store"; : > "$M/tricky_store/disable"
 OUT=$(run missing 0 "up")
-chk "an injector that is already switched off is not a conflict" '! echo "$OUT" | grep -q "keystore injector"'
+chk "an injector that is already switched off is not a conflict (the install question is asked instead)" '! echo "$OUT" | grep -q "Another keystore injector" && echo "$OUT" | grep -q "No keystore engine"'
 
 reset; inj tricky_store "Tricky Store"; mkdir -p "$M/TA_utl"; printf 'id=TA_utl\nname=Tricky Addon\nversion=v5\n' > "$M/TA_utl/module.prop"
 OUT=$(run missing 0 "")

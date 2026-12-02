@@ -161,6 +161,25 @@ if [ -f "$OMK_TMP/tee_setup.sh" ]; then
     ui_print " - Keystore injector: $TEE_ACT"
     ui_print "*********************************************************"
     ui_print " "
+  elif [ "$(omk STATE)" = "missing" ] && [ "$AUTO" != 1 ]; then
+    # No keystore engine installed or switched on at all: offer the original Oh My Keymint. Here the default is to install.
+    ui_print " "
+    ui_print "*********************************************************"
+    ui_print " No keystore engine is installed or switched on"
+    ui_print " (Oh My Keymint, Tricky Store, TEESimulator, ...)."
+    ui_print " Install the original Oh My Keymint (James Clef, qwq233)?"
+    ui_print " The latest release is downloaded and installed right after this"
+    ui_print " install finishes. If the download fails, nothing is changed."
+    ui_print " "
+    ui_print " [-] Volume DOWN = install"
+    ui_print " [+] Volume UP   = no"
+    ui_print " (no key in $KEY_WAIT seconds = install)"
+    TEE_ACT=replace
+    ask_key
+    [ "$KEY" = up ] && TEE_ACT=none
+    case "$TEE_ACT" in replace) ui_print " - Oh My Keymint: install" ;; *) ui_print " - Oh My Keymint: not installed (this WebUI stays greyed out until it is)" ;; esac
+    ui_print "*********************************************************"
+    ui_print " "
   fi
 fi
 

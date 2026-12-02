@@ -4,8 +4,6 @@
 
 **原版** [Oh My Keymint](https://github.com/qwq233/OhMyKeymint)（OMK，作者 qwq233，模块作者 James Clef）的 KernelSU WebUI 附加模块。它是独立模块：只读写 OMK 自己的配置文件，在首页和模块管理器中显示 OMK 状态，并支持热安装（无需重启）。
 
-早期版本，请先在备用环境中测试。
-
 ## 推荐
 
 | 模块 | 说明 |
