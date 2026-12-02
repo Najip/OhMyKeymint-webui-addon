@@ -65,6 +65,10 @@ OMK 会在首次启动时自己创建 `config.toml` 和 `injector.toml`，并在
 
 **抓取快照** 不同：它只会把当前状态的一段信息添加到模块内的调试日志中。
 
+## 下载
+
+原生 Android 没有可供 shell 脚本使用的 `curl` 或 `wget`，所以从 GitHub 更新和安装时使用模块自带的小型下载器 `bin/dl.jar`（约 3 KB，源码在 `tools/dl`，为这些模块编写）。它通过 Android 内置的 `app_process` 运行，使用手机自身的 HTTPS 和系统证书，不包含任何第三方代码。只允许 `https`（包括重定向）。如果它失败，会依次尝试 `curl`、Root 管理器自带 busybox 的 `wget` 以及 PATH 中的 `wget`。下载失败时会显示每个工具的结果，例如 `nodownload: dex: UnknownHostException ...`。
+
 ## 测试
 
 用 `./build.sh`（打包前会运行测试）或手动运行辅助测试：

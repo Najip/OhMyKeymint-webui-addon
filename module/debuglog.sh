@@ -97,6 +97,10 @@ export_log() {
     if [ -f "$FLAG" ]; then echo "on since $(date -r "$FLAG" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '?'); actions before that are not in debug.log, see logcat below"; else echo "off"; fi
     echo "boot completed: $(gp sys.boot_completed), uptime: $(cut -d' ' -f1 /proc/uptime 2>/dev/null)s"
     echo ""
+    echo "--- downloaders (first one is tried first) ---"
+    sh "$D/selfupdate.sh" tools 2>/dev/null | tr '\n' ' '; echo ""
+    echo "app_process: $(ls -l /system/bin/app_process 2>/dev/null | sed 's/.* -> //'), dl.jar: $(ls -l "$D/bin/dl.jar" 2>/dev/null | awk '{print $5" bytes"}')"
+    echo ""
     echo "--- auto target ---"
     echo "monitor: $(sh "$D/autotarget.sh" status 2>/dev/null), switch: $(cat "$HOME_DIR/auto_target" 2>/dev/null || echo on)"
     [ -s "$HOME_DIR/auto_target.log" ] && tail -n 30 "$HOME_DIR/auto_target.log"

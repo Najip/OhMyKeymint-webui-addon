@@ -66,6 +66,10 @@ Like bindhosts: tap the OhMyKeymint status card on the Main tab 5 times within 2
 
 **Capture Snapshot** is different: it only adds one block of current status to the debug log inside the module.
 
+## Downloads
+
+Stock Android has no `curl` or `wget` for shell scripts, so updates and installs from GitHub use the module's own tiny downloader, `bin/dl.jar` (about 3 KB, source in `tools/dl`, written for these modules). It runs with Android's built-in `app_process` and uses the phone's own HTTPS stack and system certificates, so nothing third-party is bundled. Only `https` is allowed, also for redirects. If it fails, `curl`, the root manager's busybox `wget` and a `wget` on the PATH are tried. A failed download says what each one answered, for example `nodownload: dex: UnknownHostException ...`.
+
 ## Tests
 
 Run the helper tests with `./build.sh` (it runs them before zipping) or by hand:

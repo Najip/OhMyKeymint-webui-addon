@@ -48,10 +48,18 @@ chk "remove marks the module" 'R remove >/dev/null; [ -f "$T/adb/modules/omk_con
 chk "keep undoes it" 'R keep >/dev/null; [ ! -f "$T/adb/modules/omk_control/remove" ]'
 
 # no curl, no wget on PATH: the root manager's busybox wget is used (here a fake busybox found on PATH)
-mkdir -p "$T/only"; for c in rm sh cat cp; do for d in /bin /usr/bin; do [ -x "$d/$c" ] && { ln -sf "$d/$c" "$T/only/$c"; break; }; done; done
+mkdir -p "$T/only"; for c in rm sh cat cp grep tail cut; do for d in /bin /usr/bin; do [ -x "$d/$c" ] && { ln -sf "$d/$c" "$T/only/$c"; break; }; done; done
 printf '#!/bin/sh\n[ "$1" = wget ] || exit 1\nwhile [ $# -gt 1 ]; do [ "$1" = "-O" ] && out="$2"; shift; done\necho "$*" > "$out.url"; cp "$FAKE_ZIP" "$out"\n' > "$T/only/busybox"; chmod +x "$T/only/busybox"
 sed -n '/^dl_tools() {/,/^}/p;/^dl_get() {/,/^}/p' module/selfupdate.sh > "$T/dl.sh"
 chk "busybox wget used when curl is missing" '( PATH="$T/only"; FAKE_ZIP="$T/good.zip"; export FAKE_ZIP; . "$T/dl.sh"; dl_get "$GOOD" "$T/got.zip" ) && [ -s "$T/got.zip" ] && grep -q "releases/download" "$T/got.zip.url"'
 chk "no downloader at all -> dl_tools is empty" '[ -z "$( PATH="$T/none"; . "$T/dl.sh"; dl_tools )" ] || [ -x /data/adb/ksu/bin/busybox ]'
+# our dl.jar (run with app_process) is tried first; a fake app_process stands in for Android's
+: > "$T/dl.jar"
+printf '#!/bin/sh\n[ "$CLASSPATH" = "$EXPECT_JAR" ] || exit 9\nshift; [ "$1" = najip.dl.Main ] || exit 9\n[ -n "$FAIL_DEX" ] && { echo "IOException: no route" >&2; exit 4; }\ncp "$FAKE_ZIP" "$3"; echo "DL_OK 1"\n' > "$T/app_process"; chmod +x "$T/app_process"
+chk "dl.jar comes first" '[ "$( DL_JAR="$T/dl.jar" DL_APP="$T/app_process"; . "$T/dl.sh"; dl_tools | head -n 1 )" = dex ]'
+chk "dl.jar downloads the file" '( DL_JAR="$T/dl.jar" DL_APP="$T/app_process" EXPECT_JAR="$T/dl.jar" FAKE_ZIP="$T/good.zip"; export EXPECT_JAR FAKE_ZIP; . "$T/dl.sh"; dl_get "$GOOD" "$T/dex.zip" ) && [ -s "$T/dex.zip" ]'
+chk "dl.jar fails -> next tool, and the reason is kept" '( PATH="$T/only"; DL_JAR="$T/dl.jar" DL_APP="$T/app_process" EXPECT_JAR="$T/dl.jar" FAKE_ZIP="$T/good.zip" FAIL_DEX=1; export EXPECT_JAR FAKE_ZIP FAIL_DEX; . "$T/dl.sh"; dl_get "$GOOD" "$T/fb.zip" ) && [ -s "$T/fb.zip" ]'
+mkdir -p "$T/bare"; for c in rm sh cat cp grep tail cut; do ln -sf "$T/only/$c" "$T/bare/$c"; done
+chk "all fail -> DL_ERR names each tool" '[ -n "$( PATH="$T/bare"; DL_JAR="$T/dl.jar" DL_APP="$T/app_process" EXPECT_JAR="$T/dl.jar" FAIL_DEX=1; export EXPECT_JAR FAIL_DEX; . "$T/dl.sh"; dl_get "$GOOD" "$T/x.zip" || echo "$DL_ERR" | grep "dex: IOException: no route" )" ]'
 rm -rf "$T"
 exit $fail

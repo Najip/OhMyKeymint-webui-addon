@@ -124,26 +124,34 @@ manager() {
   command -v magisk >/dev/null 2>&1 && echo "magisk --install-module"
 }
 
-# Downloader. Stock Android has no curl and no wget on its PATH, so after curl this tries the busybox that comes with the
-# root manager (KernelSU, APatch, Magisk); its wget handles https and follows GitHub's redirects.
+# Downloader. Stock Android has no curl or wget for shell scripts, so the first choice is our own tiny downloader
+# (bin/dl.jar, source in tools/dl): it runs with Android's app_process and uses the phone's own HTTPS stack and
+# certificates. Then curl, then the busybox of the root manager (KernelSU, APatch, Magisk) and a wget on the PATH.
+# On failure DL_ERR says what each one answered.
+DL_JAR="${DL_JAR:-${0%/*}/bin/dl.jar}"
+DL_APP="${DL_APP:-/system/bin/app_process}"
 dl_tools() {
+  [ -f "$DL_JAR" ] && [ -x "$DL_APP" ] && echo dex
   command -v curl >/dev/null 2>&1 && echo curl
   for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox $(command -v busybox 2>/dev/null); do
     [ -x "$_b" ] && echo "$_b"
   done
   command -v wget >/dev/null 2>&1 && echo wget
 }
-dl_get() {  # url out: 0 when the file arrived and is not empty
+dl_get() {  # url out [accept]: 0 when the file arrived and is not empty
+  DL_ERR=""
   for _t in $(dl_tools); do
     rm -f "$2"
     case "$_t" in
-      curl) curl -fsSL --connect-timeout 15 --max-time 180 -o "$2" "$1" 2>/dev/null ;;
-      wget) wget -q -T 30 -O "$2" "$1" 2>/dev/null ;;
-      *)    "$_t" wget -q -T 30 -O "$2" "$1" 2>/dev/null ;;
+      dex)  _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1) ;;
+      curl) _e=$(curl -fsSL --connect-timeout 15 --max-time 180 ${3:+-H "Accept: $3"} -o "$2" "$1" 2>&1) ;;
+      wget) _e=$(wget -q -T 30 -O "$2" "$1" 2>&1) ;;
+      *)    _e=$("$_t" wget -q -T 30 -O "$2" "$1" 2>&1) ;;
     esac
     [ -s "$2" ] && return 0
+    DL_ERR="$DL_ERR${DL_ERR:+; }${_t##*/}: $(printf '%s' "$_e" | grep -v '^DL_OK' | tail -n 1 | cut -c1-80)"
   done
-  rm -f "$2"; return 1
+  rm -f "$2"; [ -n "$DL_ERR" ] || DL_ERR="no downloader"; return 1
 }
 download() { dl_get "$1" "$2"; }
 
@@ -166,16 +174,16 @@ fetch() {
   if [ -n "$OMK_TEST_API_FILE" ]; then rel=$(cat "$OMK_TEST_API_FILE" 2>/dev/null)
   else
     [ -n "$(dl_tools)" ] || { echo "TEE_RESULT=nodownloader"; return 1; }
-    t="$TMPD/omk_release.json"; rm -f "$t"; download "$API" "$t"; rel=$(cat "$t" 2>/dev/null); rm -f "$t"
+    t="$TMPD/omk_release.json"; rm -f "$t"; dl_get "$API" "$t" application/vnd.github+json; rel=$(cat "$t" 2>/dev/null); rm -f "$t"
   fi
-  [ -n "$rel" ] || { echo "TEE_RESULT=noapi"; return 1; }
+  [ -n "$rel" ] || { [ -n "$DL_ERR" ] && echo "TEE_DETAIL=$DL_ERR"; echo "TEE_RESULT=noapi"; return 1; }
   tag=$(printf '%s' "$rel" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
   url=$(printf '%s' "$rel" | grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*\.zip"' | head -n 1 | sed 's/.*:[[:space:]]*"//; s/"$//')
   [ -n "$url" ] || { echo "TEE_RESULT=noasset"; return 1; }
   case "$url" in "$BASE"*) ;; *) echo "TEE_RESULT=badurl"; return 1 ;; esac
   case "$url" in *[!A-Za-z0-9._/:+%-]*) echo "TEE_RESULT=badurl"; return 1 ;; esac
   if [ -n "$OMK_TEST_DL" ]; then cp -f "$OMK_TEST_DL" "$ZIP"; else download "$url" "$ZIP"; fi
-  [ -s "$ZIP" ] || { rm -f "$ZIP"; echo "TEE_RESULT=nodownload"; return 1; }
+  [ -s "$ZIP" ] || { rm -f "$ZIP"; [ -n "$DL_ERR" ] && echo "TEE_DETAIL=$DL_ERR"; echo "TEE_RESULT=nodownload"; return 1; }
   is_original "$ZIP" || { rm -f "$ZIP"; echo "TEE_RESULT=badzip"; return 1; }
   echo "TEE_TAG=$tag"; echo "TEE_RESULT=ok"
 }

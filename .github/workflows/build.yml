@@ -130,6 +130,14 @@ jobs:
           sh tests/uninstall.test.sh
           sh tests/status.test.sh
 
+      - name: Build downloader (module/bin/dl.jar)
+        run: |
+          bash .github/scripts/build_dl.sh
+          # smoke test of the same code on the runner's JVM: a real GitHub API download
+          T=$(mktemp -d); javac --release 8 -nowarn -d "$T" tools/dl/najip/dl/Main.java
+          java -cp "$T" najip.dl.Main "https://api.github.com/repos/${GITHUB_REPOSITORY}" "$T/repo.json" application/vnd.github+json || echo "::warning::downloader smoke test could not reach GitHub"
+          rm -rf "$T"
+
       - name: Stamp module.prop and build flashable ZIP
         run: |
           sed -i "s/^version=.*/version=${{ steps.meta.outputs.tag }}/" module/module.prop

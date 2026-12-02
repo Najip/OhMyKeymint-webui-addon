@@ -16,26 +16,34 @@ ZIP="$TMPD/omk_control_update.zip"
 LOG="$HOME_DIR/update.log"
 BASE="https://github.com/Najip/OhMyKeymint-webui-addon/releases/download/"
 
-# Downloader. Stock Android has no curl and no wget on its PATH, so after curl this tries the busybox that comes with the
-# root manager (KernelSU, APatch, Magisk); its wget handles https and follows GitHub's redirects.
+# Downloader. Stock Android has no curl or wget for shell scripts, so the first choice is our own tiny downloader
+# (bin/dl.jar, source in tools/dl): it runs with Android's app_process and uses the phone's own HTTPS stack and
+# certificates. Then curl, then the busybox of the root manager (KernelSU, APatch, Magisk) and a wget on the PATH.
+# On failure DL_ERR says what each one answered.
+DL_JAR="${DL_JAR:-${0%/*}/bin/dl.jar}"
+DL_APP="${DL_APP:-/system/bin/app_process}"
 dl_tools() {
+  [ -f "$DL_JAR" ] && [ -x "$DL_APP" ] && echo dex
   command -v curl >/dev/null 2>&1 && echo curl
   for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox $(command -v busybox 2>/dev/null); do
     [ -x "$_b" ] && echo "$_b"
   done
   command -v wget >/dev/null 2>&1 && echo wget
 }
-dl_get() {  # url out: 0 when the file arrived and is not empty
+dl_get() {  # url out [accept]: 0 when the file arrived and is not empty
+  DL_ERR=""
   for _t in $(dl_tools); do
     rm -f "$2"
     case "$_t" in
-      curl) curl -fsSL --connect-timeout 15 --max-time 180 -o "$2" "$1" 2>/dev/null ;;
-      wget) wget -q -T 30 -O "$2" "$1" 2>/dev/null ;;
-      *)    "$_t" wget -q -T 30 -O "$2" "$1" 2>/dev/null ;;
+      dex)  _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1) ;;
+      curl) _e=$(curl -fsSL --connect-timeout 15 --max-time 180 ${3:+-H "Accept: $3"} -o "$2" "$1" 2>&1) ;;
+      wget) _e=$(wget -q -T 30 -O "$2" "$1" 2>&1) ;;
+      *)    _e=$("$_t" wget -q -T 30 -O "$2" "$1" 2>&1) ;;
     esac
     [ -s "$2" ] && return 0
+    DL_ERR="$DL_ERR${DL_ERR:+; }${_t##*/}: $(printf '%s' "$_e" | grep -v '^DL_OK' | tail -n 1 | cut -c1-80)"
   done
-  rm -f "$2"; return 1
+  rm -f "$2"; [ -n "$DL_ERR" ] || DL_ERR="no downloader"; return 1
 }
 
 is_ours() { [ -f "$1" ] && unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | grep -q '^id=omk_control$'; }
@@ -52,7 +60,7 @@ fetch() {
   case "$1" in *[!A-Za-z0-9._/:+-]*) echo "UPD_RESULT=badurl"; return 1 ;; esac
   rm -f "$ZIP"; mkdir -p "$TMPD"
   [ -n "$(dl_tools)" ] || { echo "UPD_RESULT=nodownloader"; return 1; }
-  dl_get "$1" "$ZIP" || { rm -f "$ZIP"; echo "UPD_RESULT=nodownload"; return 1; }
+  dl_get "$1" "$ZIP" || { rm -f "$ZIP"; echo "UPD_DETAIL=$DL_ERR"; echo "UPD_RESULT=nodownload"; return 1; }
   is_ours "$ZIP" || { rm -f "$ZIP"; echo "UPD_RESULT=badzip"; return 1; }
   echo "UPD_ZIP=$ZIP"; echo "UPD_RESULT=ok"
 }
@@ -88,6 +96,7 @@ case "$1" in
   install) r=$(install_zip "$2"); echo "$r"; dlog update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   remove)  [ -d "$LIVE" ] && : > "$LIVE/remove" && echo "UPD_RESULT=ok" || echo "UPD_RESULT=failed" ;;
   keep)    rm -f "$LIVE/remove"; echo "UPD_RESULT=ok" ;;
+  tools)   dl_tools ;;
   *)       echo "usage: selfupdate.sh fetch <url> | install [zip] | remove | keep" ;;
 esac
 exit 0

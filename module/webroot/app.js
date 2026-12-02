@@ -151,6 +151,11 @@
   //  Nothing here touches the internet: GitHub is only asked when you press a check button.
   // Several commands in ONE root shell: every ksu.exec starts its own su, which is the expensive part. Each part is
   // wrapped in markers so the output can be told apart again.
+  // "nodownload" plus what each downloader answered (PREFIX_DETAIL=... from the script), kept short for a toast.
+  function withDetail(res, out, prefix) {
+    const d = (String(out || '').match(new RegExp('^' + prefix + '_DETAIL=(.*)$', 'm')) || [])[1];
+    return d ? res + ': ' + d.slice(0, 160) : res;
+  }
   async function shParts(parts) {
     const script = parts.map(([name, cmd]) => "printf '\\n@@OMK:" + name + "@@\\n'; { " + cmd + "\n} 2>/dev/null; printf '\\n@@OMK-RC:%s@@\\n' \"$?\"").join('\n');
     const r = await sh(script);
@@ -939,7 +944,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       toast(t('tee.working'));
       const r = await sh('sh ' + q(TEE_SH) + ' ' + args);
       const res = (r.out.match(/^TEE_RESULT=(.*)$/m) || [])[1];
-      if (res !== 'ok') { toast(t('tee.failed', { why: res || r.err || '?' }), true); return; }
+      if (res !== 'ok') { toast(t('tee.failed', { why: withDetail(res || r.err || '?', r.out, 'TEE') }), true, 9000); return; }
       toast(t(doneKey));
       await sh('sh /data/adb/modules/omk_control/status.sh');
     } finally { teeUi.busy = false; await loadAll(); render(); }
@@ -1180,13 +1185,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       toast(t('self.downloading', { tag: sl.tag }));
       let r = await sh('sh ' + q(SELFUPD) + ' fetch ' + q(sl.zip));
       let res = selfResult(r.out);
-      if (res !== 'ok') { toast(t('self.failed', { why: res || r.err || '?' }), true); return; }
+      if (res !== 'ok') { toast(t('self.failed', { why: withDetail(res || r.err || '?', r.out, 'UPD') }), true, 9000); return; }
       toast(t('self.installing'));
       r = await sh('sh ' + q(SELFUPD) + ' install');
       res = selfResult(r.out);
       const lg = await sh('tail -n 14 ' + q(HOME + '/update.log') + ' 2>/dev/null');
       selfUi.log = (lg.out || '').trim();
-      if (res !== 'ok') { toast(t('self.failed', { why: res || r.err || '?' }), true); return; }
+      if (res !== 'ok') { toast(t('self.failed', { why: withDetail(res || r.err || '?', r.out, 'UPD') }), true, 9000); return; }
       await sh('rm -f /data/adb/omk_control/self_update.note; sh /data/adb/modules/omk_control/status.sh');
       selfUi.updated = sl.tag;
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
