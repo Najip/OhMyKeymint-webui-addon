@@ -13,8 +13,15 @@ DL_JAR="${DL_JAR:-$D/bin/dl.jar}"
 DL_APP="${DL_APP:-/system/bin/app_process}"
 
 # One result line per second, so the checks show up one by one.
+# A longer line can ask for more reading time before the next one (PACE_NEXT, e.g. 2.5 after the StrongBox line).
 STEP_SECS="${OMK_TEST_STEP:-1}"
-pace() { [ "$STEP_SECS" -gt 0 ] 2>/dev/null && sleep "$STEP_SECS"; return 0; }
+PACE_NEXT=""
+pace() {
+  _s="${PACE_NEXT:-$STEP_SECS}"; PACE_NEXT=""
+  [ "$STEP_SECS" -gt 0 ] 2>/dev/null || return 0
+  sleep "$_s" 2>/dev/null || sleep "${_s%%.*}" 2>/dev/null || sleep 1   # whole seconds if half seconds are not supported
+  return 0
+}
 pass=0; warn=0; failc=0
 ok()   { pace; echo "✅ $1"; pass=$((pass + 1)); }
 wrn()  { pace; echo "⚠️ $1"; warn=$((warn + 1)); }
@@ -69,6 +76,7 @@ if [ -e "$CFGDIR/keybox_strongbox.xml" ]; then
     echo "   Not a promise for detectors: apps like Duck Detector also check that its chain really is a StrongBox one."
   else bad "StrongBox keybox file looks incomplete (import it again, or remove it to follow TEE)"; fi
 else ok "StrongBox keybox not set: optional. Play Integrity only needs the TEE keybox; only apps that ask for StrongBox by name would use one."; fi
+PACE_NEXT=2.5   # the StrongBox line is long: more time to read it before the next check
 
 # 6. only one keystore injector
 others=$(sh "$D/tee_setup.sh" scan 2>/dev/null | sed -n 's/^TEE_OTHER=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
