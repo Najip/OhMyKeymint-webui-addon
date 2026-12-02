@@ -134,7 +134,7 @@ if [ -f "$OMK_TMP/tee_setup.sh" ]; then
     ui_print " Another keystore injector is switched on:"
     printf '%s\n' "$TEE_ON" | while IFS= read -r l; do ui_print "   - $l"; done
     ui_print " Two of them at the same time work against each other."
-    [ -d "$ADB/modules/TA_utl" ] && ui_print " (Tricky Addon stays installed; it only manages Tricky Store's files.)"
+    [ "$(printf '%s\n' "$TEE_INFO" | sed -n 's/^TEE_TA=//p')" = 1 ] && ui_print " Tricky Addon needs Tricky Store, so it is switched off with it (not removed)."
     if [ "$AUTO" = 1 ]; then
       ui_print " Started from the WebUI: nothing is changed here."
     elif [ "$(omk STATE)" = "ok" ] && [ "$(omk DISABLED)" = 0 ]; then

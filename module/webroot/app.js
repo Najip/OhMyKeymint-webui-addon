@@ -161,6 +161,7 @@
         ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' }, selfRemoving: m.SELF_STATE === 'removing' };
     }
     // Other keystore injectors (Tricky Store, TEESimulator, ...) that would fight with Oh My Keymint
+    state.teeTA = te.ok && /^TEE_TA=1$/m.test(te.out);
     state.tee = (te.ok ? te.out : '').split('\n').filter((l) => l.startsWith('TEE_OTHER=')).map((l) => {
       const a = l.slice(10).split('|');
       return { id: a[0], name: a[1] || a[0], version: a[2] || '', on: a[3] === '1' };
@@ -871,6 +872,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('p', { class: 'note' }, t(noOmk ? (others.length ? 'tee.desc.replace' : 'tee.desc.install') : 'tee.desc.conflict')),
       ...rows,
       h('div', { class: 'actions' }, ...actions),
+      state.teeTA ? h('p', { class: 'note' }, t('tee.ta')) : null,
       h('p', { class: 'note' }, t('tee.note')));
   }
 

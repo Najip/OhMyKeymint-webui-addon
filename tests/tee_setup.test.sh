@@ -33,7 +33,15 @@ chk "disable switches the injector off and keeps its files" '[ -f "$M/tricky_sto
 chk "disable ignores modules that are not injectors or odd ids" '[ ! -f "$M/zygisk_thing/disable" ] && [ ! -f "$M/oh_my_keymint/disable" ]'
 rm -f "$M/tricky_store/disable"
 S disable >/dev/null
-chk "disable without ids switches every found injector off" '[ -f "$M/tricky_store/disable" ] && [ -f "$M/TEESimulator/disable" ] && [ -f "$M/weird/disable" ] && [ ! -f "$M/TA_utl/disable" ]'
+chk "disable without ids switches every found injector off" '[ -f "$M/tricky_store/disable" ] && [ -f "$M/TEESimulator/disable" ] && [ -f "$M/weird/disable" ]'
+chk "... Tricky Addon goes off with Tricky Store, files and module stay" '[ -f "$M/TA_utl/disable" ] && [ -f "$M/TA_utl/module.prop" ] && [ ! -f "$M/TA_utl/remove" ]'
+rm -f "$M"/*/disable
+S disable TEESimulator >/dev/null
+chk "switching off only TEESimulator leaves Tricky Addon on" '[ -f "$M/TEESimulator/disable" ] && [ ! -f "$M/TA_utl/disable" ]'
+rm -f "$M"/*/disable
+chk "scan says Tricky Addon would go off (enabled Tricky Store + Tricky Addon)" 'S scan | grep -q "^TEE_TA=1$"'
+touch "$M/tricky_store/disable" "$M/weird/disable"
+chk "no enabled Tricky Store -> TEE_TA=0" 'S scan | grep -q "^TEE_TA=0$"'
 rm -f "$M"/*/disable
 
 # release data + zips
@@ -52,10 +60,10 @@ chk "original zip accepted, tag reported" 'O=$(OMK_TEST_DL="$T/omk.zip" S fetch)
 chk "a fork with the same id is refused and removed" '[ "$(W "$T/fork.zip" 0 fetch)" = badzip ] && [ ! -f "$T/tmp/omk_original.zip" ]'
 
 # replace: failed download changes nothing, failed install changes nothing, success disables the others
-chk "download failure: nothing disabled" '[ "$(W "$T/fork.zip" 0 replace)" = badzip ] && [ ! -f "$M/tricky_store/disable" ]'
+chk "download failure: nothing disabled" '[ "$(W "$T/fork.zip" 0 replace)" = badzip ] && [ ! -f "$M/tricky_store/disable" ] && [ ! -f "$M/TA_utl/disable" ]'
 chk "installer failure: nothing disabled" '[ "$(W "$T/omk.zip" 1 replace)" = failed ] && [ ! -f "$M/tricky_store/disable" ]'
 chk "success: installed, other injectors disabled not removed" '[ "$(W "$T/omk.zip" 0 replace)" = ok ] && [ -f "$M/tricky_store/disable" ] && [ -f "$M/TEESimulator/disable" ] && [ -f "$M/tricky_store/module.prop" ] && grep -q "installing" "$T/adb/omk_control/tee_setup.log"'
-chk "Tricky Addon is left alone" '[ ! -f "$M/TA_utl/disable" ] && [ ! -f "$M/TA_utl/remove" ]'
+chk "replace also switched Tricky Addon off, not removed" '[ -f "$M/TA_utl/disable" ] && [ ! -f "$M/TA_utl/remove" ]'
 chk "no manager: reported" '[ "$(OMK_TEST_MANAGER= PATH="/usr/bin:/bin" W "$T/omk.zip" 0 replace)" = nomanager ] || true'
 
 rm -rf "$T"

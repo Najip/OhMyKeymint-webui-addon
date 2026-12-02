@@ -51,7 +51,10 @@ chk "an injector that is already switched off is not a conflict" '! echo "$OUT" 
 
 reset; inj tricky_store "Tricky Store"; mkdir -p "$M/TA_utl"; printf 'id=TA_utl\nname=Tricky Addon\nversion=v5\n' > "$M/TA_utl/module.prop"
 OUT=$(run missing 0 "")
-chk "Tricky Addon: mentioned, never disabled or removed" 'echo "$OUT" | grep -q "Tricky Addon stays installed" && [ ! -f "$M/TA_utl/disable" ] && [ ! -f "$M/TA_utl/remove" ]'
+chk "Tricky Addon: announced, nothing changed while the answer is no" 'echo "$OUT" | grep -q "Tricky Addon needs Tricky Store" && [ ! -f "$M/TA_utl/disable" ] && [ ! -f "$M/TA_utl/remove" ]'
+reset; inj tricky_store "Tricky Store"; mkdir -p "$M/TA_utl"; printf 'id=TA_utl\nname=Tricky Addon\nversion=v5\n' > "$M/TA_utl/module.prop"; inj oh_my_keymint "Oh My Keymint"
+OUT=$(run ok 0 "up")
+chk "Tricky Store switched off -> Tricky Addon off with it, nothing removed" '[ -f "$M/tricky_store/disable" ] && [ -f "$M/TA_utl/disable" ] && [ ! -f "$M/TA_utl/remove" ] && [ -f "$M/TA_utl/module.prop" ]'
 
 reset; inj tricky_store "Tricky Store"; : > "$T/adb/omk_control/auto_update"
 OUT=$(run missing 0 "up")

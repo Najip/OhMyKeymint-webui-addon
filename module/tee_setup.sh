@@ -3,9 +3,11 @@
 # Used by the installer and by the WebUI ("Keystore injector" card on the Main tab).
 # Usage: sh tee_setup.sh scan | disable [id...] | fetch | install | replace
 #   scan      lists the other keystore injectors that are installed: TEE_OTHER=<id>|<name>|<version>|<enabled 1/0>
-#             Tricky Addon (TA_utl) is not one: it only manages Tricky Store's files.
+#             Tricky Addon (TA_utl) is not one, but it only works with Tricky Store: TEE_TA=1 says it is installed and
+#             will be switched off together with an enabled Tricky Store.
 #   disable   switches the given injectors off (default: every enabled one found by scan). They are only DISABLED:
-#             the module and its files stay, and you switch it on again in your module manager.
+#             the module and its files stay, and you switch it on again in your module manager. Switching Tricky Store
+#             off also switches Tricky Addon off (it has nothing to manage without Tricky Store).
 #   fetch     downloads the latest release zip of the original Oh My Keymint (qwq233/OhMyKeymint, GitHub only) and checks
 #             that it really is that module
 #   install   runs the manager's own installer on the downloaded zip
@@ -31,7 +33,17 @@ is_injector() {  # id name
   return 1
 }
 
+is_tricky() {  # id name
+  case "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" in tricky_store|trickystore*|tricky-store*) return 0 ;; esac
+  case "$(printf '%s' "$2" | tr 'A-Z' 'a-z')" in *"tricky store"*|*trickystore*) return 0 ;; esac
+  return 1
+}
+
+TA="$MODS/TA_utl"
+ta_here() { [ -f "$TA/module.prop" ] && [ ! -f "$TA/remove" ]; }
+
 scan() {
+  ta=0
   for d in "$MODS"/*/; do
     d="${d%/}"; [ -f "$d/module.prop" ] || continue
     [ -f "$d/remove" ] && continue
@@ -40,19 +52,25 @@ scan() {
     is_injector "$id" "$name" || continue
     en=1; [ -f "$d/disable" ] && en=0
     printf 'TEE_OTHER=%s|%s|%s|%s\n' "$id" "$name" "$(prop version "$d/module.prop")" "$en"
+    [ "$en" = 1 ] && is_tricky "$id" "$name" && ta=1
   done
+  # Tricky Addon that goes off together with Tricky Store: installed, still on, and an enabled Tricky Store is there
+  if [ "$ta" = 1 ] && ta_here && [ ! -f "$TA/disable" ]; then echo "TEE_TA=1"; else echo "TEE_TA=0"; fi
 }
 
 disable_ids() {
   ids="$*"
   [ -n "$ids" ] || ids=$(scan | sed -n 's/^TEE_OTHER=\([^|]*\)|[^|]*|[^|]*|1$/\1/p')
-  n=0
+  n=0; ta=0
   for id in $ids; do
     # only what scan found; the id is never used as a path outside the modules directory
     scan | grep -q "^TEE_OTHER=$id|" || continue
     [ -d "$MODS/$id" ] || continue
     : > "$MODS/$id/disable" && n=$((n + 1))
+    is_tricky "$id" "$(prop name "$MODS/$id/module.prop")" && ta=1
   done
+  # Tricky Addon only works with Tricky Store: switched off with it, never removed
+  if [ "$ta" = 1 ] && ta_here; then : > "$TA/disable"; echo "TEE_TA_DISABLED=1"; fi
   echo "TEE_DISABLED=$n"
 }
 
