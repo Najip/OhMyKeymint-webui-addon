@@ -1663,8 +1663,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function render() {
     const nav = document.getElementById('nav');
     const main = document.getElementById('main');
+    const keepX = nav.scrollLeft;
     nav.textContent = '';
     TABS.forEach(([id]) => nav.appendChild(h('button', { class: id === active ? 'on' : '', onclick: () => { active = id; render(); } }, t('tab.' + id))));
+    nav.scrollLeft = keepX;
+    // OMK status at the right of the title: short, one pill
+    const hs = document.getElementById('hstat');
+    hs.textContent = '';
+    if (state.omk) {
+      const st = state.omk.status;
+      const kind = { active: 'ok', restart: 'info', inactive: 'info', missing: 'warn', error: 'bad' }[st] || 'info';
+      hs.appendChild(h('span', { class: 'pill ' + kind }, (OMK_EMOJI[st] || OMK_EMOJI.error) + ' ' + t('omk.st.' + st)));
+    }
     main.textContent = '';
     const banner = document.getElementById('banner');
     banner.textContent = '';

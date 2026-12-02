@@ -51,26 +51,33 @@ html[data-theme="amoled"] {
 body {
   margin: 0; background: var(--bg); color: var(--text); min-height: 100vh;
   font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  padding-top: calc(var(--top-inset) + 12px);
   padding-bottom: calc(var(--bottom-inset) + 40px);
 }
 .container { max-width: 560px; margin: 0 auto; padding: 0 16px; }
-header { padding: 4px 0 10px; }
-h1 { font-size: 20px; margin: 0; }
+/* title, description and tabs stay on screen while the page scrolls */
+.top { position: sticky; top: 0; z-index: 10; background: var(--bg); padding-top: calc(var(--top-inset) + 12px); }
+header { padding: 4px 0 0; }
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+h1 { font-size: 20px; margin: 0; min-width: 0; }
+#hstat { flex: none; }
+#hstat .pill { white-space: nowrap; }
 .sub { color: var(--text-muted); font-size: 13px; }
 h3 { margin: 16px 0 6px; font-size: 15px; }
 
 /* top tabs */
 nav {
-  display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 10px; position: sticky; top: 0;
-  background: var(--bg); z-index: 5; scrollbar-width: none;
+  display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 10px; scrollbar-width: none;
 }
 nav::-webkit-scrollbar { display: none; }
 nav button {
   flex: 0 0 auto; border: 1px solid var(--border); background: var(--surface-alt); color: var(--text-muted);
   padding: 7px 13px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600;
 }
-nav button.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+/* the chosen tab stays pinned at the left or right edge while the row is scrolled sideways */
+nav button.on {
+  background-color: var(--bg); background-image: linear-gradient(var(--accent-soft), var(--accent-soft));
+  border-color: transparent; color: var(--accent); position: sticky; left: 0; right: 0; z-index: 1;
+}
 
 /* cards */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin: 0 0 12px; }
