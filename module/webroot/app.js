@@ -63,6 +63,31 @@
     });
   }
 
+  // A long command without freezing the page. KernelSU runs every command on the page's own thread, so the page cannot
+  // draw (or read progress) until a command ends. shBg starts the command in the background (that call returns at
+  // once), then reads its exit code every 500 ms with short commands, so the page keeps moving in between. The result
+  // has the same shape as sh(). If the command dies without an exit code (killed), it ends as failed.
+  const BG_DIR = '/data/adb/omk_control/bg';
+  const nextFrame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 60)));
+  async function shBg(cmd) {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const base = BG_DIR + '/' + id;
+    // the folder first, on its own: "a && b && ( ... ) &" would put the mkdir in the background too
+    const st = await sh('mkdir -p ' + q(BG_DIR) + ' && chmod 700 ' + q(BG_DIR) + ' || exit 1; ( sh -c ' + q(cmd) + ' > ' + q(base + '.out') + ' 2> ' + q(base + '.err') +
+      '; echo $? > ' + q(base + '.rc') + ' ) </dev/null >/dev/null 2>&1 & echo $! > ' + q(base + '.pid'));
+    if (!st.ok) return sh(cmd);   // could not start in the background: run it the plain way
+    for (;;) {
+      await new Promise((res) => setTimeout(res, 500));
+      const r = await sh('B=' + q(base) + '; if [ -f "$B.rc" ]; then echo "RC=$(cat "$B.rc")"; elif kill -0 "$(cat "$B.pid" 2>/dev/null)" 2>/dev/null; then echo RUNNING; else echo GONE; fi');
+      const o = r.out || '';
+      if (/^RUNNING/m.test(o)) continue;
+      const rc = parseInt(((o.match(/^RC=(\d+)/m) || [])[1]) || '1', 10);
+      const res = await sh('B=' + q(base) + '; cat "$B.out" 2>/dev/null; echo "@@BGERR@@"; cat "$B.err" 2>/dev/null; rm -f "$B.out" "$B.err" "$B.rc" "$B.pid"');
+      const parts = String(res.out || '').split('@@BGERR@@\n');
+      return { ok: /^RC=/m.test(o) && rc === 0, out: parts[0] || '', err: (parts[1] || '') + (/^GONE/m.test(o) ? ' (stopped)' : '') };
+    }
+  }
+
   const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
   const q = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
   const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
@@ -1589,6 +1614,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     let cliPrefix = '';
     progCli(''); progShow(true); progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run', true);
     renderUpdWin(); updWinOpen(true);
+    await nextFrame();   // draw the window before the first command
     let phase = 'download', t0 = Date.now(), done = false, poller = null;
     // While the download / install runs (one root shell), a second one reads the progress every 400 ms.
     // The interval follows the phone: 2.5 x the time the last read took, between 0.4 and 1.5 s, so a slow phone is not
@@ -1639,7 +1665,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         // gets to them, and the first reads would show them.
         await sh('rm -f ' + q(PROG_FILE) + ' ' + q(ZIP) + ' ' + q(ZIP + '.part'));
         t0 = Date.now(); startPoll();
-        r = await sh('sh ' + q(SELFUPD) + ' ' + CMD + 'fetch ' + q(sl.zip) + (sl.sha ? ' ' + q(sl.sha) : ''));
+        r = await shBg('sh ' + q(SELFUPD) + ' ' + CMD + 'fetch ' + q(sl.zip) + (sl.sha ? ' ' + q(sl.sha) : ''));
         res = selfResult(r.out);
         await stopPoll();
         if (res === 'ok' || !isConnFail(res, detailOf(r.out)) || tryNo >= NET_TRIES) break;
@@ -1654,7 +1680,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       phase = 'install'; t0 = Date.now();
       progSet(t('prog.installing'), 60, 'run');
       startPoll();
-      r = await sh('sh ' + q(SELFUPD) + ' ' + CMD + 'install');
+      r = await shBg('sh ' + q(SELFUPD) + ' ' + CMD + 'install');
       res = selfResult(r.out);
       await stopPoll();
       if (res !== 'ok') { fail(res || r.err || '?', r.out); return; }
