@@ -101,6 +101,37 @@ export_log() {
     sh "$D/selfupdate.sh" tools 2>/dev/null | tr '\n' ' '; echo ""
     echo "app_process: $(ls -l /system/bin/app_process 2>/dev/null | sed 's/.* -> //'), dl.jar: $(ls -l "$D/bin/dl.jar" 2>/dev/null | awk '{print $5" bytes"}')"
     echo ""
+    # Why the built-in downloader (dex) may fail here while it works from a terminal's su: the same download run several
+    # ways from this shell (the one the WebUI uses), and what this shell has (user, groups, environment, DNS, network).
+    echo "--- downloader test (from this WebUI's root shell) ---"
+    _to=""; command -v timeout >/dev/null 2>&1 && _to="timeout 20"
+    _url=https://github.com; _out=/data/local/tmp/omk_dltest.html
+    echo "id: $(id 2>&1)"
+    echo "groups: $(grep -i '^groups' /proc/self/status 2>/dev/null | cut -f2-)"
+    echo "env:"; env 2>/dev/null | grep -E '^(PATH|CLASSPATH|BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|ANDROID_[A-Z_]*|LD_[A-Z_]*|ASH_STANDALONE|TMPDIR|HOME|SHELL|MAGISK[A-Z_]*|KSU[A-Z_]*|APATCH[A-Z_]*)=' | sed 's/^/  /'
+    echo "dns: net.dns1=$(getprop net.dns1) net.dns2=$(getprop net.dns2) private_dns_mode=$(settings get global private_dns_mode 2>/dev/null)"
+    echo "own cgroup: $(head -n 3 /proc/self/cgroup 2>/dev/null | tr '\n' ' ')"
+    echo "ip rule (first lines):"; ip rule 2>/dev/null | head -n 12 | sed 's/^/  /'
+    dtest() {  # name, then the command (the download goes to $_out)
+      _n="$1"; shift; rm -f "$_out"
+      _r=$($_to "$@" 2>&1); _c=$?
+      echo "  $_n: exit $_c, $( [ -s "$_out" ] && echo "got $(wc -c < "$_out") bytes" || echo "no file"): $(printf '%s' "$_r" | tail -n 1 | cut -c1-160)"
+    }
+    if [ -f "$D/bin/dl.jar" ]; then
+      dtest "dex as the updater runs it" env CLASSPATH="$D/bin/dl.jar" /system/bin/app_process /system/bin najip.dl.Main "$_url" "$_out"
+      dtest "dex, clean environment" env -i PATH=/system/bin:/system/xbin ANDROID_ROOT=/system ANDROID_DATA=/data ANDROID_ART_ROOT="${ANDROID_ART_ROOT:-/apex/com.android.art}" ANDROID_I18N_ROOT="${ANDROID_I18N_ROOT:-/apex/com.android.i18n}" ANDROID_TZDATA_ROOT="${ANDROID_TZDATA_ROOT:-/apex/com.android.tzdata}" BOOTCLASSPATH="$BOOTCLASSPATH" CLASSPATH="$D/bin/dl.jar" /system/bin/app_process /system/bin najip.dl.Main "$_url" "$_out"
+      dtest "dex, IPv4 only" env CLASSPATH="$D/bin/dl.jar" /system/bin/app_process -Djava.net.preferIPv4Stack=true /system/bin najip.dl.Main "$_url" "$_out"
+      dtest "dex, from a new session (setsid)" setsid env CLASSPATH="$D/bin/dl.jar" /system/bin/app_process /system/bin najip.dl.Main "$_url" "$_out"
+    else echo "  dex: no bin/dl.jar"; fi
+    for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do
+      [ -x "$_b" ] || continue
+      dtest "busybox wget" "$_b" wget -q -T 15 -O "$_out" "$_url"
+      echo "  busybox nslookup: $($_to "$_b" nslookup github.com 2>&1 | grep -iE 'address|server|can.t' | tr '\n' ' ' | cut -c1-200)"
+      break
+    done
+    echo "  ping (name lookup only): $($_to ping -c 1 -W 2 github.com 2>&1 | head -n 1 | cut -c1-120)"
+    rm -f "$_out"
+    echo ""
     echo "--- auto target ---"
     echo "monitor: $(sh "$D/autotarget.sh" status 2>/dev/null), switch: $(cat "$HOME_DIR/auto_target" 2>/dev/null || echo on)"
     [ -s "$HOME_DIR/auto_target.log" ] && tail -n 30 "$HOME_DIR/auto_target.log"
