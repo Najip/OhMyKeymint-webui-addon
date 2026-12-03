@@ -151,6 +151,7 @@ jobs:
           sh tests/action.test.sh
           sh tests/uninstall.test.sh
           sh tests/status.test.sh
+          sh tests/crosswebui.test.sh
 
       - name: Build downloader (module/bin/dl.jar)
         run: |

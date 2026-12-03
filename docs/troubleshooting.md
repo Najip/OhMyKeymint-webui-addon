@@ -8,7 +8,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 
 | Codes | Area |
 | --- | --- |
-| [UPD-01 to UPD-08](#upd-01) | Updating this module (Settings > Updates) |
+| [UPD-01 to UPD-09](#upd-01) | Updating this module (Settings > Updates) |
 | [INS-01 to INS-08](#ins-01) | Installing Oh My Keymint or RKP-Mfr-Auto-Match from the Main tab |
 | [LNK-01 to LNK-04](#lnk-01) | This WebUI on the Oh My Keymint card |
 | [CFG-01, CFG-02](#cfg-01) | Saving or restoring OMK's settings |
@@ -42,6 +42,9 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 
 ### UPD-08
 **Could not check GitHub for updates.** No internet, or GitHub's API limit was reached (60 checks per hour per network without a login). Wait a while and check again.
+
+### UPD-09
+**Could not open the RKP-Mfr-Auto-Match WebUI from the update prompt.** The button only shows when the app in front is a WebUI screen (KernelSU and its forks, APatch, MMRL, WebUI X, KsuWebUI), and it asks that same app to open the other module. Some apps or versions refuse that. Open the module from your manager's module list and update it there.
 
 ## Installing Oh My Keymint or RKP-Mfr-Auto-Match (INS)
 

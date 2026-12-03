@@ -357,3 +357,8 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 
 /* an error toast with a code can be tapped: it opens that error's section of the troubleshooting page */
 #toast.help { pointer-events: auto; cursor: pointer; }
+
+/* update prompt at the top of Main */
+.upd-prompt { border-color: var(--ok); }
+.upd-prompt-title { font-weight: 600; font-size: 15px; }
+.upd-prompt .actions { margin-top: 10px; }

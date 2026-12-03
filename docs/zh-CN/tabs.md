@@ -15,7 +15,7 @@
 | 过滤 | injector 的 `[main]`（injector 自己的日志级别，与主页的 keymint 日志级别不同）、`[filter]`、`[intercept]` |
 | 原始 | 以文本方式编辑任一文件 |
 | 工具 | 重启 keymint / injector。**备份**：每次保存、恢复或更换密钥库都会保留旧文件（新应用监控也会）；每个文件保留最新的 20 份，位于 `/data/adb/omk_control/backup`。每份备份显示是哪个文件、时间和大小；**恢复**（点两次）会放回它，并先备份当前文件，因此恢复也可以撤销。文件保留原有的所有者、权限和 SELinux 标签 |
-| 设置 | 语言（跟随系统、English、简体中文）、颜色主题（跟随系统、浅色、深色、AMOLED）、**更新**（通道：正式版 / 预发布 / Canary (CI)，检查更新，更新；见[备注](notes.md)）、链接、**调试日志**（见[说明](notes.md)） |
+| 设置 | 语言（跟随系统、English、简体中文）、颜色主题（跟随系统、浅色、深色、AMOLED）、**更新**（通道：正式版 / 预发布 / Canary (CI)，检查更新（开启后也会在打开 WebUI 时检查），更新；主页顶部显示更新提示；见[备注](notes.md)）、链接、**调试日志**（见[说明](notes.md)） |
 
 两个日志级别是不同的设置（keymint 守护进程用 `config.toml [main]`，injector 用 `injector.toml [main]`），所以都保留。
 

@@ -15,7 +15,7 @@ The addon edits `/data/misc/keystore/omk/config.toml` (trust, device identity) a
 | Filter | injector `[main]` (the injector's own log level, separate from the keymint one in Main), `[filter]`, `[intercept]` |
 | Raw | Edit either file as text |
 | Tools | Restart keymint / injector. **Backups**: every save, restore or keybox change keeps the old file (the new-app monitor too); the newest 20 of each file are kept in `/data/adb/omk_control/backup`. Each backup shows which file it is, when, and its size; **Restore** (tap twice) puts it back and backs up the current file first, so a restore can be undone. The file keeps its owner, permissions and SELinux label |
-| Settings | Language (System, English, 简体中文), color theme (System, Light, Dark, AMOLED), **Updates** (channel Release / Pre-release / Canary (CI), check for updates, update; see [Notes](notes.md)), **Debug log** (see [Notes](notes.md)), links |
+| Settings | Language (System, English, 简体中文), color theme (System, Light, Dark, AMOLED), **Updates** (channel Release / Pre-release / Canary (CI), check for updates (also when the WebUI opens, if switched on), update; update prompts at the top of Main; see [Notes](notes.md)), **Debug log** (see [Notes](notes.md)), links |
 
 The two log levels are different settings (`config.toml [main]` for the keymint daemon, `injector.toml [main]` for the injector), so both are kept.
 

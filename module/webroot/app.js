@@ -24,6 +24,14 @@
   const AUTO_LOG = HOME + '/auto_target.log';
   // Telephony values (IMEI, IMEI2, MEID) typed in the Device tab, key=value per line. Private (600): never in logs.
   const TEL_USER = HOME + '/telephony_user';
+  // Update check when the WebUI opens (Settings > Updates, off unless switched on): the switch, the last answer from
+  // GitHub (reused for AUTO_GAP so opening the WebUI often does not use up GitHub's 60 requests an hour), and the
+  // updates you put off with "Later" (one line each: "self|<channel>|<tag>" or "omk|<tag>").
+  const AUTO_CHECK = HOME + '/update_autocheck', UPD_CACHE = HOME + '/update_cache.json', UPD_LATER = HOME + '/update_later';
+  const AUTO_GAP = 6 * 3600 * 1000;
+  // The companion module. Its WebUI writes this note when it finds a newer version on its chosen channel (any install of it
+  // removes the note). With both installed, Main shows that too, with a button that opens its WebUI (crosswebui.sh).
+  const RKP = { id: 'rkp_mfr_auto', name: 'RKP-Mfr-Auto-Match', note: '/data/adb/rkp_mfr_auto.update.note', repo: 'https://github.com/Najip/RKP-Mfr-Auto-Match' };
   // Apps the user switched off here: the new-app monitor does not switch them on again when they are reinstalled.
   const AUTO_SKIP = HOME + '/auto_skip.list';
   const SB_ACK = HOME + '/strongbox_ack';
@@ -271,9 +279,16 @@
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
       ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'],
+      ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]);
     const g = (k) => p[k] || { ok: false, out: '' };
     state.telUser = kvOf(g('tel').out);
+    {
+      const u = String(g('upd').out || ''), i = u.indexOf('@@CACHE'), j = u.indexOf('@@LATER');
+      state.autoCheck = u.slice(0, Math.max(0, i)).trim() === '1';
+      try { state.updCache = JSON.parse(u.slice(i + 7, j).trim() || 'null'); } catch (e) { state.updCache = null; }
+      state.later = u.slice(j + 7).split('\n').map((x) => x.trim()).filter(Boolean);
+    }
     state.props = {};
     g('props').out.split('\n').forEach((l) => { const m = /^\[([^\]]+)\]: \[(.*)\]$/.exec(l); if (m) state.props[m[1]] = m[2].trim(); });
     const ver = g('ver').out.replace(/\r/g, '').split('\n');
@@ -1016,12 +1031,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const snote = sl && sl.newer ? '⬆️ WebUI-update: ' + sl.tag + ' (' + CH[updChannel()] + ')' : '';
     await sh('N=/data/adb/omk_control/self_update.note; ' + (snote ? "printf '%s\\n' " + q(snote) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
   }
-  async function checkSelfUpdate() {
-    toast(t('omk.checking'));
+  async function checkSelfUpdate(quiet) {
+    quiet = quiet === true;
+    if (!quiet) toast(t('omk.checking'));
     const repo = REPO_URL.replace('https://github.com/', '');
     const V = window.OMKVer;
     let list;
-    try { list = await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=30'); } catch (e) { toastErr('UPD-08', t('omk.checkFailed') + ' (' + ((e && e.message) || '?') + ')'); return; }
+    try { list = await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=30'); } catch (e) { if (!quiet) toastErr('UPD-08', t('omk.checkFailed') + ' (' + ((e && e.message) || '?') + ')'); return; }
     let cj = null;
     try { cj = await ghJson('https://api.github.com/repos/' + repo + '/releases/tags/canary'); } catch (e) { cj = null; }
     const dl = 'https://github.com/' + repo + '/releases/download/';
@@ -1040,7 +1056,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       canary = { tag: ci.tag, url: cj.html_url || (REPO_URL + '/releases/tag/canary'), zip, size: ci.asset.size || 0, sha: ci.asset.digest || '', newer: n === null ? ci.tag !== state.selfVersion : n, comparable: n !== null };
     }
     state.selfLatest = { release: mk(V.pickLatestFull(list)), pre: mk(V.pickLatestPre(list)), canary };
+    // kept for the check when the WebUI opens (valid while this version is installed)
+    state.updCache = { t: Date.now(), v: state.selfVersion, latest: state.selfLatest };
+    sh('mkdir -p ' + q(HOME) + ' && echo ' + q(b64(JSON.stringify(state.updCache))) + ' | base64 -d > ' + q(UPD_CACHE));
     await writeSelfNote();
+    if (quiet) { softRender(); return; }
     render();
     const sl = state.selfLatest[updChannel()];
     if (sl.none) toast(t('upd.none.' + updChannel()), true);
@@ -1329,7 +1349,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // one when it is opened again, so a short countdown (cancellable) closes it. Only a known root manager is ever closed;
   // for anything else the WebUI just closes itself.
   const CLOSE_SECS = 8;
-  const MANAGER_PKGS = ['me.weishu.kernelsu', 'com.rifsxd.ksunext', 'com.sukisu.ultra', 'me.bmax.apatch', 'com.topjohnwu.magisk', 'com.dergoogler.mmrl.wx', 'com.dergoogler.mmrl', 'io.github.a13e300.ksuwebui'];
+  const MANAGER_PKGS = ['me.weishu.kernelsu', 'com.rifsxd.ksunext', 'com.sukisu.nova', 'com.sukisu.ultra', 'com.resukisu.resukisu', 'me.bmax.apatch', 'com.topjohnwu.magisk', 'com.dergoogler.mmrl.wx', 'com.dergoogler.mmrl', 'io.github.a13e300.ksuwebui'];
   const PROG_FILE = HOME + '/update.progress';
   const ZIP_FILE = '/data/local/tmp/omk_control_update.zip';
   const FAIL_KEY = 'omk_control_upd_failcount';
@@ -1486,7 +1506,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const r = await sh('dumpsys window 2>/dev/null | grep -m1 mCurrentFocus');
     const m = /([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\//.exec((r && r.out) || '');
     const pkg = m ? m[1] : '';
-    if (pkg && MANAGER_PKGS.includes(pkg)) { await sh('am force-stop ' + pkg); return; }
+    // a known root manager, or any app whose screen in front is a WebUI screen (a fork with another package name)
+    const webuiApp = /\/[A-Za-z0-9_.$]*webui[A-Za-z0-9_.$]*/i.test((r && r.out) || '');
+    if (pkg && (MANAGER_PKGS.includes(pkg) || webuiApp)) { await sh('am force-stop ' + pkg); return; }
     try { if (window.ksu && typeof window.ksu.exit === 'function') window.ksu.exit(); else window.close(); } catch (e) { /* ignore */ }
   }
   // The countdown lives in the bar: it empties second by second and the text counts down with it.
@@ -1745,17 +1767,86 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.push(h('button', { class: 'btn', disabled: selfUi.busy ? 'disabled' : null, onclick: checkSelfUpdate }, t('omk.checkUpdate')));
       if (mine && selfUi.failed && !selfUi.busy) actions.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     }
+    // check when the WebUI opens (off unless switched on)
+    const autoCb = h('input', { type: 'checkbox' });
+    autoCb.checked = !!state.autoCheck;
+    autoCb.addEventListener('change', async () => {
+      const on = autoCb.checked;
+      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ' + (on ? 'echo 1 > ' + q(AUTO_CHECK) : 'rm -f ' + q(AUTO_CHECK)));
+      if (!r.ok) { autoCb.checked = !on; toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
+      state.autoCheck = on;
+      toast(t(on ? 'upd.auto.onToast' : 'upd.auto.offToast'));
+      if (on && !state.selfLatest) checkSelfUpdate(true);
+    });
+    const autoRow = h('div', { class: 'setting-row', style: 'margin-top:10px' },
+      h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('upd.auto.title')), h('small', {}, t('upd.auto.desc'))),
+      h('label', { class: 'switch' }, autoCb, h('span', { class: 'slider' })));
     return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('upd.title')),
       h('div', { class: 'setting-desc' }, t('upd.desc')),
+      autoRow,
       h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
       h('div', { class: 'info-list' }, ...rows),
       ...notes,
       h('div', { class: 'actions' }, ...actions));
   }
 
+  // The companion module's update note, and whether the app showing this page can open its WebUI (see crosswebui.sh).
+  async function loadCross() {
+    const r = await shBg('sh /data/adb/modules/omk_control/crosswebui.sh probe ' + RKP.id + ' ' + q(RKP.note) + ' ' + RKP.id);
+    const kv = {};
+    String(r.out || '').replace(/\r/g, '').split('\n').forEach((l) => { const i = l.indexOf('='); if (i > 0) kv[l.slice(0, i)] = l.slice(i + 1); });
+    const m = /:\s*(\S+)\s*\(([^)]+)\)/.exec(kv.NOTE || '');
+    state.cross = kv.HOST && kv.OPEN && m && m[1] !== kv.VER ? { host: kv.HOST, open: kv.OPEN, tag: m[1], ch: m[2] } : null;
+    softRender();
+  }
+  async function openCross(c) {
+    const r = await sh('sh /data/adb/modules/omk_control/crosswebui.sh open ' + q(c.open) + ' ' + q(RKP.name));
+    if (!/^OPENED/m.test(r.out || '')) toastErr('UPD-09', t('prompt.openFailed', { name: RKP.name }) + ' (' + String(r.out || r.err || '?').replace(/^FAILED /, '').trim() + ')');
+  }
+  // "Later": the update is not shown on Main again until a newer one comes (the Settings card still offers it).
+  async function putOff(key) {
+    state.later = (state.later || []).filter((x) => x.split('|').slice(0, -1).join('|') !== key.split('|').slice(0, -1).join('|')).concat(key);
+    await sh('mkdir -p ' + q(HOME) + "; printf '%s\\n' " + state.later.map(q).join(' ') + ' > ' + q(UPD_LATER));
+    render();
+  }
+  // Update prompts at the top of Main: this WebUI (when the check found one for your channel) and Oh My Keymint.
+  function updatePrompts() {
+    const out = [];
+    const CH = { release: 'Release', pre: 'Pre-release', canary: 'Canary' };
+    const ch = updChannel(), sl = state.selfLatest && state.selfLatest[ch];
+    const card = (title, onUpdate, url, key) => h('div', { class: 'card upd-prompt keep-active' },
+      h('div', { class: 'upd-prompt-title' }, title),
+      h('div', { class: 'actions' },
+        confirmBtn(t('prompt.update'), 'btn primary', onUpdate),
+        h('button', { class: 'btn', onclick: () => putOff(key) }, t('prompt.later')),
+        h('button', { class: 'btn link-quiet', onclick: () => openExternal(url) }, t('prompt.news'))));
+    if (sl && sl.newer && sl.zip && !selfUi.busy && !(selfUi.updated && selfUi.kind !== 'omk')) {
+      const key = 'self|' + ch + '|' + sl.tag;
+      if (!(state.later || []).includes(key)) out.push(card(t('prompt.self', { tag: sl.tag, ch: CH[ch] }), () => installSelfUpdate(sl), sl.url, key));
+    }
+    const ol = state.latest;
+    if (ol && ol.newer && ol.zip && !selfUi.busy && !(selfUi.kind === 'omk' && selfUi.updated)) {
+      const key = 'omk|' + ol.tag;
+      if (!(state.later || []).includes(key)) out.push(card(t('prompt.omk', { tag: ol.tag }), () => installSelfUpdate(ol, 'omk'), ol.url, key));
+    }
+    const c = state.cross;
+    if (c) {
+      const key = 'x|' + RKP.id + '|' + c.tag;
+      if (!(state.later || []).includes(key)) {
+        out.push(h('div', { class: 'card upd-prompt keep-active' },
+          h('div', { class: 'upd-prompt-title' }, t('prompt.cross', { name: RKP.name, tag: c.tag, ch: c.ch })),
+          h('p', { class: 'note' }, t('prompt.crossHint')),
+          h('div', { class: 'actions' },
+            h('button', { class: 'btn primary', onclick: () => openCross(c) }, t('prompt.open')),
+            h('button', { class: 'btn', onclick: () => putOff(key) }, t('prompt.later')),
+            h('button', { class: 'btn link-quiet', onclick: () => openExternal(RKP.repo + '/releases/tag/' + encodeURIComponent(c.tag)) }, t('prompt.news')))));
+      }
+    }
+    return out;
+  }
   function tabMain() {
-    return h('div', {}, omkCard(), teeCard(), pifCard(), linkCard(), recommendedCard(),
+    return h('div', {}, ...updatePrompts(), omkCard(), teeCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {
@@ -2646,5 +2737,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     bg(loadSlow().then(() => { softRender(); perfMark('everything loaded', performance.now()); }).then(() => refreshManagerStatus()));
     // OMK's own update link (raw file, not the GitHub API): an OMK update the module manager shows also shows here.
     if (state.omk && state.omk.status !== 'missing') bg(timed('background: OMK update link', checkUpdate(true)));
+    bg(timed('background: companion module', loadCross()));
+    // this WebUI's own updates, only when switched on: the last answer while it is fresh, else GitHub
+    if (state.autoCheck) {
+      const c = state.updCache;
+      if (c && c.latest && c.v === state.selfVersion && Date.now() - (c.t || 0) < AUTO_GAP) { state.selfLatest = c.latest; softRender(); }
+      else bg(timed('background: update check', checkSelfUpdate(true)));
+    }
   })();
 })();

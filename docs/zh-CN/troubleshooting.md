@@ -8,7 +8,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 | 代码 | 范围 |
 | --- | --- |
-| [UPD-01 至 UPD-08](#upd-01) | 更新本模块（设置 > 更新） |
+| [UPD-01 至 UPD-09](#upd-01) | 更新本模块（设置 > 更新） |
 | [INS-01 至 INS-08](#ins-01) | 在主页安装 Oh My Keymint 或 RKP-Mfr-Auto-Match |
 | [LNK-01 至 LNK-04](#lnk-01) | 本 WebUI 位于 Oh My Keymint 卡片上 |
 | [CFG-01、CFG-02](#cfg-01) | 保存或恢复 OMK 的设置 |
@@ -42,6 +42,9 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 ### UPD-08
 **无法向 GitHub 检查更新。** 没有网络，或达到了 GitHub API 的次数限制（未登录时每个网络每小时 60 次）。请稍后再检查。
+
+### UPD-09
+**无法从更新提示打开 RKP-Mfr-Auto-Match 的 WebUI。** 只有当前台应用是 WebUI 界面时（KernelSU 及其分支、APatch、MMRL、WebUI X、KsuWebUI）才会显示该按钮，它会请求同一个应用打开另一个模块。部分应用或版本会拒绝。请从管理器的模块列表打开该模块并在那里更新。
 
 ## 安装 Oh My Keymint 或 RKP-Mfr-Auto-Match（INS）
 
