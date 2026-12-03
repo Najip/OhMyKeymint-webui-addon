@@ -1790,9 +1790,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const r = await shBg('sh ' + q(HC_SH) + ' fix rkp-sync');
     if (/^FIX=ok/m.test(r.out || '')) toast(t('hc.done.rkpSync'));
     if (hcs.running) return;   // a full check is on its way anyway
-    [4, 5, 11].reduce((p, n) => p.then(() => runHealthRow(n)), Promise.resolve());
+    hcRows([4, 5, 11]);
   }
-  async function hcFix(args, okKey) {
+  // rows: the tests a fix can change; only those are checked again afterwards (one after the other)
+  const hcRows = (rows) => rows.reduce((p, n) => p.then(() => runHealthRow(n)), Promise.resolve());
+  async function hcFix(args, okKey, rows) {
     if (hcs.busy) return;
     hcs.busy = true; render();
     try {
@@ -1800,7 +1802,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const res = ((r.out || '').match(/^FIX=(.*)$/m) || [])[1] || r.err || '?';
       if (res !== 'ok') { toastErr('HC-12', t('hc.fixFailed', { why: res })); return; }
       toast(t(okKey));
-    } finally { hcs.busy = false; await loadAll(); runHealth(); }
+    } finally {
+      hcs.busy = false;
+      bg(loadAll().then(render));   // the other cards (Main) follow in the background
+      await hcRows(rows || [2, 6, 7, 11]);
+    }
   }
   function goTab(id, anchor) {
     active = id; render();
@@ -1814,15 +1820,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (!actionable || !r.fix) return b;
     switch (r.fix) {
       case 'omk-install': b.push(dis(confirmBtn(t('hc.fix.installOmk'), 'btn small primary', () => teeRun('replace', 'tee.done.replace').then(runHealth)))); break;
-      case 'omk-on': b.push(dis(confirmBtn(t('hc.fix.omkOn'), 'btn small primary', () => hcFix('omk-on', 'hc.done.on')))); break;
+      case 'omk-on': b.push(dis(confirmBtn(t('hc.fix.omkOn'), 'btn small primary', () => hcFix('omk-on', 'hc.done.on', [1, 2])))); break;
       case 'reboot': b.push(confirmBtn(t('btn.rebootNow'), 'btn small primary', () => { sh('reboot'); })); break;
       case 'keybox': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('keybox') }, t('hc.fix.keybox'))); break;
-      case 'tee-off': hcList(r.arg).forEach((x) => b.push(dis(confirmBtn(t('hc.fix.off', { name: x.name }), 'btn small primary', () => hcFix('tee-off ' + q(x.id), 'hc.done.off'))))); break;
+      case 'tee-off': hcList(r.arg).forEach((x) => b.push(dis(confirmBtn(t('hc.fix.off', { name: x.name }), 'btn small primary', () => hcFix('tee-off ' + q(x.id), 'hc.done.off', [6]))))); break;
       case 'pif-pick': b.push(h('button', { class: 'btn small primary', onclick: () => { hcs.pick = hcs.pick ? null : { id: '' }; render(); } }, t('hc.fix.pick'))); break;
       case 'pif': b.push(h('button', { class: 'btn small', onclick: () => goTab('main', 'pif-card') }, t('hc.fix.pif'))); break;
       case 'updates': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('settings', 'upd-card') }, t('hc.fix.updates'))); break;
-      case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(runHealth)))); break;
-      case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply')))); break;
+      case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
+      case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }
@@ -1840,7 +1846,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return h('label', { class: 'hc-opt' }, rb, h('span', {}, x.name));
     });
     const keep = list.find((x) => x.id === choice);
-    const go = confirmBtn(keep ? t('hc.fix.keep', { name: keep.name }) : t('hc.fix.keepPick'), 'btn small primary', () => hcFix('pif-keep ' + q(choice), 'hc.done.keep'));
+    const go = confirmBtn(keep ? t('hc.fix.keep', { name: keep.name }) : t('hc.fix.keepPick'), 'btn small primary', () => hcFix('pif-keep ' + q(choice), 'hc.done.keep', [7]));
     if (!keep || hcs.busy) go.disabled = true;
     return h('div', { class: 'hc-pick' }, h('small', {}, t('hc.pickNote')), ...opts, h('div', { class: 'actions' }, go));
   }
@@ -1902,7 +1908,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (hcs.changes.length) {
         body.push(h('div', { class: 'hc-reboot' }, h('span', {}, t('hc.changes', { n: hcs.changes.length })),
           h('div', { class: 'hc-btns' },
-            offs ? confirmBtn(t('hc.undo'), 'btn small', () => hcFix('undo', 'hc.done.undo')) : null,
+            offs ? confirmBtn(t('hc.undo'), 'btn small', () => hcFix('undo', 'hc.done.undo', [6, 7])) : null,
             confirmBtn(t('btn.rebootNow'), 'btn small primary', () => { sh('reboot'); }))));
       }
       body.push(h('div', { class: 'actions' }, refresh, rows.length && !hcs.running ? h('button', { class: 'btn small', onclick: async () => {
