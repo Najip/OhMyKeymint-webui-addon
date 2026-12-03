@@ -381,3 +381,7 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .hc-opt { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
 .hc-reboot { margin-top: 10px; padding: 10px; border-radius: 10px; background: var(--warn-soft, rgba(180, 83, 9, .12)); }
 .hc-ago { color: var(--text-muted); align-self: center; }
+
+.hc-line { display: flex; align-items: center; gap: 10px; cursor: pointer; padding-top: 12px; padding-bottom: 12px; }
+.hc-line .pill { margin-left: auto; white-space: nowrap; }
+.hc-go { font-size: 20px; color: var(--text-muted); line-height: 1; }

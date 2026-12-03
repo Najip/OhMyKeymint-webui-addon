@@ -1722,7 +1722,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
   const HC_N = 11;
-  const hcs = { rows: [], running: false, at: 0, open: null, changes: [], pick: null, busy: false };
+  const hcs = { rows: [], running: false, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
     const rows = [];
@@ -1819,23 +1819,35 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     hcs.rows.forEach((r, i) => lines.push((HC_ICON[r.state] || '?') + ' ' + t('hc.sec.' + (i + 1)) + ': ' + r.text + (r.code ? ' [' + r.code + ']' : '')));
     return lines.join('\n');
   }
-  function healthCard() {
+  // counts and the summary pill, shared by the Health tab, the line on Main and the tab name
+  function hcSummary() {
     const rows = hcs.rows;
     const n = { ok: 0, warn: 0, bad: 0 };
     rows.forEach((r) => { if (!r.old && n[r.state] !== undefined) n[r.state] += 1; });
-    const trouble = n.warn + n.bad > 0;
-    const open = hcs.open === null ? trouble : hcs.open;
     const done = rows.filter((r) => !r.old).length;
+    const trouble = n.warn + n.bad > 0;
     const sum = hcs.running ? t('hc.running', { n: Math.min(done, HC_N), m: HC_N }) : !rows.length ? t('hc.notRun')
       : trouble ? t('hc.sumTrouble', { w: n.warn, f: n.bad }) : t('hc.sumOk');
-    const pill = h('span', { class: 'pill ' + (hcs.running ? 'info' : n.bad ? 'bad' : n.warn ? 'warn' : 'ok') }, sum);
+    return { n, trouble, sum, pill: () => h('span', { class: 'pill ' + (hcs.running ? 'info' : n.bad ? 'bad' : n.warn ? 'warn' : 'ok') }, sum) };
+  }
+  // Main: one line only, tap it for the Health tab
+  function healthLine() {
+    const s = hcSummary();
+    return h('div', { class: 'card keep-active hc-line', role: 'button', tabindex: '0', onclick: () => goTab('health') },
+      h('div', { class: 'card-title', style: 'margin:0' }, t('hc.title')), s.pill(), h('span', { class: 'hc-go', 'aria-hidden': 'true' }, '›'));
+  }
+  function tabHealth() {
+    const s = hcSummary();
+    return h('div', {}, h('div', { class: 'page-title' }, t('hc.page')), h('p', { class: 'note' }, t('hc.desc')), healthCard(s));
+  }
+  function healthCard(s) {
+    const rows = hcs.rows;
     const ago = hcs.at && !hcs.running ? h('small', { class: 'hc-ago' }, t('hc.ago', { t: new Date(hcs.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })) : null;
-    const head = h('div', { class: 'hc-head', role: 'button', tabindex: '0', onclick: () => { hcs.open = !open; render(); } },
-      h('div', { class: 'card-title', style: 'margin:0' }, (open ? '▾ ' : '▸ ') + t('hc.title')), pill);
-    const refresh = h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); runHealth(); } }, hcs.running ? t('hc.checking') : '↻ ' + t('hc.refresh'));
+    const head = h('div', { class: 'hc-head' }, h('div', { class: 'card-title', style: 'margin:0' }, t('hc.title')), s.pill());
+    const refresh = h('button', { class: 'btn small', onclick: () => runHealth() }, hcs.running ? t('hc.checking') : '↻ ' + t('hc.refresh'));
     if (hcs.running) refresh.disabled = true;
     const body = [];
-    if (open) {
+    {
       // placeholders for the tests that have not answered yet (first run)
       const shown = rows.length ? rows : [];
       const list = h('div', { class: 'hc-table' });
@@ -1862,7 +1874,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         toast(t(await copyText(hcReport()) ? 'hc.copied' : 'hc.copyFailed'));
       } }, t('hc.copy')) : null, ago));
     }
-    return h('div', { class: 'card keep-active hc-card' + (open ? ' open' : '') }, head, ...body);
+    return h('div', { class: 'card keep-active hc-card' }, head, ...body);
   }
   // "Later": the update is not shown on Main again until a newer one comes (the Settings card still offers it).
   async function putOff(key) {
@@ -1906,7 +1918,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return out;
   }
   function tabMain() {
-    return h('div', {}, ...updatePrompts(), healthCard(), omkCard(), teeCard(), pifCard(), linkCard(), recommendedCard(),
+    return h('div', {}, ...updatePrompts(), healthLine(), omkCard(), teeCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {
@@ -2725,7 +2737,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   // ---------- shell ----------
   const TABS = [
-    ['main', tabMain], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
+    ['main', tabMain], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
     ['filter', tabFilter], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
   ];
   let active = 'main';
@@ -2738,7 +2750,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const main = document.getElementById('main');
     const keepX = nav.scrollLeft;
     nav.textContent = '';
-    TABS.forEach(([id]) => nav.appendChild(h('button', { class: id === active ? 'on' : '', onclick: () => { active = id; render(); } }, t('tab.' + id))));
+    const hsum = hcSummary();
+    const tabName = (id) => t('tab.' + id) + (id === 'health' && !hcs.running && hsum.trouble ? ' ' + (hsum.n.bad ? '❌' + hsum.n.bad : '⚠️' + hsum.n.warn) : '');
+    TABS.forEach(([id]) => nav.appendChild(h('button', { class: id === active ? 'on' : '', onclick: () => { active = id; render(); } }, tabName(id))));
     nav.scrollLeft = keepX;
     // OMK status at the right of the title: one short pill, only when something needs attention (nothing while it is active)
     const hs = document.getElementById('hstat');
@@ -2765,7 +2779,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const content = TABS.find((x) => x[0] === active)[1]();
     // Locked until OMK has started once (just installed, reboot pending) or while it is not installed:
     // everything that edits OMK is greyed out and inert. The status cards and Settings stay usable.
-    if (isLocked() && active !== 'settings' && active !== 'integrity') {
+    if (isLocked() && active !== 'settings' && active !== 'integrity' && active !== 'health') {
       if (content.classList.contains('card')) greyOut(content);
       else Array.from(content.children).forEach((ch) => { if (!ch.classList.contains('keep-active')) greyOut(ch); });
       if (active !== 'main') {

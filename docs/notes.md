@@ -72,7 +72,7 @@ Like bindhosts: tap the OhMyKeymint status card on the Main tab 5 times within 2
 
 ## Health check
 
-The **🩺 Health** card at the top of Main checks the Oh My Keymint setup (`healthcheck.sh`, not a Play Integrity check). It runs in the background each time the WebUI opens: the table is there at once and each of the 11 rows fills in as its test answers (⏳, then ✅ ⚠️ ❌ ➖). The header shows the summary ("All good", or "2 to check · 1 to fix"); the card opens by itself when something needs a look, tap the header to open or close it. **Refresh** runs it again, **Copy report** puts the table on the clipboard as text for a GitHub issue. Keybox contents are never shown.
+The **Health** tab (second, after Main) checks the Oh My Keymint setup (`healthcheck.sh`, not a Play Integrity check). It runs in the background each time the WebUI opens: the table is there at once and each of the 11 rows fills in as its test answers (⏳, then ✅ ⚠️ ❌ ➖). The summary ("All good", or "2 to check · 1 to fix") is also one line on Main (tap it to open the tab), and the tab name shows a count while something needs a look (for example "Health ❌2"). **Refresh** runs it again, **Copy report** puts the table on the clipboard as text for a GitHub issue. Keybox contents are never shown.
 
 Rows: Oh My Keymint (installed, the original), its service, config files, TEE keybox, StrongBox keybox, other keystore injectors, Play Integrity providers, the WebUI link, the downloader, module files, and RKP-Mfr-Auto-Match. When RKP-Mfr-Auto-Match is installed the row shows what it reports (for example "Manufacturer props match your keybox (Google)", or that it needs Zygisk); when it is not, the row recommends it with an **Install** button.
 

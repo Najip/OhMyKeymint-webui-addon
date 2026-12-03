@@ -6,7 +6,8 @@
 
 | 标签页 | 功能 |
 | --- | --- |
-| 主页（第一个） | 更新提示、**🩺 健康** 卡片（11 项检查，带修复按钮，见[说明](notes.md#健康检查)）、OMK 状态卡片、**Play Integrity 提供模块**卡片（已安装并开启的是 PIF Inject / Play Integrity Fix / Play Integrity Fork 中的哪个、是否仍需重启、Zygisk）、**Oh My Keymint 卡片上的 WebUI**、推荐模块，然后是 Keymint `log_level`（下拉）、`retire_stale_keybox_bound_keys`、`force_skip_system_biometric_hat_verification` |
+| 主页（第一个） | 更新提示、一行健康汇总（点击打开健康标签）、OMK 状态卡片、**Play Integrity 提供模块**卡片（已安装并开启的是 PIF Inject / Play Integrity Fix / Play Integrity Fork 中的哪个、是否仍需重启、Zygisk）、**Oh My Keymint 卡片上的 WebUI**、推荐模块，然后是 Keymint `log_level`（下拉）、`retire_stale_keybox_bound_keys`、`force_skip_system_biometric_hat_verification` |
+| 健康 | 对 Oh My Keymint 配置的 11 项检查，每次打开 WebUI 时运行，可修复的项目带按钮，重启前可撤销，提供刷新和复制报告（见[说明](notes.md#健康检查)） |
 | Keybox（第二个） | 会替换 TEE keybox 的导入（排在最前）、正在使用的 keybox、折叠的 TEE 库，以及独立的 StrongBox 区域（有自己的库和导入），见 [Keybox](keybox.md) |
 | Play Integrity（第三个） | 尚未实现：灰色预览，上面是大号的“即将推出”，展示计划中的内容（PIF Inject 和 Play Integrity Fork 的选项：指纹、spoofBuild / spoofProps / spoofProvider / spoofSignature / spoofVendingFinger / spoofVendingSdk、日志）。只有顶部一行有效：内置开关处于关闭且不能更改，并说明由哪个已安装的提供模块在工作，例如“已停用，改用 PIF Inject (KOWX712)”。 |
 | 目标 | 通过已安装应用列表（搜索、显示系统应用、按已选 / 名称 / 安装时间 / 最近使用排序、**全选**、针对 root 工具和 Xposed 模块的**取消不必要项**、**刷新列表**）或包名编辑 `scoop` 列表。每个应用显示其图标和应用名称，包名显示在名称下方（均来自模块管理器；搜索可匹配名称或包名；管理器无法提供名称或图标时，改为显示包名和字母）。保存后，**关闭已更改的应用（n）** 会关闭你开启或关闭过的应用，使它们以新设置重新启动：Oh My Keymint 的[配置指南](https://github.com/qwq233/OhMyKeymint/blob/master/docs/CONFIGURATION.md)（英文）要求更改应用路由后关闭并重新打开受影响的应用。对 Play 服务只关闭其 DroidGuard 进程（`com.google.android.gms.unstable`）；root 管理器和 Android 核心进程永远不会被关闭。顶部的开关默认开启，会自动添加新安装的应用（见[说明](notes.md)） |
