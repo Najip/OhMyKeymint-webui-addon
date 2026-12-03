@@ -1510,21 +1510,30 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     Object.assign(hc, { busy: true, cancelling: false, gone: false, done: false, cancelled: false, codes: [], summary: '', kind: 'ok' });
     progShow(true); progCli(''); progSet(t('hc.running', { n: 0, m: HC_STEPS }), 0, 'run', true);
     renderHcWin(); updWinOpen(true);
-    let lastTxt = '';
-    const tick = async () => {
+    // KernelSU runs a command on the page's own thread: the page is frozen until it ends. So the window is drawn first,
+    // the check is started in the background (that command returns at once), and its output file is read twice a
+    // second; each read is a short command. HC_EXIT=<code> at the end of the file says it is over.
+    await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 60)));
+    await sh('rm -f ' + q(HC_CANCEL) + ' ' + q(HC_PROG) + '; ( HC_CANCEL=' + q(HC_CANCEL) + ' sh ' + q(HC_SH) + ' > ' + q(HC_PROG) +
+      ' 2>&1; echo "HC_EXIT=$?" >> ' + q(HC_PROG) + '; rm -f ' + q(HC_CANCEL) + ' ) </dev/null >/dev/null 2>&1 &');
+    let out = '', lastTxt = '', still = 0;
+    for (;;) {
+      await new Promise((res) => setTimeout(res, 500));
+      if (hc.gone) break;
       const r = await sh('cat ' + q(HC_PROG) + ' 2>/dev/null');
-      if (!hc.busy || r.out === lastTxt) return;
-      lastTxt = r.out; progCli(r.out);
-      const n = Math.min(HC_STEPS, hcLines(r.out));
-      if (!hc.cancelling) progSet(t('hc.running', { n, m: HC_STEPS }), Math.round(95 * n / HC_STEPS), 'run');
-    };
-    hc.poll = setInterval(tick, 500);
-    const r = await sh('rm -f ' + q(HC_CANCEL) + '; HC_CANCEL=' + q(HC_CANCEL) + ' sh ' + q(HC_SH) + ' > ' + q(HC_PROG) + ' 2>&1; rc=$?; cat ' + q(HC_PROG) + '; rm -f ' + q(HC_CANCEL) + '; exit $rc');
-    clearInterval(hc.poll); hc.poll = null;
+      const txt = r.out || '';
+      const end = /^HC_EXIT=\d+/m.test(txt);
+      out = txt.replace(/^HC_EXIT=.*$/m, '').replace(/\n+$/, '');
+      if (txt !== lastTxt) { lastTxt = txt; still = 0; progCli(out); } else still += 1;
+      const n = Math.min(HC_STEPS, hcLines(out));
+      if (!end) progSet(t('hc.running', { n, m: HC_STEPS }), Math.round(95 * n / HC_STEPS), 'run');
+      if (end) break;
+      if (still > 60) { out = ''; break; }   // nothing new for 30 s: treat it as not running
+    }
     hc.busy = false;
     if (hc.gone) return;   // cancelled and closed: nothing more to show
-    const out = r.out || '';
     progCli(out);
+    renderHcWin();   // the check has ended: no Cancel & close any more
     if (/^Cancelled\.$/m.test(out)) {
       hc.cancelled = true;
       progSet(t('hc.cancelled'), null, 'bad');
