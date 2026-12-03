@@ -3,6 +3,7 @@
 # WebUI runs it (and the Action button on the module card, in builds that have it: extras/action.sh).
 # Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 11 tests.
 # HC_CANCEL=<file>: stop before the next test once that file exists.
+# HC_ONLY=<n>: only test n (1-11).
 # HC_ROWS=1: also print one machine line per test for the Health card on the Main tab:
 #   @@ROW|<ok|warn|bad|info>|<code or ->|<key>|<fix or ->|<arg>|<text>
 #   key: which result (the WebUI shows its own translated text for it), fix: what its button does, arg: names/ids for it.
@@ -69,7 +70,7 @@ fi
 
 # One result line per second, so the checks show up one by one.
 # A longer line can ask for more reading time before the next one (PACE_NEXT, e.g. 2.5 after the StrongBox line).
-STEP_SECS="${HC_STEP:-${OMK_TEST_STEP:-1}}"   # HC_STEP=0: no pause (the Health card)
+STEP_SECS="${HC_STEP:-${OMK_TEST_STEP:-1}}"   # HC_STEP=0: no pause (the Health tab when the WebUI opens, and one row's refresh)
 PACE_NEXT=""
 pace() {
   if [ -n "$HC_CANCEL" ] && [ -f "$HC_CANCEL" ]; then echo ""; echo "Cancelled."; exit 130; fi
@@ -105,6 +106,8 @@ bad()  { pace; echo "❌ $2 [$1]"; failc=$((failc + 1)); HELP_CODES="$HELP_CODES
 info() { pace; echo "➖ $1"; row info - "$1"; }
 # names inside a row argument: no field or list separators
 clean() { printf '%s' "$1" | tr -d '|;=\r\n'; }
+# HC_ONLY=<n>: run only test n (one row's refresh on the Health tab)
+want() { [ -z "$HC_ONLY" ] || [ "$HC_ONLY" = "$1" ]; }
 kv()   { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
 # a keybox file that looks complete (never printed: only checked)
 kb_ok() { [ -s "$1" ] && grep -q '<Keybox' "$1" 2>/dev/null && grep -q 'BEGIN CERTIFICATE' "$1" 2>/dev/null && grep -qi 'PRIVATE KEY' "$1" 2>/dev/null; }
@@ -118,6 +121,7 @@ OMK=$(sh "$D/omk_check.sh" 2>/dev/null)
 st=$(kv OMK_STATE "$OMK"); status=$(kv OMK_STATUS "$OMK"); reason=$(kv OMK_REASON "$OMK"); ver=$(kv OMK_VERSION "$OMK")
 
 # 1. OhMyKeymint installed, and the original one
+if want 1; then
 case "$st" in
   ok)         R omk.ok - "$(clean "$ver")"; ok "OhMyKeymint $ver is installed (original by qwq233)" ;;
   unverified) R omk.unverified - "$(clean "$ver")"; wrn "OhMyKeymint $ver is installed, but it has no update link to check it is the original" ;;
@@ -125,7 +129,10 @@ case "$st" in
   *)          R omk.missing omk-install; bad HC-01 "OhMyKeymint is not installed (install it from the Main tab)" ;;
 esac
 
+fi
+
 # 2. running
+if want 2; then
 if [ "$st" != missing ] && [ -n "$st" ]; then
   case "$status" in
     active)  R run.ok; ok "OhMyKeymint is running" ;;
@@ -136,19 +143,29 @@ if [ "$st" != missing ] && [ -n "$st" ]; then
     *)       if [ "$reason" = noconfig ]; then R run.noconfig reboot; bad HC-04 "OhMyKeymint has not created its config yet (it does on its first start)"
              else R run.other - "$(clean "${status:-unknown}")"; wrn "OhMyKeymint state: ${status:-unknown}"; fi ;;
   esac
+else R run.na; info "Not running: OhMyKeymint is not installed"
+fi
+
 fi
 
 # 3. config files
+if want 3; then
 if [ -r "$CFGDIR/config.toml" ] && [ -r "$CFGDIR/injector.toml" ]; then R cfg.ok; ok "Config files are there (config.toml, injector.toml)"
 elif [ -d "$CFGDIR" ]; then R cfg.missing reboot; bad HC-05 "A config file is missing in $CFGDIR"
 else R cfg.none; info "No OhMyKeymint config folder yet"; fi
 
+fi
+
 # 4. TEE keybox
+if want 4; then
 if kb_ok "$CFGDIR/keybox.xml"; then R tee.ok; ok "TEE keybox is set and looks complete"
 elif [ -e "$CFGDIR/keybox.xml" ]; then R tee.bad keybox; bad HC-06 "TEE keybox file looks incomplete (import it again on the Keybox tab)"
 else R tee.none keybox; wrn "No TEE keybox yet: OhMyKeymint uses its bundled template (import one on the Keybox tab)"; fi
 
+fi
+
 # 5. StrongBox keybox (optional)
+if want 5; then
 if [ -e "$CFGDIR/keybox_strongbox.xml" ]; then
   if kb_ok "$CFGDIR/keybox_strongbox.xml"; then
     R sb.ok; ok "StrongBox keybox is set and looks complete 💪🏼 Apps that ask for StrongBox by name get it too."
@@ -157,7 +174,10 @@ if [ -e "$CFGDIR/keybox_strongbox.xml" ]; then
 else R sb.none; ok "StrongBox keybox not set: optional. Play Integrity only needs the TEE keybox; only apps that ask for StrongBox by name would use one."; fi
 PACE_NEXT=2.5   # the StrongBox line is long: more time to read it before the next check
 
+fi
+
 # 6. only one keystore injector
+if want 6; then
 SCAN=$(sh "$D/tee_setup.sh" scan 2>/dev/null)
 others=$(printf '%s\n' "$SCAN" | sed -n 's/^TEE_OTHER=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
 # id=name;id=name for the "Switch off" buttons
@@ -165,7 +185,10 @@ oarg=$(printf '%s\n' "$SCAN" | sed -n 's/^TEE_OTHER=\([^|]*\)|\([^|]*\)|[^|]*|1$
 if [ -n "$others" ]; then R inj.bad tee-off "${oarg%;}"; bad HC-08 "Another keystore injector is switched on: $others (switch it off on the Main tab)"
 else R inj.ok; ok "No other keystore injector is switched on"; fi
 
+fi
+
 # 7. one Play Integrity provider
+if want 7; then
 PIF=$(sh "$D/pif_check.sh" 2>/dev/null)
 pon=$(printf '%s\n' "$PIF" | grep -c '^PIF_MOD=[^|]*|[^|]*|[^|]*|[^|]*|1|')
 pall=$(printf '%s\n' "$PIF" | grep -c '^PIF_MOD=')
@@ -175,7 +198,10 @@ elif [ "$pon" = 1 ]; then R pif.ok - "${parg%;}"; ok "One Play Integrity provide
 elif [ "$pall" -gt 0 ]; then R pif.off pif; wrn "A Play Integrity provider is installed but switched off"
 else R pif.none pif; info "No Play Integrity provider installed (see the Play Integrity card)"; fi
 
+fi
+
 # 8. this WebUI on the OhMyKeymint card
+if want 8; then
 LK=$(sh "$D/link.sh" 2>/dev/null)
 case "$(kv LINK_KIND "$LK")" in
   ours)   R link.ours; ok "This WebUI opens from the OhMyKeymint card" ;;
@@ -183,12 +209,18 @@ case "$(kv LINK_KIND "$LK")" in
   *)      R link.own; info "This WebUI is on its own card only" ;;
 esac
 
+fi
+
 # 9. downloader for updates and installs
+if want 9; then
 if [ -f "$DL_JAR" ] && [ -x "$DL_APP" ]; then R dl.ok; ok "Built-in downloader is ready (updates and installs work without curl)"
 elif command -v curl >/dev/null 2>&1; then R dl.curl updates; wrn "Built-in downloader missing, curl is used instead (flash the latest zip to fix)"
 else R dl.bad updates; bad HC-09 "Built-in downloader missing (flash the latest zip): updates and installs cannot download"; fi
 
+fi
+
 # 10. module files
+if want 10; then
 # The WebUI folder is "webroot", or "webui" while it is linked to the OhMyKeymint card (so this card shows no second
 # WebUI button); either one counts.
 web=webroot; [ -f "$D/webroot/index.html" ] || { [ -f "$D/webui/index.html" ] && web=webui; }
@@ -196,7 +228,10 @@ missing=""
 for f in $web/index.html $web/app.js omk_check.sh link.sh status.sh tee_setup.sh selfupdate.sh; do [ -e "$D/$f" ] || missing="$missing $f"; done
 if [ -z "$missing" ]; then R files.ok; ok "Module files are complete"; else R files.bad updates "$(clean "$missing")"; bad HC-10 "Module files missing:$missing (flash the zip again)"; fi
 
+fi
+
 # 11. recommended pair: RKP-Mfr-Auto-Match, and when it is there, what it reports (its own --status)
+if want 11; then
 RKPD="$MODS/rkp_mfr_auto"
 case "$(kv MFR_STATE "$OMK")" in
   installed)
@@ -213,6 +248,8 @@ case "$(kv MFR_STATE "$OMK")" in
   pending)   R rkp.pending reboot; info "RKP-Mfr-Auto-Match is installed and starts after a reboot" ;;
   *)         R rkp.missing rkp-install; info "RKP-Mfr-Auto-Match is not installed (optional, recommended): it makes the manufacturer the apps see match your keybox" ;;
 esac
+
+fi
 
 pace
 echo ""

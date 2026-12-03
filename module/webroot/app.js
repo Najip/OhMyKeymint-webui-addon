@@ -1722,7 +1722,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
   const HC_N = 11;
-  const hcs = { rows: [], running: false, at: 0, changes: [], pick: null, busy: false };
+  const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
     const rows = [];
@@ -1735,13 +1735,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // "id=name;id=name" -> [{id, name}]
   const hcList = (arg) => String(arg || '').split(';').filter(Boolean).map((x) => { const i = x.indexOf('='); return { id: x.slice(0, i), name: x.slice(i + 1) }; });
-  async function runHealth() {
-    if (hcs.running) return;
+  // When the WebUI opens (and after a fix) the tests run straight through. "Refresh all" shows them one by one like the
+  // old window did (1 s each, 2.5 s after the StrongBox line). only = n: just that row again (its own ↻ button).
+  async function runHealth(paced, only) {
+    if (hcs.running || hcs.rowBusy) return;
+    const step = paced === true ? '1' : '0';
+    if (only) return runHealthRow(only);
     hcs.running = true; hcs.pick = null;
     // what was there stays, faded, until its new result comes
     hcs.rows = hcs.rows.map((r) => Object.assign({}, r, { old: true }));
     softRender();
-    await sh('rm -f ' + q(HC_OUT) + '; ( HC_ROWS=1 HC_STEP=0 sh ' + q(HC_SH) + ' > ' + q(HC_OUT) + '.tmp 2>/dev/null; echo "HC_EXIT=$?" >> ' + q(HC_OUT) +
+    await sh('rm -f ' + q(HC_OUT) + '; ( HC_ROWS=1 HC_STEP=' + step + ' sh ' + q(HC_SH) + ' > ' + q(HC_OUT) + '.tmp 2>/dev/null; echo "HC_EXIT=$?" >> ' + q(HC_OUT) +
       '.tmp; mv -f ' + q(HC_OUT) + '.tmp ' + q(HC_OUT) + ' ) </dev/null >/dev/null 2>&1 &');
     let last = '', still = 0;
     for (;;) {
@@ -1762,6 +1766,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     hcs.rows = hcs.rows.filter((r) => !r.old);
     hcs.running = false; hcs.at = Date.now();
     softRender();
+  }
+  // one row again: short enough to run in the background and read once it is done
+  async function runHealthRow(n) {
+    hcs.rowBusy = n; hcs.pick = null; render();
+    try {
+      const r = await shBg('HC_ROWS=1 HC_STEP=0 HC_ONLY=' + n + ' sh ' + q(HC_SH) + '; echo "@@CHANGES"; cat ' + q(HC_CHANGES) + ' 2>/dev/null; true');
+      const out = String(r.out || ''), k = out.indexOf('@@CHANGES');
+      const row = hcParse(out.slice(0, k))[0];
+      hcs.changes = out.slice(k + 9).split('\n').map((x) => x.trim()).filter(Boolean);
+      if (row) { hcs.rows[n - 1] = row; hcs.at = Date.now(); }
+    } finally { hcs.rowBusy = 0; render(); }
   }
   async function hcFix(args, okKey) {
     if (hcs.busy) return;
@@ -1844,8 +1859,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const rows = hcs.rows;
     const ago = hcs.at && !hcs.running ? h('small', { class: 'hc-ago' }, t('hc.ago', { t: new Date(hcs.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })) : null;
     const head = h('div', { class: 'hc-head' }, h('div', { class: 'card-title', style: 'margin:0' }, t('hc.title')), s.pill());
-    const refresh = h('button', { class: 'btn small', onclick: () => runHealth() }, hcs.running ? t('hc.checking') : '↻ ' + t('hc.refresh'));
-    if (hcs.running) refresh.disabled = true;
+    const refresh = h('button', { class: 'btn small', onclick: () => runHealth(true) }, hcs.running ? t('hc.checking') : '↻ ' + t('hc.refresh'));
+    if (hcs.running || hcs.rowBusy) refresh.disabled = true;
     const body = [];
     {
       // placeholders for the tests that have not answered yet (first run)
@@ -1857,7 +1872,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const text = r ? t('hc.r.' + r.key, { v: r.arg.includes('=') ? hcList(r.arg).map((x) => x.name).join(', ') : r.arg, n: hcList(r.arg).length }) : '';
         list.appendChild(h('div', { class: 'hc-row ' + st + (r && r.old ? ' old' : '') },
           h('span', { class: 'hc-ic', 'aria-hidden': 'true' }, HC_ICON[st]),
-          h('div', { class: 'hc-txt' }, h('div', { class: 'hc-sec' }, t('hc.sec.' + (i + 1))),
+          h('div', { class: 'hc-txt' }, h('div', { class: 'hc-sec' }, h('span', {}, t('hc.sec.' + (i + 1))),
+            r && !r.old && !hcs.running ? (() => {
+              const b = h('button', { class: 'hc-re', title: t('hc.refreshRow'), 'aria-label': t('hc.refreshRow'), onclick: () => runHealth(false, i + 1) }, hcs.rowBusy === i + 1 ? '⏳' : '↻');
+              if (hcs.rowBusy) b.disabled = true;
+              return b;
+            })() : null),
             r ? h('small', {}, text.startsWith('hc.r.') ? r.text : text) : null,
             r && !r.old && r.fix === 'pif-pick' && hcs.pick ? hcPicker(r) : null,
             r && !r.old ? (() => { const b = hcButtons(r); return b.length ? h('div', { class: 'hc-btns' }, ...b) : null; })() : null)));

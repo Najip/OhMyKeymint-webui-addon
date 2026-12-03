@@ -38,5 +38,8 @@ chk "RKP missing: recommended with install" 'HC_ROWS=1 sh "$H" 2>/dev/null | gre
 mkdir -p "$M/rkp_mfr_auto"; printf 'id=rkp_mfr_auto\nversion=v1.0.0\n' > "$M/rkp_mfr_auto/module.prop"
 printf '#!/bin/sh\necho ZYGISK_BACKEND=ReZygisk\necho KEYBOX_PATH=/x/keybox.xml\necho IS_RKP=1\necho RKP_MFR=Google\n' > "$M/rkp_mfr_auto/post-fs-data.sh"
 chk "RKP installed: its status" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|rkp.match|rkp-ui|Google|"'
+chk "HC_ONLY: just that row" '[ "$(HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 1 ] && HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -q "|pif\."'
+rm -rf "$M/oh_my_keymint"
+chk "OMK missing: still 11 rows (service row says not installed)" '[ "$(HC_ROWS=1 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 11 ] && HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "|run.na|"'
 rm -rf "$T"
 [ $fail = 0 ] && echo "health fixes ok" || { echo "health fixes FAILED"; exit 1; }
