@@ -907,6 +907,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
     if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
+    actions.appendChild(h('button', { class: 'btn', onclick: () => runHealthCheck() }, t('hc.btn')));
     return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, actions);
   }
 
@@ -1343,6 +1344,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Notes and buttons of the window, for the state the update is in (nothing while it runs: it cannot be stopped midway).
   function renderUpdWin() {
+    if (winMode === 'hc') { renderHcWin(); return; }
     updWin.title.textContent = selfUi.kind === 'omk' ? t('omk.updTitle') : t('upd.title');
     updWin.notes.textContent = ''; updWin.actions.textContent = '';
     const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t('btn.close'));
@@ -1465,6 +1467,83 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }, 1000);
   }
   const selfResult = (out) => ((out || '').match(/^UPD_RESULT=(.*)$/m) || [])[1] || '';
+
+  // ---- Health check (Main tab): healthcheck.sh in the same window as the updates. The bar follows the tests (10 of
+  // them, one per second), the output shows each line as it comes. Cancel stops it before the next test; when it is done
+  // the window closes by itself after HC_CLOSE seconds (the bar drains), unless you tap Keep open or Close.
+  let winMode = 'upd';   // what the shared window shows: 'upd' (updates) or 'hc' (health check)
+  const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_PROG = HOME + '/health.progress', HC_CANCEL = HOME + '/health.cancel';
+  const HC_STEPS = 10, HC_CLOSE = 10;
+  const hc = { busy: false, cancelling: false, done: false, cancelled: false, count: 0, codes: [], saved: null, timer: null, poll: null };
+  const hcLines = (txt) => (txt.match(/^(✅|⚠️|❌|➖)/gmu) || []).length;
+  function hcStopClose() { if (hc.timer) { clearInterval(hc.timer); hc.timer = null; } hc.count = 0; }
+  function hcClose() {
+    hcStopClose();
+    updWinOpen(false);
+    winMode = 'upd';
+    // put the update window back as it was, for "Show update output"
+    if (hc.saved) { progSet(hc.saved.label, hc.saved.pct, hc.saved.kind, true); progCli(hc.saved.cli); hc.saved = null; }
+    renderUpdWin(); render();
+  }
+  function renderHcWin() {
+    updWin.title.textContent = t('hc.title');
+    updWin.notes.textContent = ''; updWin.actions.textContent = '';
+    if (hc.busy) {
+      updWin.actions.appendChild(h('button', { class: 'btn', disabled: hc.cancelling ? 'disabled' : null, onclick: () => {
+        hc.cancelling = true; sh(': > ' + q(HC_CANCEL)); progSet(t('hc.cancelling'), null, 'run'); renderHcWin();
+      } }, hc.cancelling ? t('hc.cancelling') : t('btn.cancel')));
+      return;
+    }
+    // help for each failed test (the code in the line), like the error toasts elsewhere
+    hc.codes.forEach((c) => updWin.notes.appendChild(h('button', { class: 'btn small', style: 'margin:8px 8px 0 0', onclick: () => openExternal(helpUrl(c)) }, t('err.help', { code: c }))));
+    if (hc.count > 0) updWin.actions.appendChild(h('button', { class: 'btn', onclick: () => {
+      hcStopClose(); progSet(hc.summary, 100, hc.kind, true); renderHcWin();
+    } }, t('hc.keepOpen')));
+    updWin.actions.appendChild(h('button', { class: 'btn primary', onclick: hcClose }, t('btn.close')));
+  }
+  async function runHealthCheck() {
+    if (hc.busy || selfUi.busy) { if (selfUi.busy) toast(t('hc.updBusy')); return; }
+    hcStopClose();
+    hc.saved = winMode === 'upd' ? { label: prog.label.textContent, pct: Math.round(tw.target), kind: (prog.wrap.className.split(' ')[1] || ''), cli: prog.cli.textContent } : null;
+    winMode = 'hc';
+    Object.assign(hc, { busy: true, cancelling: false, done: false, cancelled: false, codes: [], summary: '', kind: 'ok' });
+    progShow(true); progCli(''); progSet(t('hc.running', { n: 0, m: HC_STEPS }), 0, 'run', true);
+    renderHcWin(); updWinOpen(true);
+    let lastTxt = '';
+    const tick = async () => {
+      const r = await sh('cat ' + q(HC_PROG) + ' 2>/dev/null');
+      if (!hc.busy || r.out === lastTxt) return;
+      lastTxt = r.out; progCli(r.out);
+      const n = Math.min(HC_STEPS, hcLines(r.out));
+      if (!hc.cancelling) progSet(t('hc.running', { n, m: HC_STEPS }), Math.round(95 * n / HC_STEPS), 'run');
+    };
+    hc.poll = setInterval(tick, 500);
+    const r = await sh('rm -f ' + q(HC_CANCEL) + '; HC_CANCEL=' + q(HC_CANCEL) + ' sh ' + q(HC_SH) + ' > ' + q(HC_PROG) + ' 2>&1; rc=$?; cat ' + q(HC_PROG) + '; rm -f ' + q(HC_CANCEL) + '; exit $rc');
+    clearInterval(hc.poll); hc.poll = null;
+    hc.busy = false;
+    const out = r.out || '';
+    progCli(out);
+    if (/^Cancelled\.$/m.test(out)) {
+      hc.cancelled = true;
+      progSet(t('hc.cancelled'), null, 'bad');
+      renderHcWin();
+      return;
+    }
+    const m = /^Result: (\d+) passed, (\d+) to check, (\d+) failed/m.exec(out);
+    if (!m) { progSet(t('hc.failed'), null, 'bad'); toastErr('HC-10', t('hc.failed')); renderHcWin(); return; }
+    hc.done = true;
+    hc.codes = Array.from(new Set((out.match(/\[(HC-\d\d)\]/g) || []).map((x) => x.slice(1, -1))));
+    hc.kind = +m[3] > 0 ? 'bad' : 'ok';
+    hc.summary = t('hc.summary', { p: m[1], w: m[2], f: m[3] });
+    progSet(hc.summary, 100, hc.kind);
+    await progWait();
+    // auto close: the bar drains over HC_CLOSE seconds, counting from the end of the checks
+    hc.count = HC_CLOSE;
+    renderHcWin();
+    const label = () => { prog.label.textContent = hc.summary + ' \u00B7 ' + t('hc.closing', { n: hc.count }); prog.pct.textContent = hc.count + 's'; };
+    tw.shown = 100; progCountdown(HC_CLOSE); label();
+    hc.timer = setInterval(() => { hc.count -= 1; if (hc.count <= 0) { hcClose(); return; } label(); }, 1000);
+  }
 
   // Connection trouble (no internet, timeouts, GitHub server errors) is not a bug: it only asks to try again. Anything else
   // that fails twice in a row asks the user to report it.

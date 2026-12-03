@@ -67,6 +67,10 @@ Like bindhosts: tap the OhMyKeymint status card on the Main tab 5 times within 2
 
 **Capture Snapshot** is different: it only adds one block of current status to the debug log inside the module.
 
+## Health check
+
+**Main > 🩺 Health check** runs a short check of the Oh My Keymint setup (`healthcheck.sh`, not a Play Integrity check) in the same window as updates: a bar that follows the 10 tests, each line as it comes, **Cancel** (stops before the next test) and **Close**. When it is done the window closes by itself after 10 seconds (the bar drains); **Keep open** stops that. A failed test has a code with a **Help** button ([HC codes](troubleshooting.md#hc-01)).
+
 ## Action button (health check)
 
 **Off in current builds.** The script is kept in `extras/action.sh`; a build carries it only while `.github/action-button` says `on` (switch it with the **Toggle Action button** workflow, which also starts a canary build). A hot install of a build without it removes the old copy, so the button goes away. When it is on:

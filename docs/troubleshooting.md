@@ -15,7 +15,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | [KBX-01 to KBX-06](#kbx-01) | Keyboxes |
 | [TGT-01](#tgt-01) | Closing changed apps (Targets tab) |
 | [DEV-01](#dev-01) | Developer option |
-| [HC-01 to HC-10](#hc-01) | Health check (Action button) |
+| [HC-01 to HC-10](#hc-01) | Health check (Main tab, or the Action button when built with it) |
 
 ## Updates (UPD)
 

@@ -44,5 +44,9 @@ chk "broken: incomplete keybox" 'echo "$OUT" | grep -q "^❌ TEE keybox file loo
 chk "broken: other injector named" 'echo "$OUT" | grep -q "^❌ Another keystore injector is switched on: Tricky Store"'
 chk "broken: counts failures" 'echo "$OUT" | grep -qE "[1-9] failed" && echo "$OUT" | grep -q "HC-02: https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-happens-if-i-disable-or-uninstall-omk"'
 chk "no OMK at all" 'rm -rf "$M/oh_my_keymint"; sh "$M/omk_control/action.sh" 2>&1 | grep -q "^❌ OhMyKeymint is not installed"'
+# the WebUI's Health check button runs healthcheck.sh directly
+chk "healthcheck.sh runs alone (WebUI button), no close step" 'O=$(sh "$M/omk_control/healthcheck.sh" 2>&1); echo "$O" | grep -q "^Result: " && ! echo "$O" | grep -q "closes in"'
+: > "$T/cancel"
+chk "Cancel: stops before the next test" 'O=$(HC_CANCEL="$T/cancel" sh "$M/omk_control/healthcheck.sh" 2>&1); rc=$?; [ $rc = 130 ] && echo "$O" | grep -q "^Cancelled.$" && ! echo "$O" | grep -q "^Result: "'
 rm -rf "$T"
 exit $fail
