@@ -72,7 +72,11 @@ Like bindhosts: tap the OhMyKeymint status card on the Main tab 5 times within 2
 
 ## Health check
 
-**Main > 🩺 Health check** runs a short check of the Oh My Keymint setup (`healthcheck.sh`, not a Play Integrity check) in the same window as updates: a bar that follows the 10 tests, each line as it comes, **Cancel & close** while it runs (closes the window; the check stops before its next test). When it is done the window closes by itself after 10 seconds (the bar drains); **Keep open** stops that. A failed test has a code with a **Help** button ([HC codes](troubleshooting.md#hc-01)).
+The **🩺 Health** card at the top of Main checks the Oh My Keymint setup (`healthcheck.sh`, not a Play Integrity check). It runs in the background each time the WebUI opens: the table is there at once and each of the 11 rows fills in as its test answers (⏳, then ✅ ⚠️ ❌ ➖). The header shows the summary ("All good", or "2 to check · 1 to fix"); the card opens by itself when something needs a look, tap the header to open or close it. **Refresh** runs it again, **Copy report** puts the table on the clipboard as text for a GitHub issue. Keybox contents are never shown.
+
+Rows: Oh My Keymint (installed, the original), its service, config files, TEE keybox, StrongBox keybox, other keystore injectors, Play Integrity providers, the WebUI link, the downloader, module files, and RKP-Mfr-Auto-Match. When RKP-Mfr-Auto-Match is installed the row shows what it reports (for example "Manufacturer props match your keybox (Google)", or that it needs Zygisk); when it is not, the row recommends it with an **Install** button.
+
+Fix buttons, where there is one: **Install Oh My Keymint**, **Switch it on** (OMK switched off), **Reboot now**, **Open Keybox tab**, **Switch off <injector>**, **Choose which to keep** (several Play Integrity providers on: pick one, the others are switched off), **Open Updates** (repair by updating), **Open RKP WebUI** (when the app in front can open it), and **Help** for each code ([HC codes](troubleshooting.md#hc-01)). Buttons that change something ask for a second tap. Fixes only use the module manager's own on/off toggle: nothing is removed, and Oh My Keymint, this addon and RKP-Mfr-Auto-Match are never switched off. The changes are listed in `/data/adb/omk_control/health_changes` until the next boot: the card shows "n changes take effect after a reboot" with **Undo** (switches back on what a fix switched off) and **Reboot now**.
 
 ## Action button (health check)
 

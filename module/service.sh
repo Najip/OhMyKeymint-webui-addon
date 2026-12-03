@@ -8,6 +8,9 @@ MODDIR="${0%/*}"
 [ -f "$MODDIR/autotarget.sh" ] && sh "$MODDIR/autotarget.sh" start >/dev/null 2>&1
 # Remember which Play Integrity / Zygisk modules are enabled at boot, so the WebUI can tell when a restart is needed.
 [ -f "$MODDIR/pif_check.sh" ] && sh "$MODDIR/pif_check.sh" snapshot >/dev/null 2>&1
+# Changes made by the Health card fixes are in effect after this boot: nothing left to undo or to reboot for.
+HC_CHANGES=/data/adb/omk_control/health_changes
+[ -s "$HC_CHANGES" ] && : > "$HC_CHANGES"
 (
   until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 5; done
   # Other modules (Tricky Addon) may link their own WebUI a little later; ours wins when it is chosen.

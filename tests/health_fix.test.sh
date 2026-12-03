@@ -1,0 +1,42 @@
+#!/bin/sh
+# Fixture tests for the Health card side of healthcheck.sh: the @@ROW lines (HC_ROWS=1) and the fixes
+# (switch another injector off, keep one Play Integrity provider, switch OMK on, Undo), and what a fix never touches.
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+T=$(mktemp -d)
+export OMK_TEST_ADB="$T/adb" OMK_TEST_CFG="$T/cfg" OMK_TEST_STEP=0
+M="$T/adb/modules"; H="$M/omk_control/healthcheck.sh"
+mkdir -p "$M/oh_my_keymint" "$M/omk_control" "$T/adb/omk" "$T/cfg" "$T/adb/omk_control"
+cp -r module/. "$M/omk_control/"
+printf 'id=oh_my_keymint\nversion=v1.0\nauthor=James Clef\nupdateJson=https://raw.githubusercontent.com/qwq233/OhMyKeymint/main/update.json\n' > "$M/oh_my_keymint/module.prop"
+echo $$ > "$T/adb/omk/keymint-daemon.pid"; : > "$T/cfg/config.toml"; : > "$T/cfg/injector.toml"
+mod() { mkdir -p "$M/$1"; printf 'id=%s\nname=%s\nversion=v1\nversionCode=1\nauthor=%s\n' "$1" "$2" "$3" > "$M/$1/module.prop"; }
+mod playintegrityfix "Play Integrity Fix [INJECT]" KOWX712
+mod playintegrityfork "Play Integrity Fork" osm0sis
+mod tricky_store "Tricky Store" 5ec1cff
+ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
+chk "11 rows" '[ "$(printf "%s\n" "$ROWS" | wc -l)" -eq 11 ]'
+chk "injector row: bad, HC-08, tee-off with id=name" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|bad|HC-08|inj.bad|tee-off|tricky_store=Tricky Store|"'
+chk "PIF row: bad, HC-11, pif-pick with both" 'printf "%s\n" "$ROWS" | grep "^@@ROW|bad|HC-11|pif.multi|pif-pick|" | grep -q "playintegrityfix=" '
+chk "rows only with HC_ROWS" '! sh "$H" 2>/dev/null | grep -q "^@@ROW"'
+chk "fix: OMK is never switched off" 'sh "$H" fix tee-off oh_my_keymint | grep -q "^FIX=bad id" && [ ! -e "$M/oh_my_keymint/disable" ]'
+chk "fix: no paths as ids" 'sh "$H" fix tee-off "../x" | grep -q "^FIX=bad id"'
+chk "fix: switch off Tricky Store" 'sh "$H" fix tee-off tricky_store | grep -q "^FIX=ok" && [ -e "$M/tricky_store/disable" ]'
+chk "fix: keep one PIF provider" 'sh "$H" fix pif-keep playintegrityfork | grep -q "^FIX=ok" && [ -e "$M/playintegrityfix/disable" ] && [ ! -e "$M/playintegrityfork/disable" ]'
+chk "fix: keep must be an enabled provider" 'sh "$H" fix pif-keep oh_my_keymint | grep -q "^FIX=not an enabled provider"'
+chk "changes listed" 'grep -qx "off tricky_store" "$T/adb/omk_control/health_changes" && grep -qx "off playintegrityfix" "$T/adb/omk_control/health_changes"'
+ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
+chk "after the fixes: injector and PIF rows pass" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|ok|-|inj.ok|" && printf "%s\n" "$ROWS" | grep -q "^@@ROW|ok|-|pif.ok|"'
+chk "undo switches them back on" 'sh "$H" fix undo | grep -q "^FIX_COUNT=2" && [ ! -e "$M/tricky_store/disable" ] && [ ! -e "$M/playintegrityfix/disable" ]'
+chk "undo leaves no changes" '[ ! -s "$T/adb/omk_control/health_changes" ]'
+: > "$M/oh_my_keymint/disable"
+chk "OMK off: row says so with omk-on" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|bad|HC-02|run.disabled|omk-on|"'
+chk "fix: switch OMK on" 'sh "$H" fix omk-on | grep -q "^FIX=ok" && [ ! -e "$M/oh_my_keymint/disable" ] && grep -qx "on oh_my_keymint" "$T/adb/omk_control/health_changes"'
+chk "undo never switches OMK off again" 'sh "$H" fix undo >/dev/null; [ ! -e "$M/oh_my_keymint/disable" ]'
+chk "RKP missing: recommended with install" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|info|-|rkp.missing|rkp-install|"'
+mkdir -p "$M/rkp_mfr_auto"; printf 'id=rkp_mfr_auto\nversion=v1.0.0\n' > "$M/rkp_mfr_auto/module.prop"
+printf '#!/bin/sh\necho ZYGISK_BACKEND=ReZygisk\necho KEYBOX_PATH=/x/keybox.xml\necho IS_RKP=1\necho RKP_MFR=Google\n' > "$M/rkp_mfr_auto/post-fs-data.sh"
+chk "RKP installed: its status" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|rkp.match|rkp-ui|Google|"'
+rm -rf "$T"
+[ $fail = 0 ] && echo "health fixes ok" || { echo "health fixes FAILED"; exit 1; }

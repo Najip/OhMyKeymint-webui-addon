@@ -362,3 +362,22 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .upd-prompt { border-color: var(--ok); }
 .upd-prompt-title { font-weight: 600; font-size: 15px; }
 .upd-prompt .actions { margin-top: 10px; }
+
+/* Health card (top of Main) */
+.hc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
+.hc-head .pill { white-space: nowrap; }
+.hc-table { margin-top: 10px; display: flex; flex-direction: column; }
+.hc-row { display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); }
+.hc-row:first-child { border-top: 0; }
+.hc-row.old { opacity: .5; }
+.hc-ic { flex: 0 0 22px; text-align: center; line-height: 1.4; }
+.hc-txt { flex: 1; min-width: 0; }
+.hc-sec { font-weight: 600; font-size: 14px; }
+.hc-txt small { display: block; color: var(--text-muted); overflow-wrap: anywhere; }
+.hc-row.bad .hc-sec { color: var(--bad); }
+.hc-row.warn .hc-sec { color: var(--warn); }
+.hc-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+.hc-pick { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+.hc-opt { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
+.hc-reboot { margin-top: 10px; padding: 10px; border-radius: 10px; background: var(--warn-soft, rgba(180, 83, 9, .12)); }
+.hc-ago { color: var(--text-muted); align-self: center; }

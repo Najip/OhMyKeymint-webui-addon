@@ -947,7 +947,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
     if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
-    actions.appendChild(h('button', { class: 'btn', onclick: () => runHealthCheck() }, t('hc.btn')));
     return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, actions);
   }
 
@@ -1116,7 +1115,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.push(h('button', { class: 'btn primary', onclick: () => openExternal(PIF_RELEASES.kow) }, t('pif.get.kow')));
       actions.push(h('button', { class: 'btn', onclick: () => openExternal(PIF_RELEASES.fork) }, t('pif.get.fork')));
     }
-    return h('div', { class: 'card keep-active' },
+    return h('div', { class: 'card keep-active', id: 'pif-card' },
       h('div', { class: 'card-title' }, t('pif.title')),
       h('p', { class: 'note' }, t('pif.desc')),
       ...rows,
@@ -1389,7 +1388,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Notes and buttons of the window, for the state the update is in (nothing while it runs: it cannot be stopped midway).
   function renderUpdWin() {
-    if (winMode === 'hc') { renderHcWin(); return; }
     updWin.title.textContent = selfUi.kind === 'omk' ? t('omk.updTitle') : t('upd.title');
     updWin.notes.textContent = ''; updWin.actions.textContent = '';
     const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t('btn.close'));
@@ -1526,94 +1524,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }, 1000);
   }
   const selfResult = (out) => ((out || '').match(/^UPD_RESULT=(.*)$/m) || [])[1] || '';
-
-  // ---- Health check (Main tab): healthcheck.sh in the same window as the updates. The bar follows the tests (10 of
-  // them, one per second), the output shows each line as it comes. Cancel stops it before the next test; when it is done
-  // the window closes by itself after HC_CLOSE seconds (the bar drains), unless you tap Keep open or Close.
-  let winMode = 'upd';   // what the shared window shows: 'upd' (updates) or 'hc' (health check)
-  const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_PROG = HOME + '/health.progress', HC_CANCEL = HOME + '/health.cancel';
-  const HC_STEPS = 10, HC_CLOSE = 10;
-  const hc = { busy: false, cancelling: false, done: false, cancelled: false, count: 0, codes: [], saved: null, timer: null, poll: null };
-  const hcLines = (txt) => (txt.match(/^(✅|⚠️|❌|➖)/gmu) || []).length;
-  function hcStopClose() { if (hc.timer) { clearInterval(hc.timer); hc.timer = null; } hc.count = 0; }
-  function hcClose() {
-    hcStopClose();
-    updWinOpen(false);
-    winMode = 'upd';
-    // put the update window back as it was, for "Show update output"
-    if (hc.saved) { progSet(hc.saved.label, hc.saved.pct, hc.saved.kind, true); progCli(hc.saved.cli); hc.saved = null; }
-    renderUpdWin(); render();
-  }
-  function renderHcWin() {
-    updWin.title.textContent = t('hc.title');
-    updWin.notes.textContent = ''; updWin.actions.textContent = '';
-    if (hc.busy) {
-      // one button while it runs: stop the check (before its next test) and close the window right away
-      updWin.actions.appendChild(h('button', { class: 'btn', onclick: () => {
-        hc.cancelling = true; hc.gone = true; sh(': > ' + q(HC_CANCEL)); hcClose();
-      } }, t('hc.cancelClose')));
-      return;
-    }
-    // help for each failed test (the code in the line), like the error toasts elsewhere
-    hc.codes.forEach((c) => updWin.notes.appendChild(h('button', { class: 'btn small', style: 'margin:8px 8px 0 0', onclick: () => openExternal(helpUrl(c)) }, t('err.help', { code: c }))));
-    if (hc.count > 0) updWin.actions.appendChild(h('button', { class: 'btn', onclick: () => {
-      hcStopClose(); progSet(hc.summary, 100, hc.kind, true); renderHcWin();
-    } }, t('hc.keepOpen')));
-    updWin.actions.appendChild(h('button', { class: 'btn primary', onclick: hcClose }, t('btn.close')));
-  }
-  async function runHealthCheck() {
-    if (hc.busy || selfUi.busy) { toast(selfUi.busy ? t('hc.updBusy') : t('hc.cancelling')); return; }
-    hcStopClose();
-    hc.saved = winMode === 'upd' ? { label: prog.label.textContent, pct: Math.round(tw.target), kind: (prog.wrap.className.split(' ')[1] || ''), cli: prog.cli.textContent } : null;
-    winMode = 'hc';
-    Object.assign(hc, { busy: true, cancelling: false, gone: false, done: false, cancelled: false, codes: [], summary: '', kind: 'ok' });
-    progShow(true); progCli(''); progSet(t('hc.running', { n: 0, m: HC_STEPS }), 0, 'run', true);
-    renderHcWin(); updWinOpen(true);
-    // KernelSU runs a command on the page's own thread: the page is frozen until it ends. So the window is drawn first,
-    // the check is started in the background (that command returns at once), and its output file is read twice a
-    // second; each read is a short command. HC_EXIT=<code> at the end of the file says it is over.
-    await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 60)));
-    await sh('rm -f ' + q(HC_CANCEL) + ' ' + q(HC_PROG) + '; ( HC_CANCEL=' + q(HC_CANCEL) + ' sh ' + q(HC_SH) + ' > ' + q(HC_PROG) +
-      ' 2>&1; echo "HC_EXIT=$?" >> ' + q(HC_PROG) + '; rm -f ' + q(HC_CANCEL) + ' ) </dev/null >/dev/null 2>&1 &');
-    let out = '', lastTxt = '', still = 0;
-    for (;;) {
-      await new Promise((res) => setTimeout(res, 500));
-      if (hc.gone) break;
-      const r = await sh('cat ' + q(HC_PROG) + ' 2>/dev/null');
-      const txt = r.out || '';
-      const end = /^HC_EXIT=\d+/m.test(txt);
-      out = txt.replace(/^HC_EXIT=.*$/m, '').replace(/\n+$/, '');
-      if (txt !== lastTxt) { lastTxt = txt; still = 0; progCli(out); } else still += 1;
-      const n = Math.min(HC_STEPS, hcLines(out));
-      if (!end) progSet(t('hc.running', { n, m: HC_STEPS }), Math.round(95 * n / HC_STEPS), 'run');
-      if (end) break;
-      if (still > 60) { out = ''; break; }   // nothing new for 30 s: treat it as not running
-    }
-    hc.busy = false;
-    if (hc.gone) return;   // cancelled and closed: nothing more to show
-    progCli(out);
-    renderHcWin();   // the check has ended: no Cancel & close any more
-    if (/^Cancelled\.$/m.test(out)) {
-      hc.cancelled = true;
-      progSet(t('hc.cancelled'), null, 'bad');
-      renderHcWin();
-      return;
-    }
-    const m = /^Result: (\d+) passed, (\d+) to check, (\d+) failed/m.exec(out);
-    if (!m) { progSet(t('hc.failed'), null, 'bad'); toastErr('HC-10', t('hc.failed')); renderHcWin(); return; }
-    hc.done = true;
-    hc.codes = Array.from(new Set((out.match(/\[(HC-\d\d)\]/g) || []).map((x) => x.slice(1, -1))));
-    hc.kind = +m[3] > 0 ? 'bad' : 'ok';
-    hc.summary = t('hc.summary', { p: m[1], w: m[2], f: m[3] });
-    progSet(hc.summary, 100, hc.kind);
-    await progWait();
-    // auto close: the bar drains over HC_CLOSE seconds, counting from the end of the checks
-    hc.count = HC_CLOSE;
-    renderHcWin();
-    const label = () => { prog.label.textContent = hc.summary + ' \u00B7 ' + t('hc.closing', { n: hc.count }); prog.pct.textContent = hc.count + 's'; };
-    tw.shown = 100; progCountdown(HC_CLOSE); label();
-    hc.timer = setInterval(() => { hc.count -= 1; if (hc.count <= 0) { hcClose(); return; } label(); }, 1000);
-  }
 
   // Connection trouble (no internet, timeouts, GitHub server errors) is not a bug: it only asks to try again. Anything else
   // that fails twice in a row asks the user to report it.
@@ -1781,7 +1691,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const autoRow = h('div', { class: 'setting-row', style: 'margin-top:10px' },
       h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('upd.auto.title')), h('small', {}, t('upd.auto.desc'))),
       h('label', { class: 'switch' }, autoCb, h('span', { class: 'slider' })));
-    return h('div', { class: 'card keep-active' },
+    return h('div', { class: 'card keep-active', id: 'upd-card' },
       h('div', { class: 'card-title' }, t('upd.title')),
       h('div', { class: 'setting-desc' }, t('upd.desc')),
       autoRow,
@@ -1798,11 +1708,161 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     String(r.out || '').replace(/\r/g, '').split('\n').forEach((l) => { const i = l.indexOf('='); if (i > 0) kv[l.slice(0, i)] = l.slice(i + 1); });
     const m = /:\s*(\S+)\s*\(([^)]+)\)/.exec(kv.NOTE || '');
     state.cross = kv.HOST && kv.OPEN && m && m[1] !== kv.VER ? { host: kv.HOST, open: kv.OPEN, tag: m[1], ch: m[2] } : null;
+    state.rkpOpen = kv.HOST && kv.OPEN ? kv.OPEN : '';   // the Health card's "Open RKP WebUI" button
     softRender();
   }
   async function openCross(c) {
     const r = await sh('sh /data/adb/modules/omk_control/crosswebui.sh open ' + q(c.open) + ' ' + q(RKP.name));
     if (!/^OPENED/m.test(r.out || '')) toastErr('UPD-09', t('prompt.openFailed', { name: RKP.name }) + ' (' + String(r.out || r.err || '?').replace(/^FAILED /, '').trim() + ')');
+  }
+  // ---- Health card (top of Main): healthcheck.sh with HC_ROWS=1 gives one @@ROW line per test; the card shows them as
+  // they come (the check runs in the background: KernelSU freezes the page while a command runs, so only short reads of
+  // the output file are made), with a fix button where there is one. It runs when the WebUI opens, after each fix and on
+  // Refresh. Fixes only switch modules on or off with the manager's own toggle (never Oh My Keymint off, nothing deleted);
+  // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
+  const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
+  const HC_N = 11;
+  const hcs = { rows: [], running: false, at: 0, open: null, changes: [], pick: null, busy: false };
+  const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
+  function hcParse(txt) {
+    const rows = [];
+    String(txt || '').split('\n').forEach((l) => {
+      if (!l.startsWith('@@ROW|')) return;
+      const f = l.split('|');
+      rows.push({ state: f[1], code: f[2] === '-' ? '' : f[2], key: f[3], fix: f[4] === '-' ? '' : f[4], arg: f[5] || '', text: f.slice(6).join('|') });
+    });
+    return rows;
+  }
+  // "id=name;id=name" -> [{id, name}]
+  const hcList = (arg) => String(arg || '').split(';').filter(Boolean).map((x) => { const i = x.indexOf('='); return { id: x.slice(0, i), name: x.slice(i + 1) }; });
+  async function runHealth() {
+    if (hcs.running) return;
+    hcs.running = true; hcs.pick = null;
+    // what was there stays, faded, until its new result comes
+    hcs.rows = hcs.rows.map((r) => Object.assign({}, r, { old: true }));
+    softRender();
+    await sh('rm -f ' + q(HC_OUT) + '; ( HC_ROWS=1 HC_STEP=0 sh ' + q(HC_SH) + ' > ' + q(HC_OUT) + '.tmp 2>/dev/null; echo "HC_EXIT=$?" >> ' + q(HC_OUT) +
+      '.tmp; mv -f ' + q(HC_OUT) + '.tmp ' + q(HC_OUT) + ' ) </dev/null >/dev/null 2>&1 &');
+    let last = '', still = 0;
+    for (;;) {
+      await new Promise((res) => setTimeout(res, 400));
+      const r = await sh('cat ' + q(HC_OUT) + ' 2>/dev/null || cat ' + q(HC_OUT + '.tmp') + ' 2>/dev/null; echo "@@CHANGES"; cat ' + q(HC_CHANGES) + ' 2>/dev/null; true');
+      const out = String(r.out || '');
+      const k = out.indexOf('@@CHANGES');
+      const body = out.slice(0, k);
+      hcs.changes = out.slice(k + 9).split('\n').map((x) => x.trim()).filter(Boolean);
+      if (body !== last) {
+        last = body; still = 0;
+        const fresh = hcParse(body);
+        hcs.rows = fresh.concat(hcs.rows.slice(fresh.length));
+        softRender();
+      } else still += 1;
+      if (/^HC_EXIT=/m.test(body) || still > 75) break;   // done, or nothing new for 30 s
+    }
+    hcs.rows = hcs.rows.filter((r) => !r.old);
+    hcs.running = false; hcs.at = Date.now();
+    softRender();
+  }
+  async function hcFix(args, okKey) {
+    if (hcs.busy) return;
+    hcs.busy = true; render();
+    try {
+      const r = await sh('sh ' + q(HC_SH) + ' fix ' + args);
+      const res = ((r.out || '').match(/^FIX=(.*)$/m) || [])[1] || r.err || '?';
+      if (res !== 'ok') { toastErr('HC-12', t('hc.fixFailed', { why: res })); return; }
+      toast(t(okKey));
+    } finally { hcs.busy = false; await loadAll(); runHealth(); }
+  }
+  function goTab(id, anchor) {
+    active = id; render();
+    setTimeout(() => { const el = anchor && document.getElementById(anchor); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else window.scrollTo(0, 0); }, 50);
+  }
+  // the buttons of one row
+  function hcButtons(r) {
+    const b = [];
+    const dis = (x) => { if (hcs.busy || teeUi.busy) x.disabled = true; return x; };
+    const actionable = r.state === 'bad' || r.state === 'warn' || ['rkp-install', 'pif'].includes(r.fix);
+    if (!actionable || !r.fix) return b;
+    switch (r.fix) {
+      case 'omk-install': b.push(dis(confirmBtn(t('hc.fix.installOmk'), 'btn small primary', () => teeRun('replace', 'tee.done.replace').then(runHealth)))); break;
+      case 'omk-on': b.push(dis(confirmBtn(t('hc.fix.omkOn'), 'btn small primary', () => hcFix('omk-on', 'hc.done.on')))); break;
+      case 'reboot': b.push(confirmBtn(t('btn.rebootNow'), 'btn small primary', () => { sh('reboot'); })); break;
+      case 'keybox': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('keybox') }, t('hc.fix.keybox'))); break;
+      case 'tee-off': hcList(r.arg).forEach((x) => b.push(dis(confirmBtn(t('hc.fix.off', { name: x.name }), 'btn small primary', () => hcFix('tee-off ' + q(x.id), 'hc.done.off'))))); break;
+      case 'pif-pick': b.push(h('button', { class: 'btn small primary', onclick: () => { hcs.pick = hcs.pick ? null : { id: '' }; render(); } }, t('hc.fix.pick'))); break;
+      case 'pif': b.push(h('button', { class: 'btn small', onclick: () => goTab('main', 'pif-card') }, t('hc.fix.pif'))); break;
+      case 'updates': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('settings', 'upd-card') }, t('hc.fix.updates'))); break;
+      case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(runHealth)))); break;
+      case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
+      default: break;
+    }
+    if (r.code) b.push(h('button', { class: 'btn small link-quiet', onclick: () => openExternal(helpUrl(r.code)) }, t('err.help', { code: r.code })));
+    return b;
+  }
+  // Several Play Integrity providers on: pick the one to keep, the others are switched off.
+  function hcPicker(r) {
+    const list = hcList(r.arg);
+    const choice = hcs.pick.id;
+    const opts = list.map((x) => {
+      const rb = h('input', { type: 'radio', name: 'pifkeep', value: x.id });
+      rb.checked = choice === x.id;
+      rb.addEventListener('change', () => { hcs.pick.id = x.id; render(); });
+      return h('label', { class: 'hc-opt' }, rb, h('span', {}, x.name));
+    });
+    const keep = list.find((x) => x.id === choice);
+    const go = confirmBtn(keep ? t('hc.fix.keep', { name: keep.name }) : t('hc.fix.keepPick'), 'btn small primary', () => hcFix('pif-keep ' + q(choice), 'hc.done.keep'));
+    if (!keep || hcs.busy) go.disabled = true;
+    return h('div', { class: 'hc-pick' }, h('small', {}, t('hc.pickNote')), ...opts, h('div', { class: 'actions' }, go));
+  }
+  function hcReport() {
+    const lines = ['OhMyKeymint-webui-addon ' + (state.selfVersion || '?') + ' health check, ' + new Date(hcs.at || Date.now()).toISOString().slice(0, 16).replace('T', ' ')];
+    hcs.rows.forEach((r, i) => lines.push((HC_ICON[r.state] || '?') + ' ' + t('hc.sec.' + (i + 1)) + ': ' + r.text + (r.code ? ' [' + r.code + ']' : '')));
+    return lines.join('\n');
+  }
+  function healthCard() {
+    const rows = hcs.rows;
+    const n = { ok: 0, warn: 0, bad: 0 };
+    rows.forEach((r) => { if (!r.old && n[r.state] !== undefined) n[r.state] += 1; });
+    const trouble = n.warn + n.bad > 0;
+    const open = hcs.open === null ? trouble : hcs.open;
+    const done = rows.filter((r) => !r.old).length;
+    const sum = hcs.running ? t('hc.running', { n: Math.min(done, HC_N), m: HC_N }) : !rows.length ? t('hc.notRun')
+      : trouble ? t('hc.sumTrouble', { w: n.warn, f: n.bad }) : t('hc.sumOk');
+    const pill = h('span', { class: 'pill ' + (hcs.running ? 'info' : n.bad ? 'bad' : n.warn ? 'warn' : 'ok') }, sum);
+    const ago = hcs.at && !hcs.running ? h('small', { class: 'hc-ago' }, t('hc.ago', { t: new Date(hcs.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })) : null;
+    const head = h('div', { class: 'hc-head', role: 'button', tabindex: '0', onclick: () => { hcs.open = !open; render(); } },
+      h('div', { class: 'card-title', style: 'margin:0' }, (open ? '▾ ' : '▸ ') + t('hc.title')), pill);
+    const refresh = h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); runHealth(); } }, hcs.running ? t('hc.checking') : '↻ ' + t('hc.refresh'));
+    if (hcs.running) refresh.disabled = true;
+    const body = [];
+    if (open) {
+      // placeholders for the tests that have not answered yet (first run)
+      const shown = rows.length ? rows : [];
+      const list = h('div', { class: 'hc-table' });
+      for (let i = 0; i < Math.max(shown.length, hcs.running ? HC_N : 0); i++) {
+        const r = shown[i];
+        const st = !r || (r.old && hcs.running) ? 'wait' : r.state;
+        const text = r ? t('hc.r.' + r.key, { v: r.arg.includes('=') ? hcList(r.arg).map((x) => x.name).join(', ') : r.arg, n: hcList(r.arg).length }) : '';
+        list.appendChild(h('div', { class: 'hc-row ' + st + (r && r.old ? ' old' : '') },
+          h('span', { class: 'hc-ic', 'aria-hidden': 'true' }, HC_ICON[st]),
+          h('div', { class: 'hc-txt' }, h('div', { class: 'hc-sec' }, t('hc.sec.' + (i + 1))),
+            r ? h('small', {}, text.startsWith('hc.r.') ? r.text : text) : null,
+            r && !r.old && r.fix === 'pif-pick' && hcs.pick ? hcPicker(r) : null,
+            r && !r.old ? (() => { const b = hcButtons(r); return b.length ? h('div', { class: 'hc-btns' }, ...b) : null; })() : null)));
+      }
+      body.push(list);
+      const offs = hcs.changes.filter((c) => c.startsWith('off ')).length;
+      if (hcs.changes.length) {
+        body.push(h('div', { class: 'hc-reboot' }, h('span', {}, t('hc.changes', { n: hcs.changes.length })),
+          h('div', { class: 'hc-btns' },
+            offs ? confirmBtn(t('hc.undo'), 'btn small', () => hcFix('undo', 'hc.done.undo')) : null,
+            confirmBtn(t('btn.rebootNow'), 'btn small primary', () => { sh('reboot'); }))));
+      }
+      body.push(h('div', { class: 'actions' }, refresh, rows.length && !hcs.running ? h('button', { class: 'btn small', onclick: async () => {
+        toast(t(await copyText(hcReport()) ? 'hc.copied' : 'hc.copyFailed'));
+      } }, t('hc.copy')) : null, ago));
+    }
+    return h('div', { class: 'card keep-active hc-card' + (open ? ' open' : '') }, head, ...body);
   }
   // "Later": the update is not shown on Main again until a newer one comes (the Settings card still offers it).
   async function putOff(key) {
@@ -1846,7 +1906,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return out;
   }
   function tabMain() {
-    return h('div', {}, ...updatePrompts(), omkCard(), teeCard(), pifCard(), linkCard(), recommendedCard(),
+    return h('div', {}, ...updatePrompts(), healthCard(), omkCard(), teeCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {
@@ -2738,6 +2798,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // OMK's own update link (raw file, not the GitHub API): an OMK update the module manager shows also shows here.
     if (state.omk && state.omk.status !== 'missing') bg(timed('background: OMK update link', checkUpdate(true)));
     bg(timed('background: companion module', loadCross()));
+    bg(timed('background: health check', runHealth()));
     // this WebUI's own updates, only when switched on: the last answer while it is fresh, else GitHub
     if (state.autoCheck) {
       const c = state.updCache;

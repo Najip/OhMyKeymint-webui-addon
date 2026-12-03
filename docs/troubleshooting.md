@@ -15,7 +15,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | [KBX-01 to KBX-06](#kbx-01) | Keyboxes |
 | [TGT-01](#tgt-01) | Closing changed apps (Targets tab) |
 | [DEV-01](#dev-01) | Developer option |
-| [HC-01 to HC-10](#hc-01) | Health check (Main tab, or the Action button when built with it) |
+| [HC-01 to HC-12](#hc-01) | Health card (Main tab, or the Action button when built with it) |
 
 ## Updates (UPD)
 
@@ -175,3 +175,9 @@ More: [Oh My Keymint FAQ: Can I use OMK with other root or KeyStore modules?](ht
 
 ### HC-10
 **Some of this module's files are missing.** Flash this module's zip again.
+
+### HC-11
+**More than one Play Integrity provider is switched on** (for example PIF Inject and Play Integrity Fork). They change the same settings and get in each other's way. On the Health card, **Choose which to keep** switches the others off (the manager's own toggle, nothing is removed; **Undo** until you reboot), then reboot.
+
+### HC-12
+**A fix on the Health card did not work.** The message says why (for example, the module is gone, or it is one the card never switches off: Oh My Keymint, this addon, RKP-Mfr-Auto-Match). Switch it in your module manager instead, then press **Refresh**.

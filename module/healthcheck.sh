@@ -1,8 +1,19 @@
 #!/system/bin/sh
 # Health check of the Oh My Keymint setup (not a Play Integrity check): the Health check button on the Main tab of the
 # WebUI runs it (and the Action button on the module card, in builds that have it: extras/action.sh).
-# Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 10 tests.
-# HC_CANCEL=<file>: stop before the next test once that file exists (the WebUI's Cancel button).
+# Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 11 tests.
+# HC_CANCEL=<file>: stop before the next test once that file exists.
+# HC_ROWS=1: also print one machine line per test for the Health card on the Main tab:
+#   @@ROW|<ok|warn|bad|info>|<code or ->|<key>|<fix or ->|<arg>|<text>
+#   key: which result (the WebUI shows its own translated text for it), fix: what its button does, arg: names/ids for it.
+#
+# Fixes (the buttons on the Health card), each prints FIX=ok or FIX=<why not>:
+#   fix omk-on           switch Oh My Keymint back on (it is never switched off by us)
+#   fix tee-off ID       switch off another keystore injector (tee_setup.sh; nothing is removed)
+#   fix pif-keep ID      keep this Play Integrity provider on, switch off the other enabled ones
+#   fix undo             switch back on what these fixes switched off (until the reboot; then they are in effect)
+# "Switch off" is the module manager's own toggle (an empty "disable" file). What a fix changed is listed in
+# CHANGES ("off <id>" / "on <id>" lines) for Undo and for the "changes need a reboot" bar; service.sh empties it at boot.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 MODS="$ADB/modules"
 # this module's folder, however the manager started the script
@@ -11,10 +22,54 @@ D="${0%/*}"; [ "$D" = "$0" ] && D=.
 CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 DL_JAR="${DL_JAR:-$D/bin/dl.jar}"
 DL_APP="${DL_APP:-/system/bin/app_process}"
+CHANGES="$ADB/omk_control/health_changes"
+# modules a fix never switches off
+KEEP_IDS=" oh_my_keymint omk_control rkp_mfr_auto "
+
+if [ "$1" = fix ]; then
+  safe_id() { case "$1" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac; case "$KEEP_IDS" in *" $1 "*) return 1 ;; esac; [ -d "$MODS/$1" ]; }
+  note_off() { mkdir -p "$ADB/omk_control"; grep -qx "off $1" "$CHANGES" 2>/dev/null || echo "off $1" >> "$CHANGES"; }
+  # switch a module back on: drop its "disable" flag (the paths are guarded so an empty name can never reach /)
+  flag_on() { rm -f -- "${MODS:?}/${1:?}/disable"; }
+  case "$2" in
+    omk-on)
+      [ -d "$MODS/oh_my_keymint" ] || { echo "FIX=missing"; exit 1; }
+      flag_on oh_my_keymint && { grep -qx "on oh_my_keymint" "$CHANGES" 2>/dev/null || echo "on oh_my_keymint" >> "$CHANGES"; echo "FIX=ok"; } ;;
+    tee-off)
+      safe_id "$3" || { echo "FIX=bad id"; exit 1; }
+      r=$(sh "$D/tee_setup.sh" disable "$3" 2>&1)
+      case "$r" in *TEE_DISABLED=[1-9]*) note_off "$3"; echo "FIX=ok" ;; *) echo "FIX=failed: $(printf '%s' "$r" | tail -n 1)"; exit 1 ;; esac ;;
+    pif-keep)
+      keep=$3; n=0
+      # only the providers pif_check.sh lists as enabled; the kept one must be one of them
+      list=$(sh "$D/pif_check.sh" 2>/dev/null | sed -n 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|[^|]*|1|.*/\1/p')
+      printf '%s\n' "$list" | grep -qx "$keep" || { echo "FIX=not an enabled provider"; exit 1; }
+      for id in $list; do
+        [ "$id" = "$keep" ] && continue
+        safe_id "$id" || continue
+        : > "$MODS/$id/disable" && note_off "$id" && n=$((n + 1))
+      done
+      echo "FIX_COUNT=$n"; echo "FIX=ok" ;;
+    undo)
+      n=0
+      if [ -f "$CHANGES" ]; then
+        while read -r what id; do
+          [ "$what" = off ] && safe_id "$id" && flag_on "$id" && n=$((n + 1))
+        done < "$CHANGES"
+        # Tricky Addon goes off together with Tricky Store (tee_setup.sh): back on with it
+        grep -q '^off .*tricky' "$CHANGES" && [ -d "$MODS/tricky_store_addon" ] && flag_on tricky_store_addon
+        grep '^on ' "$CHANGES" > "$CHANGES.tmp"; mv -f "$CHANGES.tmp" "$CHANGES"
+        [ -s "$CHANGES" ] || : > "$CHANGES"
+      fi
+      echo "FIX_COUNT=$n"; echo "FIX=ok" ;;
+    *) echo "FIX=unknown fix"; exit 2 ;;
+  esac
+  exit 0
+fi
 
 # One result line per second, so the checks show up one by one.
 # A longer line can ask for more reading time before the next one (PACE_NEXT, e.g. 2.5 after the StrongBox line).
-STEP_SECS="${OMK_TEST_STEP:-1}"
+STEP_SECS="${HC_STEP:-${OMK_TEST_STEP:-1}}"   # HC_STEP=0: no pause (the Health card)
 PACE_NEXT=""
 pace() {
   if [ -n "$HC_CANCEL" ] && [ -f "$HC_CANCEL" ]; then echo ""; echo "Cancelled."; exit 130; fi
@@ -24,8 +79,12 @@ pace() {
   return 0
 }
 pass=0; warn=0; failc=0
-ok()   { pace; echo "✅ $1"; pass=$((pass + 1)); }
-wrn()  { pace; echo "⚠️ $1"; warn=$((warn + 1)); }
+# R KEY [FIX] [ARG]: what the next result line is, for the Health card (HC_ROWS=1)
+RK=""; RF=""; RA=""
+R() { RK=$1; RF=${2:--}; RA=$3; }
+row() { [ -n "$HC_ROWS" ] && printf '@@ROW|%s|%s|%s|%s|%s|%s\n' "$1" "$2" "${RK:--}" "${RF:--}" "$RA" "$3"; RK=""; RF=""; RA=""; return 0; }
+ok()   { pace; echo "✅ $1"; pass=$((pass + 1)); row ok - "$1"; }
+wrn()  { pace; echo "⚠️ $1"; warn=$((warn + 1)); row warn - "$1"; }
 # Help for a code: problems of Oh My Keymint itself point to OMK's own FAQ (by qwq233), the rest to our troubleshooting page.
 help_url() {
   case "$1" in
@@ -42,8 +101,10 @@ help_url() {
 }
 # bad CODE "text": a failed check, with its error code; the help links for all codes are printed at the end
 HELP_CODES=""
-bad()  { pace; echo "❌ $2 [$1]"; failc=$((failc + 1)); HELP_CODES="$HELP_CODES $1"; }
-info() { pace; echo "➖ $1"; }
+bad()  { pace; echo "❌ $2 [$1]"; failc=$((failc + 1)); HELP_CODES="$HELP_CODES $1"; row bad "$1" "$2"; }
+info() { pace; echo "➖ $1"; row info - "$1"; }
+# names inside a row argument: no field or list separators
+clean() { printf '%s' "$1" | tr -d '|;=\r\n'; }
 kv()   { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
 # a keybox file that looks complete (never printed: only checked)
 kb_ok() { [ -s "$1" ] && grep -q '<Keybox' "$1" 2>/dev/null && grep -q 'BEGIN CERTIFICATE' "$1" 2>/dev/null && grep -qi 'PRIVATE KEY' "$1" 2>/dev/null; }
@@ -58,74 +119,99 @@ st=$(kv OMK_STATE "$OMK"); status=$(kv OMK_STATUS "$OMK"); reason=$(kv OMK_REASO
 
 # 1. OhMyKeymint installed, and the original one
 case "$st" in
-  ok)         ok "OhMyKeymint $ver is installed (original by qwq233)" ;;
-  unverified) wrn "OhMyKeymint $ver is installed, but it has no update link to check it is the original" ;;
-  fork)       wrn "An OhMyKeymint fork is installed ($ver); this addon is made for the original" ;;
-  *)          bad HC-01 "OhMyKeymint is not installed (install it from the Main tab)" ;;
+  ok)         R omk.ok - "$(clean "$ver")"; ok "OhMyKeymint $ver is installed (original by qwq233)" ;;
+  unverified) R omk.unverified - "$(clean "$ver")"; wrn "OhMyKeymint $ver is installed, but it has no update link to check it is the original" ;;
+  fork)       R omk.fork - "$(clean "$ver")"; wrn "An OhMyKeymint fork is installed ($ver); this addon is made for the original" ;;
+  *)          R omk.missing omk-install; bad HC-01 "OhMyKeymint is not installed (install it from the Main tab)" ;;
 esac
 
 # 2. running
 if [ "$st" != missing ] && [ -n "$st" ]; then
   case "$status" in
-    active)  ok "OhMyKeymint is running" ;;
-    restart) wrn "OhMyKeymint was just installed or updated: it starts after a reboot" ;;
+    active)  R run.ok; ok "OhMyKeymint is running" ;;
+    restart) R run.restart reboot; wrn "OhMyKeymint was just installed or updated: it starts after a reboot" ;;
     inactive)
-      if [ "$reason" = disabled ]; then bad HC-02 "OhMyKeymint is switched off in the module manager"
-      else bad HC-03 "OhMyKeymint is switched on but its service is not running (reboot, or check the module)"; fi ;;
-    *)       [ "$reason" = noconfig ] && bad HC-04 "OhMyKeymint has not created its config yet (it does on its first start)" || wrn "OhMyKeymint state: ${status:-unknown}" ;;
+      if [ "$reason" = disabled ]; then R run.disabled omk-on; bad HC-02 "OhMyKeymint is switched off in the module manager"
+      else R run.stopped reboot; bad HC-03 "OhMyKeymint is switched on but its service is not running (reboot, or check the module)"; fi ;;
+    *)       if [ "$reason" = noconfig ]; then R run.noconfig reboot; bad HC-04 "OhMyKeymint has not created its config yet (it does on its first start)"
+             else R run.other - "$(clean "${status:-unknown}")"; wrn "OhMyKeymint state: ${status:-unknown}"; fi ;;
   esac
 fi
 
 # 3. config files
-if [ -r "$CFGDIR/config.toml" ] && [ -r "$CFGDIR/injector.toml" ]; then ok "Config files are there (config.toml, injector.toml)"
-elif [ -d "$CFGDIR" ]; then bad HC-05 "A config file is missing in $CFGDIR"
-else info "No OhMyKeymint config folder yet"; fi
+if [ -r "$CFGDIR/config.toml" ] && [ -r "$CFGDIR/injector.toml" ]; then R cfg.ok; ok "Config files are there (config.toml, injector.toml)"
+elif [ -d "$CFGDIR" ]; then R cfg.missing reboot; bad HC-05 "A config file is missing in $CFGDIR"
+else R cfg.none; info "No OhMyKeymint config folder yet"; fi
 
 # 4. TEE keybox
-if kb_ok "$CFGDIR/keybox.xml"; then ok "TEE keybox is set and looks complete"
-elif [ -e "$CFGDIR/keybox.xml" ]; then bad HC-06 "TEE keybox file looks incomplete (import it again on the Keybox tab)"
-else wrn "No TEE keybox yet: OhMyKeymint uses its bundled template (import one on the Keybox tab)"; fi
+if kb_ok "$CFGDIR/keybox.xml"; then R tee.ok; ok "TEE keybox is set and looks complete"
+elif [ -e "$CFGDIR/keybox.xml" ]; then R tee.bad keybox; bad HC-06 "TEE keybox file looks incomplete (import it again on the Keybox tab)"
+else R tee.none keybox; wrn "No TEE keybox yet: OhMyKeymint uses its bundled template (import one on the Keybox tab)"; fi
 
 # 5. StrongBox keybox (optional)
 if [ -e "$CFGDIR/keybox_strongbox.xml" ]; then
   if kb_ok "$CFGDIR/keybox_strongbox.xml"; then
-    ok "StrongBox keybox is set and looks complete 💪🏼 Apps that ask for StrongBox by name get it too."
+    R sb.ok; ok "StrongBox keybox is set and looks complete 💪🏼 Apps that ask for StrongBox by name get it too."
     echo "   Not a promise for detectors: apps like Duck Detector also check that its chain really is a StrongBox one."
-  else bad HC-07 "StrongBox keybox file looks incomplete (import it again, or remove it to follow TEE)"; fi
-else ok "StrongBox keybox not set: optional. Play Integrity only needs the TEE keybox; only apps that ask for StrongBox by name would use one."; fi
+  else R sb.bad keybox; bad HC-07 "StrongBox keybox file looks incomplete (import it again, or remove it to follow TEE)"; fi
+else R sb.none; ok "StrongBox keybox not set: optional. Play Integrity only needs the TEE keybox; only apps that ask for StrongBox by name would use one."; fi
 PACE_NEXT=2.5   # the StrongBox line is long: more time to read it before the next check
 
 # 6. only one keystore injector
-others=$(sh "$D/tee_setup.sh" scan 2>/dev/null | sed -n 's/^TEE_OTHER=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
-if [ -n "$others" ]; then bad HC-08 "Another keystore injector is switched on: $others (switch it off on the Main tab)"
-else ok "No other keystore injector is switched on"; fi
+SCAN=$(sh "$D/tee_setup.sh" scan 2>/dev/null)
+others=$(printf '%s\n' "$SCAN" | sed -n 's/^TEE_OTHER=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+# id=name;id=name for the "Switch off" buttons
+oarg=$(printf '%s\n' "$SCAN" | sed -n 's/^TEE_OTHER=\([^|]*\)|\([^|]*\)|[^|]*|1$/\1 \2/p' | while read -r i n; do printf '%s=%s;' "$i" "$(clean "$n")"; done)
+if [ -n "$others" ]; then R inj.bad tee-off "${oarg%;}"; bad HC-08 "Another keystore injector is switched on: $others (switch it off on the Main tab)"
+else R inj.ok; ok "No other keystore injector is switched on"; fi
 
-# 7. this WebUI on the OhMyKeymint card
+# 7. one Play Integrity provider
+PIF=$(sh "$D/pif_check.sh" 2>/dev/null)
+pon=$(printf '%s\n' "$PIF" | grep -c '^PIF_MOD=[^|]*|[^|]*|[^|]*|[^|]*|1|')
+pall=$(printf '%s\n' "$PIF" | grep -c '^PIF_MOD=')
+parg=$(printf '%s\n' "$PIF" | sed -n 's/^PIF_MOD=\([^|]*\)|\([^|]*\)|\([^|]*\)|[^|]*|1|.*/\1 \2 \3/p' | while read -r i n v; do printf '%s=%s;' "$i" "$(clean "$n $v")"; done)
+if [ "$pon" -gt 1 ]; then R pif.multi pif-pick "${parg%;}"; bad HC-11 "$pon Play Integrity providers are switched on: keep one (they fight over the same settings)"
+elif [ "$pon" = 1 ]; then R pif.ok - "${parg%;}"; ok "One Play Integrity provider is on: $(printf '%s' "${parg%;}" | sed 's/^[^=]*=//')"
+elif [ "$pall" -gt 0 ]; then R pif.off pif; wrn "A Play Integrity provider is installed but switched off"
+else R pif.none pif; info "No Play Integrity provider installed (see the Play Integrity card)"; fi
+
+# 8. this WebUI on the OhMyKeymint card
 LK=$(sh "$D/link.sh" 2>/dev/null)
 case "$(kv LINK_KIND "$LK")" in
-  ours)   ok "This WebUI opens from the OhMyKeymint card" ;;
-  tricky) info "The OhMyKeymint card opens Tricky Addon's WebUI (this one is on its own card)" ;;
-  *)      info "This WebUI is on its own card only" ;;
+  ours)   R link.ours; ok "This WebUI opens from the OhMyKeymint card" ;;
+  tricky) R link.tricky; info "The OhMyKeymint card opens Tricky Addon's WebUI (this one is on its own card)" ;;
+  *)      R link.own; info "This WebUI is on its own card only" ;;
 esac
 
-# 8. downloader for updates and installs
-if [ -f "$DL_JAR" ] && [ -x "$DL_APP" ]; then ok "Built-in downloader is ready (updates and installs work without curl)"
-elif command -v curl >/dev/null 2>&1; then wrn "Built-in downloader missing, curl is used instead (flash the latest zip to fix)"
-else bad HC-09 "Built-in downloader missing (flash the latest zip): updates and installs cannot download"; fi
+# 9. downloader for updates and installs
+if [ -f "$DL_JAR" ] && [ -x "$DL_APP" ]; then R dl.ok; ok "Built-in downloader is ready (updates and installs work without curl)"
+elif command -v curl >/dev/null 2>&1; then R dl.curl updates; wrn "Built-in downloader missing, curl is used instead (flash the latest zip to fix)"
+else R dl.bad updates; bad HC-09 "Built-in downloader missing (flash the latest zip): updates and installs cannot download"; fi
 
-# 9. module files
+# 10. module files
 # The WebUI folder is "webroot", or "webui" while it is linked to the OhMyKeymint card (so this card shows no second
 # WebUI button); either one counts.
 web=webroot; [ -f "$D/webroot/index.html" ] || { [ -f "$D/webui/index.html" ] && web=webui; }
 missing=""
 for f in $web/index.html $web/app.js omk_check.sh link.sh status.sh tee_setup.sh selfupdate.sh; do [ -e "$D/$f" ] || missing="$missing $f"; done
-if [ -z "$missing" ]; then ok "Module files are complete"; else bad HC-10 "Module files missing:$missing (flash the zip again)"; fi
+if [ -z "$missing" ]; then R files.ok; ok "Module files are complete"; else R files.bad updates "$(clean "$missing")"; bad HC-10 "Module files missing:$missing (flash the zip again)"; fi
 
-# 10. recommended pair
+# 11. recommended pair: RKP-Mfr-Auto-Match, and when it is there, what it reports (its own --status)
+RKPD="$MODS/rkp_mfr_auto"
 case "$(kv MFR_STATE "$OMK")" in
-  installed) ok "RKP-Mfr-Auto-Match $(kv MFR_VERSION "$OMK") is installed (recommended pair)" ;;
-  pending)   info "RKP-Mfr-Auto-Match is installed and starts after a reboot" ;;
-  *)         info "RKP-Mfr-Auto-Match is not installed (optional, recommended)" ;;
+  installed)
+    mv=$(kv MFR_VERSION "$OMK")
+    RS=""; [ -f "$RKPD/post-fs-data.sh" ] && [ ! -f "$RKPD/disable" ] && RS=$(sh "$RKPD/post-fs-data.sh" --status 2>/dev/null)
+    mfr=$(kv RKP_MFR "$RS"); kbp=$(kv KEYBOX_PATH "$RS")
+    if [ -f "$RKPD/disable" ]; then R rkp.off rkp-ui; wrn "RKP-Mfr-Auto-Match is installed but switched off"
+    elif [ -z "$RS" ]; then R rkp.ok0 rkp-ui "$(clean "$mv")"; ok "RKP-Mfr-Auto-Match $mv is installed (recommended pair)"
+    elif [ -z "$(kv ZYGISK_BACKEND "$RS")" ] || [ "$(kv ZYGISK_BACKEND "$RS")" = missing ]; then R rkp.zygisk rkp-ui; wrn "RKP-Mfr-Auto-Match needs Zygisk (Zygisk Next, ReZygisk or NeoZygisk), none is on"
+    elif [ -z "$kbp" ] || [ "$kbp" = none ]; then R rkp.nokb keybox; wrn "RKP-Mfr-Auto-Match finds no keybox to match"
+    elif [ "$(kv IS_RKP "$RS")" != 1 ]; then R rkp.nonrkp rkp-ui; info "RKP-Mfr-Auto-Match: the keybox is not an RKP one, so there is nothing to match"
+    elif [ -z "$mfr" ] || [ "$mfr" = none ]; then R rkp.nomap rkp-ui; info "RKP-Mfr-Auto-Match: the keybox names no manufacturer"
+    else R rkp.match rkp-ui "$(clean "$mfr")"; ok "RKP-Mfr-Auto-Match: manufacturer props match the keybox ($mfr)"; fi ;;
+  pending)   R rkp.pending reboot; info "RKP-Mfr-Auto-Match is installed and starts after a reboot" ;;
+  *)         R rkp.missing rkp-install; info "RKP-Mfr-Auto-Match is not installed (optional, recommended): it makes the manufacturer the apps see match your keybox" ;;
 esac
 
 pace
