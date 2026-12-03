@@ -65,7 +65,7 @@
       const cb = 'cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
       window[cb] = (errno, stdout, stderr) => {
         delete window[cb];
-        resolve({ ok: Number(errno) === 0, out: stdout || '', err: stderr || '' });
+        resolve({ ok: Number(errno) === 0, code: Number(errno), out: stdout || '', err: stderr || '' });
       };
       try { ksu.exec(cmd, '{}', cb); } catch (e) { delete window[cb]; resolve({ ok: false, out: '', err: String(e) }); }
     });
@@ -97,6 +97,7 @@
   }
 
   const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
+  const errOf = (r, step) => ((r && r.err) || '').trim().split('\n').pop() || ((step ? step + ': ' : '') + 'exit ' + (r && r.code !== undefined ? r.code : '?'));
   const q = (p) => "'" + String(p).replace(/'/g, "'\\''") + "'";
   const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
   // Backups: every save, restore and keybox change keeps the old file as <name>.<time> in BK (the new-app monitor writes
@@ -2258,7 +2259,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const name = kbSafeName(suggested) || 'keybox.xml';
       fresh = { slot, name };
       const r = await storeKeybox(slot, name, xml);
-      if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: r.err })); return null; }
+      if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r, 'library') })); return null; }
       await loadLib();
       let item = lib[slot].find((x) => x.name === name);
       const dup = item && lib[slot].find((x) => x !== item && x.hash === item.hash);
@@ -2273,7 +2274,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (stamp1.length) await sh('touch ' + stamp1.join(' '));
       fresh = { slot: item.slot, name: item.name };
       const r = await atomicReplace(SLOT[item.slot].path, 'cat ' + q(DIR[item.slot] + '/' + item.name));
-      if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: r.err })); return; }
+      if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r, item.slot === 'sb' ? 'StrongBox' : 'TEE') })); await loadLib(); return; }
       toast(doneMsg || t('keybox.installed'));
       await loadLib();
       afterKeyboxChange();
@@ -2365,7 +2366,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (nn === it.name) { renameRow.style.display = 'none'; return; }
           if (items.some((x) => x.name === nn)) { toast(t('keybox.nameExists'), true); return; }
           const r = await sh('mv ' + q(DIR[slotId] + '/' + it.name) + ' ' + q(DIR[slotId] + '/' + nn));
-          if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: r.err })); return; }
+          if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) })); return; }
           loadLib();
         } }, t('btn.save')));
         box.appendChild(h('div', { class: 'kb-item' },
@@ -2377,7 +2378,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
             h('button', { class: 'btn small', onclick: () => { renameRow.style.display = renameRow.style.display === 'none' ? '' : 'none'; } }, t('keybox.rename')),
             confirmBtn(t('keybox.delete'), 'btn small', async () => {
               const r = await sh('rm -f ' + q(DIR[slotId] + '/' + it.name));
-              if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: r.err })); return; }
+              if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) })); return; }
               loadLib();
             })),
           renameRow, detail));
@@ -2411,7 +2412,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     async function saveSources() {
       const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(JSON.stringify(customSrc))) + ' | base64 -d > ' + q(KB_SRC_FILE + '.tmp') +
         ' && chmod 600 ' + q(KB_SRC_FILE + '.tmp') + ' && mv -f ' + q(KB_SRC_FILE + '.tmp') + ' ' + q(KB_SRC_FILE));
-      if (!r.ok) toastErr('KBX-01', t('keybox.installFailed', { err: r.err }));
+      if (!r.ok) toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) }));
       return r.ok;
     }
     async function fetchSource(src) {
@@ -2550,7 +2551,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (ev.data.type === 'download' && typeof ev.data.url === 'string') {
           stop();
           toast(t('keybox.fetching'));
-          kbFetch(ev.data.url).then((txt) => importTo(slot || 'tee', txt, 'repo'))
+          kbFetch(ev.data.url).then((txt) => importTo(slot || 'tee', txt, 'repo-' + new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-')))
             .catch((e) => toastErr('KBX-06', String((e && e.message) || e)));
         }
       }
