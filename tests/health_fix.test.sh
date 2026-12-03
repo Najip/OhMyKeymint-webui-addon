@@ -38,6 +38,12 @@ chk "RKP missing: recommended with install" 'HC_ROWS=1 sh "$H" 2>/dev/null | gre
 mkdir -p "$M/rkp_mfr_auto"; printf 'id=rkp_mfr_auto\nversion=v1.0.0\n' > "$M/rkp_mfr_auto/module.prop"
 printf '#!/bin/sh\necho ZYGISK_BACKEND=ReZygisk\necho KEYBOX_PATH=/x/keybox.xml\necho IS_RKP=1\necho RKP_MFR=Google\n' > "$M/rkp_mfr_auto/post-fs-data.sh"
 chk "RKP installed: its status" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|rkp.match|rkp-ui|Google|"'
+printf 'Xiaomi\n' > "$T/adb/rkp_mfr_auto.mfr"
+chk "RKP applied another manufacturer: stale, apply fix" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|warn|-|rkp.stale|rkp-apply|Google|"'
+printf '#!/bin/sh\ncase "$1" in --keybox) echo RKP_MFR=Google ;; --hot-apply) echo Google > "%s/adb/rkp_mfr_auto.mfr"; echo "Updated RKP mfr=Google" ;; --status) echo ZYGISK_BACKEND=ReZygisk; echo KEYBOX_PATH=/x; echo IS_RKP=1; echo RKP_MFR=Google ;; esac\n' "$T" > "$M/rkp_mfr_auto/post-fs-data.sh"
+chk "rkp-sync applies the new manufacturer" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok" && [ "$(cat "$T/adb/rkp_mfr_auto.mfr")" = Google ]'
+chk "rkp-sync: nothing to do the second time" 'sh "$H" fix rkp-sync | grep -q "^FIX=skip"'
+chk "after the apply: match" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|rkp.match|"'
 chk "HC_ONLY: just that row" '[ "$(HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 1 ] && HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -q "|pif\."'
 rm -rf "$M/oh_my_keymint"
 chk "OMK missing: still 11 rows (service row says not installed)" '[ "$(HC_ROWS=1 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 11 ] && HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "|run.na|"'

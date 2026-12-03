@@ -12,6 +12,9 @@
 #   fix omk-on           switch Oh My Keymint back on (it is never switched off by us)
 #   fix tee-off ID       switch off another keystore injector (tee_setup.sh; nothing is removed)
 #   fix pif-keep ID      keep this Play Integrity provider on, switch off the other enabled ones
+#   fix rkp-apply        RKP-Mfr-Auto-Match's Hot Apply: it reads the keybox again and applies its manufacturer
+#   fix rkp-sync         the same, only when the keybox now names another manufacturer than the one applied
+#                        (the WebUI runs this after every keybox change)
 #   fix undo             switch back on what these fixes switched off (until the reboot; then they are in effect)
 # "Switch off" is the module manager's own toggle (an empty "disable" file). What a fix changed is listed in
 # CHANGES ("off <id>" / "on <id>" lines) for Undo and for the "changes need a reboot" bar; service.sh empties it at boot.
@@ -24,6 +27,16 @@ CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 DL_JAR="${DL_JAR:-$D/bin/dl.jar}"
 DL_APP="${DL_APP:-/system/bin/app_process}"
 CHANGES="$ADB/omk_control/health_changes"
+# RKP-Mfr-Auto-Match's own script, started the way its WebUI starts it (the root manager's busybox sh when there is one)
+RKPD="$MODS/rkp_mfr_auto"
+RKP_APPLIED="$ADB/rkp_mfr_auto.mfr"   # the manufacturer it applied last (boot or Hot Apply)
+rkp_run() {
+  for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do
+    [ -x "$_b" ] && [ -z "$OMK_TEST_ADB" ] && { "$_b" sh "$RKPD/post-fs-data.sh" "$@"; return; }
+  done
+  sh "$RKPD/post-fs-data.sh" "$@"
+}
+rkp_on() { [ -f "$RKPD/post-fs-data.sh" ] && [ ! -f "$RKPD/disable" ] && [ ! -f "$RKPD/remove" ]; }
 # modules a fix never switches off
 KEEP_IDS=" oh_my_keymint omk_control rkp_mfr_auto "
 
@@ -63,6 +76,17 @@ if [ "$1" = fix ]; then
         [ -s "$CHANGES" ] || : > "$CHANGES"
       fi
       echo "FIX_COUNT=$n"; echo "FIX=ok" ;;
+    rkp-apply)
+      rkp_on || { echo "FIX=RKP-Mfr-Auto-Match is not installed or switched off"; exit 1; }
+      r=$(rkp_run --hot-apply 2>&1); rc=$?
+      echo "FIX_MSG=$(printf '%s' "$r" | tail -n 1)"
+      if [ "$rc" = 0 ]; then echo "FIX=ok"; else echo "FIX=failed: $(printf '%s' "$r" | tail -n 1)"; exit 1; fi ;;
+    rkp-sync)
+      rkp_on || { echo "FIX=skip"; exit 0; }
+      want=$(rkp_run --keybox 2>/dev/null | sed -n 's/^RKP_MFR=//p' | head -n 1)
+      have=$(head -n 1 "$RKP_APPLIED" 2>/dev/null)
+      if [ -z "$want" ] || [ "$want" = "$have" ]; then echo "FIX=skip"; exit 0; fi
+      r=$(rkp_run --hot-apply 2>&1) && { echo "FIX_MSG=$(printf '%s' "$r" | tail -n 1)"; echo "FIX=ok"; } || { echo "FIX=failed"; exit 1; } ;;
     *) echo "FIX=unknown fix"; exit 2 ;;
   esac
   exit 0
@@ -233,18 +257,23 @@ fi
 
 # 11. recommended pair: RKP-Mfr-Auto-Match, and when it is there, what it reports (its own --status)
 if want 11; then
-RKPD="$MODS/rkp_mfr_auto"
 case "$(kv MFR_STATE "$OMK")" in
   installed)
     mv=$(kv MFR_VERSION "$OMK")
-    RS=""; [ -f "$RKPD/post-fs-data.sh" ] && [ ! -f "$RKPD/disable" ] && RS=$(sh "$RKPD/post-fs-data.sh" --status 2>/dev/null)
+    RS=""; rkp_on && RS=$(rkp_run --status 2>/dev/null)
+    applied=$(head -n 1 "$RKP_APPLIED" 2>/dev/null); mism=$(kv PROP_MISMATCH "$RS")
     mfr=$(kv RKP_MFR "$RS"); kbp=$(kv KEYBOX_PATH "$RS")
     if [ -f "$RKPD/disable" ]; then R rkp.off rkp-ui; wrn "RKP-Mfr-Auto-Match is installed but switched off"
     elif [ -z "$RS" ]; then R rkp.ok0 rkp-ui "$(clean "$mv")"; ok "RKP-Mfr-Auto-Match $mv is installed (recommended pair)"
     elif [ -z "$(kv ZYGISK_BACKEND "$RS")" ] || [ "$(kv ZYGISK_BACKEND "$RS")" = missing ]; then R rkp.zygisk rkp-ui; wrn "RKP-Mfr-Auto-Match needs Zygisk (Zygisk Next, ReZygisk or NeoZygisk), none is on"
-    elif [ -z "$kbp" ] || [ "$kbp" = none ]; then R rkp.nokb keybox; wrn "RKP-Mfr-Auto-Match finds no keybox to match"
+    elif [ -z "$kbp" ] || [ "$kbp" = none ]; then
+      # OMK has a keybox but RKP saw none: it has not looked again since the keybox came (Hot Apply makes it)
+      if kb_ok "$CFGDIR/keybox.xml"; then R rkp.nokb rkp-apply; else R rkp.nokb keybox; fi
+      wrn "RKP-Mfr-Auto-Match finds no keybox to match"
     elif [ "$(kv IS_RKP "$RS")" != 1 ]; then R rkp.nonrkp rkp-ui; info "RKP-Mfr-Auto-Match: the keybox is not an RKP one, so there is nothing to match"
     elif [ -z "$mfr" ] || [ "$mfr" = none ]; then R rkp.nomap rkp-ui; info "RKP-Mfr-Auto-Match: the keybox names no manufacturer"
+    elif [ "$(kv PENDING_REBOOT "$RS")" != 1 ] && { [ -n "$mism" ] || { [ -n "$applied" ] && [ "$applied" != "$mfr" ]; }; }; then
+      R rkp.stale rkp-apply "$(clean "$mfr")"; wrn "RKP-Mfr-Auto-Match: the keybox names $mfr, not applied yet (${applied:-nothing} is)"
     else R rkp.match rkp-ui "$(clean "$mfr")"; ok "RKP-Mfr-Auto-Match: manufacturer props match the keybox ($mfr)"; fi ;;
   pending)   R rkp.pending reboot; info "RKP-Mfr-Auto-Match is installed and starts after a reboot" ;;
   *)         R rkp.missing rkp-install; info "RKP-Mfr-Auto-Match is not installed (optional, recommended): it makes the manufacturer the apps see match your keybox" ;;

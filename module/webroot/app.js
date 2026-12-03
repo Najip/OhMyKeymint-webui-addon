@@ -1778,6 +1778,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (row) { hcs.rows[n - 1] = row; hcs.at = Date.now(); }
     } finally { hcs.rowBusy = 0; render(); }
   }
+  // A keybox was applied or removed: RKP-Mfr-Auto-Match only reads it at boot or on Hot Apply, so when the keybox now
+  // names another manufacturer, Hot Apply it (in the background), then check the keybox rows and RKP again.
+  async function afterKeyboxChange() {
+    const r = await shBg('sh ' + q(HC_SH) + ' fix rkp-sync');
+    if (/^FIX=ok/m.test(r.out || '')) toast(t('hc.done.rkpSync'));
+    if (hcs.running) return;   // a full check is on its way anyway
+    [4, 5, 11].reduce((p, n) => p.then(() => runHealthRow(n)), Promise.resolve());
+  }
   async function hcFix(args, okKey) {
     if (hcs.busy) return;
     hcs.busy = true; render();
@@ -1808,6 +1816,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'pif': b.push(h('button', { class: 'btn small', onclick: () => goTab('main', 'pif-card') }, t('hc.fix.pif'))); break;
       case 'updates': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('settings', 'upd-card') }, t('hc.fix.updates'))); break;
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(runHealth)))); break;
+      case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply')))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }
@@ -2263,6 +2272,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: r.err })); return; }
       toast(doneMsg || t('keybox.installed'));
       await loadLib();
+      afterKeyboxChange();
     }
     const verdictText = (info) => info.verdict === 'valid' ? t('keybox.v.valid', { date: fmtDay(info.until) })
       : info.verdict === 'expired' ? t('keybox.v.expired', { date: fmtDay(info.until) }) : t('keybox.v.' + info.verdict);
@@ -2309,6 +2319,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
             if (!r.ok) { toastErr('KBX-04', t('keybox.removeFailed')); return; }
             toast(t('keybox.removed'));
             loadLib();
+            afterKeyboxChange();
           }));
         }
         line.appendChild(where);
@@ -2628,6 +2639,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (!rr.ok) { toastErr('CFG-02', t('toast.restoreFailed', { err: rr.err || '?' })); return; }
           await loadAll();
           toast(t(kind[0] === 'injector.toml' ? 'toast.restoredLive' : 'toast.restoredRestart', { name: t(kind[2]) }), false, 9000);
+          if (/^keybox/.test(kind[0])) afterKeyboxChange();
           render();
         }));
         list.appendChild(row);
