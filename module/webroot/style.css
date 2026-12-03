@@ -332,7 +332,8 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .prog.ok .prog-fill { background: var(--ok); }
 .prog.bad .prog-fill { background: var(--bad); }
 .prog.bad .prog-label { color: var(--bad); }
-.prog-cli { max-height: 180px; min-height: 60px; overflow: auto; font-size: 11px; white-space: pre-wrap; margin: 8px 0 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-alt); }
+/* whole words move to the next line; only a word longer than the line (a URL) is broken */
+.prog-cli { max-height: 180px; min-height: 60px; overflow: auto; font-size: 11px; white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; margin: 8px 0 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-alt); }
 .prog-cli:empty { display: none; }
 
 /* update window: on top of everything while an update runs; the page stays visible behind it, faded like "Coming soon" */
