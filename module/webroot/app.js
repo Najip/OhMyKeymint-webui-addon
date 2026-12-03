@@ -1070,12 +1070,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function recommendedCard() {
     const o = state.omk;
     const have = o.mfr === 'installed' || o.mfr === 'pending';
-    const label = o.mfr === 'installed' ? t('rec.installed', { version: o.mfrVersion || '?' }) : o.mfr === 'pending' ? t('rec.pending') : t('rec.missing');
+    // installed: "Connected" (the two work together); either way, what the pair adds, and that it stays optional
+    const label = o.mfr === 'installed' ? t('rec.connected', { version: o.mfrVersion || '?' }) : o.mfr === 'pending' ? t('rec.pending') : t('rec.missing');
     return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('rec.title')),
       h('div', { class: 'rec-row' },
         h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, 'RKP-Mfr-Auto-Match'), h('small', {}, t('rec.mfr.desc'))),
-        h('span', { class: 'pill ' + (have ? 'ok' : 'warn') }, (have ? '\uD83D\uDFE2 ' : '\uD83D\uDFE1 ') + label)),
+        h('span', { class: 'pill ' + (have ? 'ok' : 'warn') }, (o.mfr === 'installed' ? '\uD83D\uDD17 ' : have ? '\uD83D\uDFE2 ' : '\uD83D\uDFE1 ') + label)),
+      h('div', { class: 'rec-pair' }, h('small', { class: 'rec-pair-title' }, t(have ? 'rec.pairOn' : 'rec.pairOff')),
+        h('ul', {}, h('li', {}, t('rec.pair.1')), h('li', {}, t('rec.pair.2')), h('li', {}, t('rec.pair.3')))),
+      h('p', { class: 'note' }, t('rec.optional')),
       have ? null : h('div', { class: 'actions' }, h('button', { class: 'btn primary', disabled: teeUi.busy ? 'disabled' : null, onclick: () => teeRun('rkp', 'rec.done') }, teeUi.busy ? t('tee.working') : t('rec.install'))),
       have ? null : h('p', { class: 'note' }, t('rec.note')));
   }
@@ -1778,8 +1782,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (row) { hcs.rows[n - 1] = row; hcs.at = Date.now(); }
     } finally { hcs.rowBusy = 0; render(); }
   }
-  // A keybox was applied or removed: RKP-Mfr-Auto-Match only reads it at boot or on Hot Apply, so when the keybox now
-  // names another manufacturer, Hot Apply it (in the background), then check the keybox rows and RKP again.
+  // A keybox was applied, restored or removed: RKP-Mfr-Auto-Match only reads it at boot or on its Hot Apply, so Hot Apply
+  // it right away (in the background, only when it is installed and on), then check the keybox rows and RKP again.
   async function afterKeyboxChange() {
     const r = await shBg('sh ' + q(HC_SH) + ' fix rkp-sync');
     if (/^FIX=ok/m.test(r.out || '')) toast(t('hc.done.rkpSync'));

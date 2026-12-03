@@ -13,7 +13,17 @@ Found a problem? In the WebUI open **Settings > Debug log > Report Issue**: it o
 | Module | Why |
 | --- | --- |
 | [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) (James Clef) | **Required to use it: the original OMK** (not to install it: the WebUI installs without it and stays greyed out until OMK is there). This addon only works with the original. Forks (for example ITxiao6666's) are not supported: the WebUI installs but stays greyed out. If another keystore injector (Tricky Store, TEESimulator) is on, the installer and the Main tab can install the original and switch the other one off (never removed). |
-| [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | The recommended pair. The Main tab shows 🟢 when it is installed and 🟡 with an Install button when it is not: the button downloads its latest release from GitHub and installs it right there, no browser needed. |
+| [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) | The recommended pair (optional). The Main tab shows 🔗 Connected when it is installed and 🟡 with an Install button when it is not: the button downloads its latest release from GitHub and installs it right there, no browser needed. |
+
+
+### Better together (optional)
+
+Each module works on its own. Installed together, they also:
+
+- **Apply a new keybox right away.** A keybox you apply, restore or remove in the addon's Keybox tab is applied in RKP-Mfr-Auto-Match at once (its Hot Apply), so the manufacturer props follow the keybox without a reboot.
+- **Check each other.** The addon's **Health** tab has a row for RKP-Mfr-Auto-Match: whether its manufacturer props match your keybox, whether it needs Zygisk, and an **Apply keybox in RKP** button if it has not caught up.
+- **Share updates.** With the update check on, each WebUI shows the other module's update at the top of its first page, with a button that opens the other WebUI in the same manager (KernelSU and its forks, APatch, MMRL, WebUI X, KsuWebUI).
+- **Show the link.** The recommended-module card says 🔗 **Connected** when the other one is installed, 🟡 with an **Install** button when it is not.
 
 ## Docs
 

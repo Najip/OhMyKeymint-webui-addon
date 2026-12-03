@@ -389,3 +389,9 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .hc-sec { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .hc-re { background: none; border: 0; color: var(--text-muted); font-size: 16px; line-height: 1; padding: 2px 4px; cursor: pointer; }
 .hc-re:disabled { opacity: .4; }
+
+/* Recommended modules: what the pair adds */
+.rec-pair { margin-top: 10px; }
+.rec-pair-title { font-weight: 600; }
+.rec-pair ul { margin: 4px 0 0; padding-left: 18px; }
+.rec-pair li { font-size: 13px; color: var(--text-muted); margin: 2px 0; }

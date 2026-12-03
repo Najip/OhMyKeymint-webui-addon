@@ -13,8 +13,7 @@
 #   fix tee-off ID       switch off another keystore injector (tee_setup.sh; nothing is removed)
 #   fix pif-keep ID      keep this Play Integrity provider on, switch off the other enabled ones
 #   fix rkp-apply        RKP-Mfr-Auto-Match's Hot Apply: it reads the keybox again and applies its manufacturer
-#   fix rkp-sync         the same, only when the keybox now names another manufacturer than the one applied
-#                        (the WebUI runs this after every keybox change)
+#   fix rkp-sync         the same, after every keybox change in the WebUI (FIX=skip when RKP is not there or off)
 #   fix undo             switch back on what these fixes switched off (until the reboot; then they are in effect)
 # "Switch off" is the module manager's own toggle (an empty "disable" file). What a fix changed is listed in
 # CHANGES ("off <id>" / "on <id>" lines) for Undo and for the "changes need a reboot" bar; service.sh empties it at boot.
@@ -83,9 +82,6 @@ if [ "$1" = fix ]; then
       if [ "$rc" = 0 ]; then echo "FIX=ok"; else echo "FIX=failed: $(printf '%s' "$r" | tail -n 1)"; exit 1; fi ;;
     rkp-sync)
       rkp_on || { echo "FIX=skip"; exit 0; }
-      want=$(rkp_run --keybox 2>/dev/null | sed -n 's/^RKP_MFR=//p' | head -n 1)
-      have=$(head -n 1 "$RKP_APPLIED" 2>/dev/null)
-      if [ -z "$want" ] || [ "$want" = "$have" ]; then echo "FIX=skip"; exit 0; fi
       r=$(rkp_run --hot-apply 2>&1) && { echo "FIX_MSG=$(printf '%s' "$r" | tail -n 1)"; echo "FIX=ok"; } || { echo "FIX=failed"; exit 1; } ;;
     *) echo "FIX=unknown fix"; exit 2 ;;
   esac

@@ -41,8 +41,8 @@ chk "RKP installed: its status" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW
 printf 'Xiaomi\n' > "$T/adb/rkp_mfr_auto.mfr"
 chk "RKP applied another manufacturer: stale, apply fix" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|warn|-|rkp.stale|rkp-apply|Google|"'
 printf '#!/bin/sh\ncase "$1" in --keybox) echo RKP_MFR=Google ;; --hot-apply) echo Google > "%s/adb/rkp_mfr_auto.mfr"; echo "Updated RKP mfr=Google" ;; --status) echo ZYGISK_BACKEND=ReZygisk; echo KEYBOX_PATH=/x; echo IS_RKP=1; echo RKP_MFR=Google ;; esac\n' "$T" > "$M/rkp_mfr_auto/post-fs-data.sh"
-chk "rkp-sync applies the new manufacturer" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok" && [ "$(cat "$T/adb/rkp_mfr_auto.mfr")" = Google ]'
-chk "rkp-sync: nothing to do the second time" 'sh "$H" fix rkp-sync | grep -q "^FIX=skip"'
+chk "rkp-sync applies the new keybox" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok" && [ "$(cat "$T/adb/rkp_mfr_auto.mfr")" = Google ]'
+chk "rkp-sync: applies every time" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok"'
 chk "after the apply: match" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|rkp.match|"'
 chk "HC_ONLY: just that row" '[ "$(HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 1 ] && HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -q "|pif\."'
 rm -rf "$M/oh_my_keymint"
