@@ -268,7 +268,10 @@ case "$(kv MFR_STATE "$OMK")" in
       wrn "RKP-Mfr-Auto-Match finds no keybox to match"
     elif [ "$(kv IS_RKP "$RS")" != 1 ]; then R rkp.nonrkp rkp-ui; info "RKP-Mfr-Auto-Match: the keybox is not an RKP one, so there is nothing to match"
     elif [ -z "$mfr" ] || [ "$mfr" = none ]; then R rkp.nomap rkp-ui; info "RKP-Mfr-Auto-Match: the keybox names no manufacturer"
-    elif [ "$(kv PENDING_REBOOT "$RS")" != 1 ] && { [ -n "$mism" ] || { [ -n "$applied" ] && [ "$applied" != "$mfr" ]; }; }; then
+    elif [ "$(kv PENDING_REBOOT "$RS")" = 1 ]; then
+      # RKP itself asks for one: a new Zygisk library or a Zygisk setting (a keybox change never needs it)
+      R rkp.pending reboot; info "RKP-Mfr-Auto-Match is waiting for a reboot (Zygisk part changed)"
+    elif { [ -n "$mism" ] || { [ -n "$applied" ] && [ "$applied" != "$mfr" ]; }; }; then
       R rkp.stale rkp-apply "$(clean "$mfr")"; wrn "RKP-Mfr-Auto-Match: the keybox names $mfr, not applied yet (${applied:-nothing} is)"
     else R rkp.match rkp-ui "$(clean "$mfr")"; ok "RKP-Mfr-Auto-Match: manufacturer props match the keybox ($mfr)"; fi ;;
   pending)   R rkp.pending reboot; info "RKP-Mfr-Auto-Match is installed and starts after a reboot" ;;

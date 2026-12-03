@@ -44,6 +44,9 @@ printf '#!/bin/sh\ncase "$1" in --keybox) echo RKP_MFR=Google ;; --hot-apply) ec
 chk "rkp-sync applies the new keybox" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok" && [ "$(cat "$T/adb/rkp_mfr_auto.mfr")" = Google ]'
 chk "rkp-sync: applies every time" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok"'
 chk "after the apply: match" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|rkp.match|"'
+: > "$T/adb/rkp_mfr_auto.reboot"
+printf '#!/bin/sh\necho ZYGISK_BACKEND=ReZygisk\necho KEYBOX_PATH=/x\necho IS_RKP=1\necho RKP_MFR=Google\necho PENDING_REBOOT=1\n' > "$M/rkp_mfr_auto/post-fs-data.sh"
+chk "RKP asks for a reboot itself: pending row" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|info|-|rkp.pending|reboot|"'
 chk "HC_ONLY: just that row" '[ "$(HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 1 ] && HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -q "|pif\."'
 rm -rf "$M/oh_my_keymint"
 chk "OMK missing: still 11 rows (service row says not installed)" '[ "$(HC_ROWS=1 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 11 ] && HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "|run.na|"'
