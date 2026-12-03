@@ -69,7 +69,7 @@ Like bindhosts: tap the OhMyKeymint status card on the Main tab 5 times within 2
 
 ## Health check
 
-**Main > 🩺 Health check** runs a short check of the Oh My Keymint setup (`healthcheck.sh`, not a Play Integrity check) in the same window as updates: a bar that follows the 10 tests, each line as it comes, **Cancel** (stops before the next test) and **Close**. When it is done the window closes by itself after 10 seconds (the bar drains); **Keep open** stops that. A failed test has a code with a **Help** button ([HC codes](troubleshooting.md#hc-01)).
+**Main > 🩺 Health check** runs a short check of the Oh My Keymint setup (`healthcheck.sh`, not a Play Integrity check) in the same window as updates: a bar that follows the 10 tests, each line as it comes, **Cancel & close** while it runs (closes the window; the check stops before its next test). When it is done the window closes by itself after 10 seconds (the bar drains); **Keep open** stops that. A failed test has a code with a **Help** button ([HC codes](troubleshooting.md#hc-01)).
 
 ## Action button (health check)
 

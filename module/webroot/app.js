@@ -1489,9 +1489,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     updWin.title.textContent = t('hc.title');
     updWin.notes.textContent = ''; updWin.actions.textContent = '';
     if (hc.busy) {
-      updWin.actions.appendChild(h('button', { class: 'btn', disabled: hc.cancelling ? 'disabled' : null, onclick: () => {
-        hc.cancelling = true; sh(': > ' + q(HC_CANCEL)); progSet(t('hc.cancelling'), null, 'run'); renderHcWin();
-      } }, hc.cancelling ? t('hc.cancelling') : t('btn.cancel')));
+      // one button while it runs: stop the check (before its next test) and close the window right away
+      updWin.actions.appendChild(h('button', { class: 'btn', onclick: () => {
+        hc.cancelling = true; hc.gone = true; sh(': > ' + q(HC_CANCEL)); hcClose();
+      } }, t('hc.cancelClose')));
       return;
     }
     // help for each failed test (the code in the line), like the error toasts elsewhere
@@ -1502,11 +1503,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     updWin.actions.appendChild(h('button', { class: 'btn primary', onclick: hcClose }, t('btn.close')));
   }
   async function runHealthCheck() {
-    if (hc.busy || selfUi.busy) { if (selfUi.busy) toast(t('hc.updBusy')); return; }
+    if (hc.busy || selfUi.busy) { toast(selfUi.busy ? t('hc.updBusy') : t('hc.cancelling')); return; }
     hcStopClose();
     hc.saved = winMode === 'upd' ? { label: prog.label.textContent, pct: Math.round(tw.target), kind: (prog.wrap.className.split(' ')[1] || ''), cli: prog.cli.textContent } : null;
     winMode = 'hc';
-    Object.assign(hc, { busy: true, cancelling: false, done: false, cancelled: false, codes: [], summary: '', kind: 'ok' });
+    Object.assign(hc, { busy: true, cancelling: false, gone: false, done: false, cancelled: false, codes: [], summary: '', kind: 'ok' });
     progShow(true); progCli(''); progSet(t('hc.running', { n: 0, m: HC_STEPS }), 0, 'run', true);
     renderHcWin(); updWinOpen(true);
     let lastTxt = '';
@@ -1521,6 +1522,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const r = await sh('rm -f ' + q(HC_CANCEL) + '; HC_CANCEL=' + q(HC_CANCEL) + ' sh ' + q(HC_SH) + ' > ' + q(HC_PROG) + ' 2>&1; rc=$?; cat ' + q(HC_PROG) + '; rm -f ' + q(HC_CANCEL) + '; exit $rc');
     clearInterval(hc.poll); hc.poll = null;
     hc.busy = false;
+    if (hc.gone) return;   // cancelled and closed: nothing more to show
     const out = r.out || '';
     progCli(out);
     if (/^Cancelled\.$/m.test(out)) {
