@@ -1459,12 +1459,24 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   function progCountdown(secs) { tw.count = { end: performance.now() + secs * 1000, dur: secs * 1000 }; twKick(); }
   // live output: follows new lines with a smooth scroll while you are at the bottom; left alone when you scrolled up
+  // It keeps following until you scroll it yourself (touch or wheel): up stops following, back to the bottom follows
+  // again. Our own smooth scroll does not count, so a burst of lines (the installer's banner) cannot make it stop.
+  const cliFollow = { on: true, hand: false, t: 0 };
+  (() => {
+    const c = prog.cli;
+    const handOn = () => { cliFollow.hand = true; clearTimeout(cliFollow.t); };
+    const handOff = () => { clearTimeout(cliFollow.t); cliFollow.t = setTimeout(() => { cliFollow.hand = false; }, 800); };
+    c.addEventListener('touchstart', handOn, { passive: true });
+    c.addEventListener('touchend', handOff, { passive: true });
+    c.addEventListener('wheel', () => { handOn(); handOff(); }, { passive: true });
+    c.addEventListener('scroll', () => { if (cliFollow.hand) cliFollow.on = c.scrollTop + c.clientHeight >= c.scrollHeight - 24; }, { passive: true });
+  })();
   function progCli(text) {
     const c = prog.cli, txt = text || '';
+    if (!txt) cliFollow.on = true;   // a new run starts following again
     if (c.textContent === txt) return;
-    const atEnd = c.scrollTop + c.clientHeight >= c.scrollHeight - 24;
     c.textContent = txt;
-    if (atEnd) { try { c.scrollTo({ top: c.scrollHeight, behavior: LESS_MOTION ? 'auto' : 'smooth' }); } catch (e) { c.scrollTop = c.scrollHeight; } }
+    if (cliFollow.on) { try { c.scrollTo({ top: c.scrollHeight, behavior: LESS_MOTION ? 'auto' : 'smooth' }); } catch (e) { c.scrollTop = c.scrollHeight; } }
   }
 
   let closeTimer = null;
