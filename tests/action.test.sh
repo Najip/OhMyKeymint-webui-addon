@@ -9,6 +9,7 @@ export OMK_TEST_ADB="$T/adb" OMK_TEST_CFG="$T/cfg" OMK_TEST_CLOSE_SECS=0 OMK_TES
 M="$T/adb/modules"
 mkdir -p "$M/oh_my_keymint" "$M/omk_control/bin" "$T/adb/omk" "$T/cfg" "$T/adb/omk_control"
 cp -r module/. "$M/omk_control/"
+cp extras/action.sh "$M/omk_control/action.sh"   # kept outside module/: in the zip only when switched on
 printf 'id=oh_my_keymint\nversion=v1.0\nauthor=James Clef\nupdateJson=https://raw.githubusercontent.com/qwq233/OhMyKeymint/main/update.json\n' > "$M/oh_my_keymint/module.prop"
 echo $$ > "$T/adb/omk/keymint-daemon.pid"   # a live process this user owns (pid 1 cannot be checked without root)
 : > "$T/cfg/config.toml"; : > "$T/cfg/injector.toml"

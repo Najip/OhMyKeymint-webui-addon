@@ -165,6 +165,9 @@ jobs:
           sed -i "s/^version=.*/version=${{ steps.meta.outputs.tag }}/" module/module.prop
           sed -i "s/^versionCode=.*/versionCode=${{ steps.meta.outputs.version_code }}/" module/module.prop
           chmod 755 module/customize.sh module/uninstall.sh module/META-INF/com/google/android/update-binary
+          # Action button (health check, extras/action.sh): only while .github/action-button says "on"
+          # (switch it with the "Toggle Action button" workflow)
+          if [ "$(head -n 1 .github/action-button 2>/dev/null)" = on ]; then cp extras/action.sh module/action.sh; echo "Action button: on"; else echo "Action button: off"; fi
           (cd module && zip -r9 "../${{ steps.meta.outputs.zip_name }}" .)
           unzip -l "${{ steps.meta.outputs.zip_name }}"
 

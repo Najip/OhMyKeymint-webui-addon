@@ -34,7 +34,10 @@ run; case "$(odesc)" in "Custom keystore implementation") echo "ok   not linked 
 sh "$T/adb/modules/omk_control/link.sh" on >/dev/null; echo "⬆️ WebUI-update: v9.9.9 (Canary)" > "$T/adb/omk_control/self_update.note"; run
 case "$(odesc)" in "[🧩 WebUI addon · 💤 Inactive · 🟡 RKP-Mfr-Auto-Match not installed · ⬆️ WebUI-update: v9.9.9 (Canary)] Custom keystore implementation") echo "ok   linked -> OMK card shows the status";; *) echo "FAIL linked: $(odesc)"; fail=1;; esac
 check "our own card shows the update note too" "⬆️ WebUI-update: v9.9.9 (Canary)"
-[ "$(desc)" = "🔗 Default WebUI of OhMyKeymint (open it from that card) · 💤 Inactive · 🟡 RKP-Mfr-Auto-Match not installed · ⬆️ WebUI-update: v9.9.9 (Canary) · ▶️ Action: optional quick health check." ] && echo "ok   linked: one short line, points to the OMK card" || { echo "FAIL linked line: $(desc)"; fail=1; }
+[ "$(desc)" = "🔗 Default WebUI of OhMyKeymint (open it from that card) · 💤 Inactive · 🟡 RKP-Mfr-Auto-Match not installed · ⬆️ WebUI-update: v9.9.9 (Canary)" ] && echo "ok   linked: one short line, points to the OMK card (no Action button in this build)" || { echo "FAIL linked line: $(desc)"; fail=1; }
+: > "$T/adb/modules/omk_control/action.sh"; run
+[ "$(desc)" = "🔗 Default WebUI of OhMyKeymint (open it from that card) · 💤 Inactive · 🟡 RKP-Mfr-Auto-Match not installed · ⬆️ WebUI-update: v9.9.9 (Canary) · ▶️ Action: optional quick health check." ] && echo "ok   built with the Action button: the line mentions it" || { echo "FAIL linked line with action: $(desc)"; fail=1; }
+rm -f "$T/adb/modules/omk_control/action.sh"
 [ ! -e "$T/adb/modules/omk_control/webroot" ] && echo "ok   own card has no webroot while linked" || { echo "FAIL own webroot still there"; fail=1; }
 sh "$T/adb/modules/omk_control/link.sh" off >/dev/null; run
 check "unlinked -> own card back to the separate text" "] WebUI addon for OhMyKeymint."

@@ -1,0 +1,45 @@
+name: Toggle Action button
+
+# Switches the Action button (health check) on the module card on or off for the next builds: flips
+# .github/action-button between "on" and "off", commits it, then starts a CI build so a canary carries the change.
+# The script itself stays in extras/action.sh either way. A hot install of a build without it removes the old copy.
+on:
+  workflow_dispatch:
+    inputs:
+      state:
+        description: "on, off, or flip (the opposite of now)"
+        type: choice
+        default: flip
+        options: [flip, on, off]
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  toggle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Switch it
+        id: sw
+        run: |
+          cur=$(head -n 1 .github/action-button 2>/dev/null); [ "$cur" = on ] || cur=off
+          want="${{ inputs.state }}"
+          if [ "$want" = flip ]; then [ "$cur" = on ] && want=off || want=on; fi
+          echo "now: $cur, wanted: $want"
+          echo "state=$want" >> "$GITHUB_OUTPUT"
+          if [ "$cur" = "$want" ]; then echo "changed=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          printf '%s\n' "$want" > .github/action-button
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/action-button
+          git commit -m "Action button: $want"
+          git push
+          echo "changed=1" >> "$GITHUB_OUTPUT"
+      - name: Build a canary with it
+        if: steps.sw.outputs.changed == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # a push made with this token does not start other workflows, so start the build by hand
+        run: gh workflow run build.yml --ref main -f mode=ci
