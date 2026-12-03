@@ -1735,11 +1735,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // "id=name;id=name" -> [{id, name}]
   const hcList = (arg) => String(arg || '').split(';').filter(Boolean).map((x) => { const i = x.indexOf('='); return { id: x.slice(0, i), name: x.slice(i + 1) }; });
-  // When the WebUI opens (and after a fix) the tests run straight through. "Refresh all" shows them one by one like the
-  // old window did (1 s each, 2.5 s after the StrongBox line). only = n: just that row again (its own ↻ button).
+  // When the WebUI opens (and after a fix) the tests run straight through. "Refresh all" shows them one by one, half a
+  // second each. only = n: just that row again (its own ↻ button).
   async function runHealth(paced, only) {
     if (hcs.running || hcs.rowBusy) return;
-    const step = paced === true ? '1' : '0';
+    const step = paced === true ? '0.5' : '0';
     if (only) return runHealthRow(only);
     hcs.running = true; hcs.pick = null;
     // what was there stays, faded, until its new result comes

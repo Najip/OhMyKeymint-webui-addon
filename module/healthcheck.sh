@@ -74,8 +74,9 @@ STEP_SECS="${HC_STEP:-${OMK_TEST_STEP:-1}}"   # HC_STEP=0: no pause (the Health 
 PACE_NEXT=""
 pace() {
   if [ -n "$HC_CANCEL" ] && [ -f "$HC_CANCEL" ]; then echo ""; echo "Cancelled."; exit 130; fi
-  _s="${PACE_NEXT:-$STEP_SECS}"; PACE_NEXT=""
-  [ "$STEP_SECS" -gt 0 ] 2>/dev/null || return 0
+  # the Health tab (HC_ROWS) keeps an even pace: no longer pause after the StrongBox line there
+  _s="${PACE_NEXT:-$STEP_SECS}"; PACE_NEXT=""; [ -n "$HC_ROWS" ] && _s=$STEP_SECS
+  case "$STEP_SECS" in ''|0|0.0|0.00) return 0 ;; esac
   sleep "$_s" 2>/dev/null || sleep "${_s%%.*}" 2>/dev/null || sleep 1   # whole seconds if half seconds are not supported
   return 0
 }
