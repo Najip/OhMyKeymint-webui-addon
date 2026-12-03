@@ -144,7 +144,13 @@ dl_get() {  # url out [accept]: 0 when the file arrived and is not empty
     rm -f "$2"
     [ -n "$DL_LOG" ] && echo "  trying ${_t##*/}..." >> "$DL_LOG"
     case "$_t" in
-      dex)  _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1) ;;
+      dex)  _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1)
+            # A name lookup can fail once (network just woke up or switched): wait 2 s and try once more.
+            if [ ! -s "$2" ] && printf '%s' "$_e" | grep -q 'UnknownHostException'; then
+              [ -n "$DL_LOG" ] && echo "  dex: name lookup failed, trying again in 2 s..." >> "$DL_LOG"
+              sleep 2; rm -f "$2"
+              _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1)
+            fi ;;
       curl) _e=$(curl -fsSL --connect-timeout 15 --max-time 180 ${3:+-H "Accept: $3"} -o "$2" "$1" 2>&1) ;;
       wget) _e=$(wget -q -T 30 -O "$2" "$1" 2>&1) ;;
       *)    _e=$("$_t" wget -q -T 30 -O "$2" "$1" 2>&1) ;;
