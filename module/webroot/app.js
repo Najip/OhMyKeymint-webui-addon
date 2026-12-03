@@ -160,7 +160,8 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.className = ''; toastCode = ''; }, ms || (code ? 9000 : 3200));
   }
-  const toastErr = (code, msg) => toast(msg, true, 9000, code);
+  // every error toast also goes into the saved log (developer options), so a report shows what the user saw
+  const toastErr = (code, msg) => { noteErr(code + ' ' + msg); toast(msg, true, 9000, code); };
   // ---- Error codes: every failure has one, and each points to its own section of docs/troubleshooting.md.
   const UPD_CODE = { badurl: 'UPD-01', nodownloader: 'UPD-02', nodownload: 'UPD-03', badhash: 'UPD-04', badzip: 'UPD-05', nomanager: 'UPD-06', failed: 'UPD-07' };
   const INS_CODE = { badurl: 'INS-01', nodownloader: 'INS-02', noapi: 'INS-03', noasset: 'INS-04', nodownload: 'INS-05', badzip: 'INS-06', nomanager: 'INS-07', failed: 'INS-08' };
@@ -2273,8 +2274,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const stamp1 = lib[item.slot].filter((x) => x.hash === curHash || x === item).map((x) => q(DIR[item.slot] + '/' + x.name));
       if (stamp1.length) await sh('touch ' + stamp1.join(' '));
       fresh = { slot: item.slot, name: item.name };
-      const r = await atomicReplace(SLOT[item.slot].path, 'cat ' + q(DIR[item.slot] + '/' + item.name));
-      if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r, item.slot === 'sb' ? 'StrongBox' : 'TEE') })); await loadLib(); return; }
+      const dest = SLOT[item.slot].path;
+      const r = await atomicReplace(dest, 'cat ' + q(DIR[item.slot] + '/' + item.name));
+      if (!r.ok) {
+        // The shell can report a failure although the new file is already in place (seen on a phone: an error with no
+        // text, while the keybox had changed). What counts is the file: when it is the chosen keybox, it worked.
+        const chk = await sh('sha256sum ' + q(dest) + ' 2>/dev/null | cut -d" " -f1');
+        if ((chk.out || '').trim() === item.hash) noteErr('KBX-01 ignored: ' + errOf(r) + ' (out: ' + String(r.out || '').trim().slice(0, 200) + '), but ' + dest + ' is the chosen keybox');
+        else { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r, item.slot === 'sb' ? 'StrongBox' : 'TEE') })); await loadLib(); return; }
+      }
       toast(doneMsg || t('keybox.installed'));
       await loadLib();
       afterKeyboxChange();
