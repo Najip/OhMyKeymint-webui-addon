@@ -2095,7 +2095,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
       case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
       case 'guard-fix': b.push(dis(confirmBtn(t('hc.fix.guard'), 'btn small primary', () => hcFix('guard-fix', 'hc.done.guard', [12])))); break;
-      case 'sbh-ui': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('settings', 'sb-card') }, t('hc.fix.sbh'))); break;
+      case 'sbh-ui': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('strongbox', 'sb-card') }, t('hc.fix.sbh'))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }
@@ -3256,6 +3256,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return card;
   }
 
+  function tabStrongbox() {
+    const wrap = h('div');
+    wrap.appendChild(h('div', { class: 'page-title' }, t('tab.strongbox')));
+    wrap.appendChild(h('p', { class: 'note' }, t('sb.tabIntro')));
+    wrap.appendChild(strongboxCard());
+    wrap.appendChild(h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, t('sb.why.title')),
+      h('p', { class: 'note' }, t('sb.why.body'))));
+    return wrap;
+  }
+
   function tabSettings() {
     const wrap = h('div');
 
@@ -3294,7 +3305,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'setting-desc' }, t('settings.themeDesc')), themeGrid));
 
     wrap.appendChild(updateCard());
-    wrap.appendChild(strongboxCard());
     wrap.appendChild(debugCard());
 
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.linksCard')),
@@ -3364,7 +3374,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   // ---------- shell ----------
   const TABS = [
-    ['main', tabMain], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
+    ['main', tabMain], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['strongbox', tabStrongbox], ['trust', tabTrust], ['device', tabDevice],
     ['filter', tabFilter], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
   ];
   let active = 'main';
