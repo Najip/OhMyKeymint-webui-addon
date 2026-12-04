@@ -122,6 +122,15 @@ status(){
     [ -f "$_f" ] && grep -qi strongbox "$_f" 2>/dev/null && _v=yes; done
   echo "CHECK_VINTF=$_v"
   _sc=$(service check "$SB_SVC" 2>/dev/null); case "$_sc" in *": found"*) echo "CHECK_SVC=yes";; *": not found"*) echo "CHECK_SVC=no";; *) echo "CHECK_SVC=?";; esac
+  # Does this device have StrongBox hardware AT ALL (regardless of whether it is currently hidden)?
+  # Live checks catch it when nothing is hidden; the captured originals catch it when it already is.
+  # If both say no, the device has no StrongBox - the Hide feature is pointless and stock OMK is fine.
+  _hs=no
+  [ "$_v" = yes ] && _hs=yes
+  case "$_sc" in *": found"*) _hs=yes;; esac
+  [ "$_hs" = no ] && pm list features 2>/dev/null | grep -qi "feature:$FEAT" && _hs=yes
+  [ "$_hs" = no ] && [ -n "$(find "$ORIG" -type f -name '*.xml' 2>/dev/null | head -n1)" ] && _hs=yes
+  echo "HAS_STRONGBOX=$_hs"
 }
 
 case "$1" in

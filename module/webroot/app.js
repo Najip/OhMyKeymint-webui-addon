@@ -53,6 +53,7 @@
   const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
+  const SBH_SH = '/data/adb/modules/omk_control/sbhide.sh';
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
 
   // ---------- shell bridge ----------
@@ -2683,6 +2684,78 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     document.querySelectorAll('[data-i18n]').forEach((n) => { n.textContent = t(n.getAttribute('data-i18n')); });
   }
 
+  // Hide StrongBox: drives all four of Duck's StrongBox checks from this module - overlay for the
+  // feature flag and VINTF (1-2), HAL stop after boot (3), OMK's mask_strongbox_feature (4). Applying
+  // stages everything; one reboot makes it live (no live keystore2 restart, so biometric stays clean).
+  function strongboxCard() {
+    const sw = h('input', { type: 'checkbox' });
+    const applyBtn = h('button', { class: 'btn primary', disabled: 'disabled' }, t('sb.apply'));
+    const reboot = confirmBtn(t('btn.rebootNow'), 'btn primary', () => sh('reboot'));
+    const rebootRow = h('div', { class: 'note warn', style: 'display:none' },
+      h('div', {}, t('sb.rebootHint')), h('div', { class: 'actions' }, reboot));
+    const noSbNote = h('p', { class: 'note', style: 'display:none' }, t('sb.noStrongbox'));
+    const checks = h('div');
+    const ovSw = h('input', { type: 'checkbox' });
+    const halSw = h('input', { type: 'checkbox' });
+    const adv = h('div', { class: 'dev-box', style: 'display:none' },
+      h('div', { class: 'setting-title' }, t('sb.adv.title')),
+      h('small', { class: 'dim' }, t('sb.adv.desc')),
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, t('sb.adv.overlay')), h('small', {}, t('sb.adv.overlayDesc'))),
+        h('label', { class: 'switch' }, ovSw, h('span', { class: 'slider' }))),
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, t('sb.adv.hal')), h('small', {}, t('sb.adv.halDesc'))),
+        h('label', { class: 'switch' }, halSw, h('span', { class: 'slider' }))));
+    let advOpen = false;
+    const advBtn = h('button', { class: 'btn', onclick: () => { advOpen = !advOpen; adv.style.display = advOpen ? '' : 'none'; advBtn.textContent = t(advOpen ? 'sb.adv.hide' : 'sb.adv.show'); } }, t('sb.adv.show'));
+
+    const row = (labelKey, hidden, unknown) => h('div', { class: 'setting-row' },
+      h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, t(labelKey))),
+      h('span', { class: 'tag ' + (unknown ? '' : (hidden ? 'ok' : 'bad')) }, t(unknown ? 'sb.unknown' : (hidden ? 'sb.hidden' : 'sb.shown'))));
+
+    const load = async () => {
+      const r = await sh('sh ' + q(SBH_SH) + ' status');
+      const st = {}; (r.out || '').split('\n').forEach((l) => { const m = /^([A-Z_]+)=(.*)$/.exec(l.trim()); if (m) st[m[1]] = m[2]; });
+      const noSb = st.HAS_STRONGBOX === 'no';
+      noSbNote.style.display = noSb ? '' : 'none';
+      checks.style.display = noSb ? 'none' : '';
+      sw.checked = st.HIDE === '1';
+      sw.disabled = noSb;
+      ovSw.checked = st.OVERLAY_CFG !== '0';
+      halSw.checked = st.KILLHAL !== '0';
+      checks.innerHTML = '';
+      checks.appendChild(row('sb.check.pm', st.CHECK_PM === 'no'));
+      checks.appendChild(row('sb.check.vintf', st.CHECK_VINTF === 'no'));
+      checks.appendChild(row('sb.check.svc', st.CHECK_SVC === 'no', st.CHECK_SVC !== 'no' && st.CHECK_SVC !== 'yes'));
+      checks.appendChild(row('sb.check.ks2', st.MASKFLAG === 'yes', st.MASKFLAG !== 'yes'));
+      applyBtn.disabled = noSb;
+    };
+    sw.addEventListener('change', () => { applyBtn.disabled = false; });
+    applyBtn.addEventListener('click', async () => {
+      applyBtn.disabled = true;
+      const r = await sh('sh ' + q(SBH_SH) + ' ' + (sw.checked ? 'apply' : 'revert'));
+      await load();
+      if (r.ok) { rebootRow.style.display = ''; toast(t('sb.applied')); } else { toast(t('sb.failed'), true); }
+      applyBtn.disabled = false;
+    });
+    ovSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set overlay ' + (ovSw.checked ? 1 : 0)); toast(t('sb.saved')); });
+    halSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set killhal ' + (halSw.checked ? 1 : 0)); toast(t('sb.saved')); });
+
+    load();
+    return h('div', { class: 'card keep-active' },
+      h('div', { class: 'card-title' }, t('sb.title')),
+      h('div', { class: 'setting-desc' }, t('sb.desc')),
+      noSbNote,
+      checks,
+      h('p', { class: 'note' }, t('sb.confirmNote')),
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('sb.hide')), h('small', {}, t('sb.hideDesc'))),
+        h('label', { class: 'switch' }, sw, h('span', { class: 'slider' }))),
+      h('div', { class: 'actions' }, applyBtn, advBtn),
+      rebootRow,
+      adv);
+  }
+
   function tabSettings() {
     const wrap = h('div');
 
@@ -2719,6 +2792,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'setting-desc' }, t('settings.themeDesc')), themeGrid));
 
     wrap.appendChild(updateCard());
+    wrap.appendChild(strongboxCard());
     wrap.appendChild(debugCard());
 
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.linksCard')),
