@@ -17,7 +17,10 @@
 #                         (fork / unverified), or OMK runs but config.toml cannot be read
 # OMK_REASON: fork | unverified | noconfig | disabled | stopped | "" (details for inactive / error)
 # MFR_STATE:  installed | disabled | pending | missing   RKP-Mfr-Auto-Match (recommended pair), module.prop id rkp_mfr_auto
-#             disabled: installed, but switched off in the module manager (its disable flag), so it does not run
+#             | error   installed: switched on and working (shown as Connected); disabled: switched off in the module
+#             manager (its disable flag), so it does not run; error: switched on but not working, see MFR_ERROR
+# MFR_ERROR:  fork (not Najip's module: another update source) | files (its boot script is missing) |
+#             notrun (it did not run at this boot: its last.log is older than the boot) | zygisk (it ran, but no Zygisk)
 #
 # Official identity (template/module.prop upstream): id oh_my_keymint, author "James Clef",
 # updateJson under raw.githubusercontent.com/qwq233/OhMyKeymint/. A fork keeps the id but
@@ -96,6 +99,22 @@ elif [ -f "$MFR_LIVE/module.prop" ] && [ ! -f "$MFR_LIVE/remove" ]; then
   [ -f "$MFR_LIVE/disable" ] && mfr="disabled"
 fi
 if [ -n "$mfr_file" ]; then mfr_version=$(prop version "$mfr_file"); mfr_code=$(prop versionCode "$mfr_file"); mfr_uj=$(prop updateJson "$mfr_file"); fi
+# Switched on: is it really working? Its boot script rewrites last.log at every boot (also when it has nothing to do).
+mfr_err=""
+if [ "$mfr" = installed ]; then
+  case "$(printf '%s' "$mfr_uj" | tr 'A-Z' 'a-z')" in
+    https://raw.githubusercontent.com/najip/rkp-mfr-auto-match/*) ;;
+    *) mfr_err=fork ;;
+  esac
+  if [ -z "$mfr_err" ] && [ ! -f "$MFR_LIVE/post-fs-data.sh" ]; then mfr_err=files; fi
+  if [ -z "$mfr_err" ]; then
+    btime="${OMK_TEST_BTIME:-$(sed -n 's/^btime //p' /proc/stat 2>/dev/null)}"
+    lt=$(stat -c %Y "$MFR_LIVE/last.log" 2>/dev/null)
+    if [ -z "$lt" ] || { [ -n "$btime" ] && [ "$lt" -lt "$btime" ]; }; then mfr_err=notrun
+    else case "$(head -n 1 "$MFR_LIVE/last.log" 2>/dev/null)" in "Zygisk backend missing"*) mfr_err=zygisk ;; esac; fi
+  fi
+  [ -n "$mfr_err" ] && mfr="error"
+fi
 
 echo "OMK_STATE=$state"
 echo "OMK_SOURCE=$source"
@@ -112,4 +131,5 @@ echo "MFR_STATE=$mfr"
 echo "MFR_VERSION=$mfr_version"
 echo "MFR_VERSION_CODE=$mfr_code"
 echo "MFR_UPDATE_JSON=$mfr_uj"
+echo "MFR_ERROR=$mfr_err"
 exit 0

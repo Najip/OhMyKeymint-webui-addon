@@ -346,7 +346,7 @@
       const m = kvOf(o.out);
       state.omk = { status: m.OMK_STATUS || 'missing', reason: m.OMK_REASON || '', version: m.OMK_VERSION || '?', author: m.OMK_AUTHOR || '?',
         running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
-        mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0 };
+        mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', mfrErr: m.MFR_ERROR || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0 };
     }
     // Whose WebUI opens from the OhMyKeymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
     state.link = null;
@@ -1115,26 +1115,40 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     else toast(sl.newer ? t('omk.update.newer', { tag: sl.tag }) : sl.comparable ? t('upd.current.' + updChannel()) : t('omk.update.unknown', { tag: sl.tag }));
   }
 
-  // Recommended pair: RKP-Mfr-Auto-Match. "Connected" only when it is installed and switched on (it runs); switched off in
-  // the module manager it shows "Disabled" (it does nothing then); yellow when it is not installed.
+  // Recommended pair: RKP-Mfr-Auto-Match (omk_check.sh). Five states:
+  //   installed  switched on and it ran at this boot  -> "Connected" (green)
+  //   disabled   switched off in the module manager   -> "Installed, switched off" (grey), with how to switch it on
+  //   pending    just installed, starts after a reboot
+  //   error      switched on but not working (mfrErr: fork | files | notrun | zygisk) -> red, with the reason; a module
+  //              that is not the original or misses files can be installed again from here
+  //   missing    not installed -> a quiet grey "optional" pill, what the pair adds, and a plain (not highlighted)
+  //              Install button: it is a suggestion, OMK works without it
   function recommendedCard() {
     const o = state.omk;
-    const on = o.mfr === 'installed', off = o.mfr === 'disabled';
-    const have = on || o.mfr === 'pending';
-    const label = on ? t('rec.connected', { version: o.mfrVersion || '?' }) : off ? t('rec.disabled', { version: o.mfrVersion || '?' })
-      : o.mfr === 'pending' ? t('rec.pending') : t('rec.missing');
-    const icon = on ? '\uD83D\uDD17 ' : off ? '\u23F8\uFE0F ' : have ? '\uD83D\uDFE2 ' : '\uD83D\uDFE1 ';
+    const st = o.mfr, ver = o.mfrVersion || '?';
+    const have = st === 'installed' || st === 'pending';
+    const err = st === 'error' ? (o.mfrErr || 'notrun') : '';
+    const pill = {
+      installed: ['ok', '\uD83D\uDD17 ' + t('rec.connected', { version: ver })],
+      pending: ['ok', '\uD83D\uDFE2 ' + t('rec.pending')],
+      disabled: ['info', '\u23F8\uFE0F ' + t('rec.disabled', { version: ver })],
+      error: ['bad', '\u26A0\uFE0F ' + t('rec.error', { version: ver })],
+    }[st] || ['info', t('rec.missing')];
+    const canInstall = st === 'missing' || err === 'fork' || err === 'files';
+    const installBtn = canInstall ? h('div', { class: 'actions' }, h('button', { class: 'btn', disabled: teeUi.busy ? 'disabled' : null, onclick: () => teeRun('rkp', 'rec.done') },
+      teeUi.busy ? t('tee.working') : t(st === 'missing' ? 'rec.install' : 'rec.reinstall'))) : null;
     return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('rec.title')),
       h('div', { class: 'rec-row' },
         h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, 'RKP-Mfr-Auto-Match'), h('small', {}, t('rec.mfr.desc'))),
-        h('span', { class: 'pill ' + (have ? 'ok' : off ? 'info' : 'warn') }, icon + label)),
-      h('div', { class: 'rec-pair' }, h('small', { class: 'rec-pair-title' }, t(have ? 'rec.pairOn' : 'rec.pairOff')),
+        h('span', { class: 'pill ' + pill[0] }, pill[1])),
+      st === 'disabled' ? h('p', { class: 'note' }, t('rec.disabledNote')) : null,
+      err ? h('p', { class: 'note warn' }, t('rec.err.' + err)) : null,
+      h('div', { class: 'rec-pair' }, h('small', { class: 'rec-pair-title' }, t(st === 'installed' ? 'rec.pairOn' : 'rec.pairOff')),
         h('ul', {}, h('li', {}, t('rec.pair.1')), h('li', {}, t('rec.pair.2')), h('li', {}, t('rec.pair.3')))),
       h('p', { class: 'note' }, t('rec.optional')),
-      off ? h('p', { class: 'note warn' }, t('rec.disabledNote')) : null,
-      have || off ? null : h('div', { class: 'actions' }, h('button', { class: 'btn primary', disabled: teeUi.busy ? 'disabled' : null, onclick: () => teeRun('rkp', 'rec.done') }, teeUi.busy ? t('tee.working') : t('rec.install'))),
-      have || off ? null : h('p', { class: 'note' }, t('rec.note')));
+      installBtn,
+      canInstall ? h('p', { class: 'dim small-label' }, t('rec.note')) : null);
   }
 
   // Play Integrity provider health: which module, whether it is on, whether a restart is still needed, Zygisk.

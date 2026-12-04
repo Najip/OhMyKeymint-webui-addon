@@ -52,8 +52,17 @@ mk; put "$T/adb/modules/oh_my_keymint" "James Clef" ""; expect_status "no update
 # ----- recommended pair
 mfr_expect() { m=$(field MFR_STATE); v=$(field MFR_VERSION); if [ "$m" = "$2" ] && [ "$v" = "$3" ]; then echo "ok   mfr: $1 -> $m $v"; else echo "FAIL mfr $1: got $m $v, wanted $2 $3"; fail=1; fi; }
 mk; mfr_expect "not installed" missing ""
-mk; mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; mfr_expect "installed" installed v0.4.0
-mk; mkdir -p "$T/adb/modules_update/rkp_mfr_auto"; echo "version=v0.5.0" > "$T/adb/modules_update/rkp_mfr_auto/module.prop"; mfr_expect "just installed" pending v0.5.0
-mk; mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; touch "$T/adb/modules/rkp_mfr_auto/remove"; mfr_expect "scheduled for removal" missing ""
-mk; mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; touch "$T/adb/modules/rkp_mfr_auto/disable"; mfr_expect "switched off in the manager" disabled v0.4.0
+rkp() { mk; RKPD="$T/adb/modules/rkp_mfr_auto"; mkdir -p "$RKPD"; printf 'version=v0.4.0\nupdateJson=%s\n' "${1:-https://raw.githubusercontent.com/Najip/RKP-Mfr-Auto-Match/main/update.json}" > "$RKPD/module.prop"; : > "$RKPD/post-fs-data.sh"; echo "Zygisk (ReZygisk): mfr=Google" > "$RKPD/last.log"; }
+export OMK_TEST_BTIME=1
+rkp; mfr_expect "installed, ran this boot" installed v0.4.0
+rkp; touch "$RKPD/disable"; mfr_expect "switched off in the manager" disabled v0.4.0
+mkdir -p "$T/adb/modules_update/rkp_mfr_auto"; echo "version=v0.5.0" > "$T/adb/modules_update/rkp_mfr_auto/module.prop"; mfr_expect "just installed" pending v0.5.0
+rkp; touch "$RKPD/remove"; mfr_expect "scheduled for removal" missing ""
+err_expect() { m=$(field MFR_STATE); e=$(field MFR_ERROR); if [ "$m" = error ] && [ "$e" = "$2" ]; then echo "ok   mfr error: $1 -> $e"; else echo "FAIL mfr error $1: got $m/$e, wanted error/$2"; fail=1; fi; }
+rkp "https://example.com/u.json"; err_expect "another update source" fork
+rkp; rm -f "$RKPD/post-fs-data.sh"; err_expect "boot script missing" files
+rkp; rm -f "$RKPD/last.log"; err_expect "never ran" notrun
+rkp; OMK_TEST_BTIME=$(( $(date +%s) + 100 )); export OMK_TEST_BTIME; err_expect "log older than the boot" notrun; OMK_TEST_BTIME=1
+rkp; echo "Zygisk backend missing; install ReZygisk" > "$RKPD/last.log"; err_expect "no Zygisk" zygisk
+rkp; touch "$RKPD/disable"; rm -f "$RKPD/last.log"; mfr_expect "switched off is never an error" disabled v0.4.0
 exit $fail
