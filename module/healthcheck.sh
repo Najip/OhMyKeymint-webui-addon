@@ -145,8 +145,9 @@ st=$(kv OMK_STATE "$OMK"); status=$(kv OMK_STATUS "$OMK"); reason=$(kv OMK_REASO
 if want 1; then
 case "$st" in
   ok)         R omk.ok - "$(clean "$ver")"; ok "OhMyKeymint $ver is installed (original by qwq233)" ;;
-  unverified) R omk.unverified - "$(clean "$ver")"; wrn "OhMyKeymint $ver is installed, but it has no update link to check it is the original" ;;
-  fork)       R omk.fork - "$(clean "$ver")"; wrn "An OhMyKeymint fork is installed ($ver); this addon is made for the original" ;;
+  # a fork (or an unverifiable OMK) is a variant of OMK, not a problem: information only
+  unverified) R omk.unverified - "$(clean "$ver")"; info "OhMyKeymint $ver is installed, but it has no update link to check it is the original" ;;
+  fork)       R omk.fork - "$(clean "$ver")"; info "An OhMyKeymint fork is installed ($ver): fine to use; this addon is made for the original" ;;
   *)          R omk.missing omk-install; bad HC-01 "OhMyKeymint is not installed (install it from the Main tab)" ;;
 esac
 

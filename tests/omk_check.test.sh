@@ -46,8 +46,8 @@ mk; live; withcfg; expect_status "installed, daemon stopped" inactive stopped
 mk; live; running; withcfg; touch "$T/adb/modules/oh_my_keymint/disable"; expect_status "disabled in the manager" inactive disabled
 mk; live; running; expect_status "running but config.toml unreadable" error noconfig
 mk; put "$T/adb/modules_update/oh_my_keymint" "James Clef" "$OFF"; expect_status "just installed" restart ""
-mk; put "$T/adb/modules/oh_my_keymint" "x,y" "$FORK"; expect_status "fork" error fork
-mk; put "$T/adb/modules/oh_my_keymint" "James Clef" ""; expect_status "no update link" error unverified
+mk; put "$T/adb/modules/oh_my_keymint" "x,y" "$FORK"; expect_status "fork: a variant, not an error" inactive stopped
+mk; put "$T/adb/modules/oh_my_keymint" "James Clef" ""; expect_status "no update link: not an error either" inactive stopped
 
 # ----- recommended pair
 mfr_expect() { m=$(field MFR_STATE); v=$(field MFR_VERSION); if [ "$m" = "$2" ] && [ "$v" = "$3" ]; then echo "ok   mfr: $1 -> $m $v"; else echo "FAIL mfr $1: got $m $v, wanted $2 $3"; fail=1; fi; }

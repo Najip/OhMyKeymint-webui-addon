@@ -13,9 +13,11 @@
 #             restart     just installed, starts after the next reboot     (emoji arrows)
 #             inactive    installed and genuine, but not running           (emoji zzz): stopped or disabled
 #             missing     no OMK found                                     (emoji magnifier)
-#             error       something is wrong                               (emoji warning): not the original
-#                         (fork / unverified), or OMK runs but config.toml cannot be read
-# OMK_REASON: fork | unverified | noconfig | disabled | stopped | "" (details for inactive / error)
+#             error       something is wrong                               (emoji warning): OMK runs but
+#                         config.toml cannot be read
+#             A fork (or an OMK that cannot be verified) gets the same status words as the original: it is a
+#             variant of OMK, not an error. OMK_STATE says which one it is.
+# OMK_REASON: noconfig | disabled | stopped | "" (details for inactive / error)
 # MFR_STATE:  installed | disabled | pending | missing   RKP-Mfr-Auto-Match (recommended pair), module.prop id rkp_mfr_auto
 #             | error   installed: switched on and working (shown as Connected); disabled: switched off in the module
 #             manager (its disable flag), so it does not run; error: switched on but not working, see MFR_ERROR
@@ -78,8 +80,7 @@ cfgfile=0
 status="missing"; reason=""
 case "$state" in
   missing) status="missing" ;;
-  fork|unverified) status="error"; reason="$state" ;;
-  ok)
+  ok|fork|unverified)
     if [ "$source" = "pending" ]; then status="restart"
     elif [ "$disabled" = "1" ]; then status="inactive"; reason="disabled"
     elif [ "$running" = "0" ]; then status="inactive"; reason="stopped"

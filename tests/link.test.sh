@@ -62,12 +62,26 @@ L on >/dev/null; rm -rf "$TA"
 L off >/dev/null
 chk "TA gone -> card ends up with no webroot" '[ ! -e "$OMK/webroot" ] && [ ! -L "$OMK/webroot" ]'
 
-# --- OMK ships a real webroot folder
+# --- OMK ships its own WebUI (a real webroot folder with index.html, e.g. the ITxiao6666 fork): never taken over
 mkdir -p "$OMK/webroot"; echo "<html>omk</html>" > "$OMK/webroot/index.html"
-chk "real folder detected" '[ "$(val "$(L status)" LINK_KIND)" = dir ]'
+chk "own WebUI detected" '[ "$(val "$(L status)" LINK_KIND)" = dir ] && [ "$(val "$(L status)" LINK_OWN)" = 1 ]'
+chk "on refuses (ownweb), its WebUI stays, ours stays on our card" '[ "$(val "$(L on)" LINK_RESULT)" = ownweb ] && [ -d "$OMK/webroot" ] && [ ! -L "$OMK/webroot" ] && grep -q omk "$OMK/webroot/index.html" && [ -f "$OURS/webroot/index.html" ]'
+echo 1 > "$T/adb/omk_control/link_omk"; L sync >/dev/null
+chk "sync with the wish to link still leaves it alone" '[ ! -L "$OMK/webroot" ] && grep -q omk "$OMK/webroot/index.html" && [ -f "$OURS/webroot/index.html" ]'
+# taken over by an older version: the folder was put aside and ours linked
+mkdir -p "$T/adb/omk_control/link"; mv "$OMK/webroot" "$T/adb/omk_control/link/orig_dir"; echo dir > "$T/adb/omk_control/link/orig_kind"
+mv "$OURS/webroot" "$OURS/webui"; ln -s "$OURS/webui" "$OMK/webroot"
+chk "taken over before: status says hidden" '[ "$(val "$(L status)" LINK_OWN)" = hidden ]'
+L sync >/dev/null
+chk "sync gives its WebUI back, ours back on our card, wish kept" '[ -d "$OMK/webroot" ] && [ ! -L "$OMK/webroot" ] && grep -q omk "$OMK/webroot/index.html" && [ -f "$OURS/webroot/index.html" ] && [ ! -e "$OURS/webui" ] && [ "$(cat "$T/adb/omk_control/link_omk")" = 1 ]'
+rm -rf "$OMK/webroot"; L sync >/dev/null
+chk "back to an OMK without a WebUI: the wish links ours again" '[ -L "$OMK/webroot" ] && grep -q ours "$OMK/webroot/index.html"'
+L off >/dev/null; rm -rf "$OMK/webroot"
+# a real folder without index.html is not a WebUI: it can still be put aside and comes back with off
+mkdir -p "$OMK/webroot"; echo x > "$OMK/webroot/readme"
 L on >/dev/null
-chk "real folder moved aside, ours linked" '[ -L "$OMK/webroot" ] && grep -q ours "$OMK/webroot/index.html"'
-chk "off moves the original folder back" 'L off >/dev/null; [ -d "$OMK/webroot" ] && [ ! -L "$OMK/webroot" ] && grep -q omk "$OMK/webroot/index.html"'
+chk "folder without a WebUI moved aside, ours linked" '[ -L "$OMK/webroot" ] && grep -q ours "$OMK/webroot/index.html"'
+chk "off moves that folder back" 'L off >/dev/null; [ -d "$OMK/webroot" ] && [ ! -L "$OMK/webroot" ] && [ -f "$OMK/webroot/readme" ]'
 rm -rf "$OMK/webroot"
 
 # --- guards

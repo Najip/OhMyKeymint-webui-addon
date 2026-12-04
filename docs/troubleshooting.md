@@ -83,6 +83,8 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 ### LNK-03
 **Another WebUI is on the Oh My Keymint card and could not be moved aside.** Usually Tricky Addon's. Switch the link off and on again; if it stays, reboot and try again.
 
+When the Oh My Keymint module brings its own WebUI (some forks do, e.g. the ITxiao6666 variant), that WebUI is never moved aside: its card keeps it and this WebUI stays on its own card. That is on purpose, not an error. An older version of this addon that had taken it over gives it back when this WebUI opens or at the next boot.
+
 ### LNK-04
 **Linking failed.** Something refused to change the card (often a manager that was installing at the same time). Reboot and try again.
 

@@ -205,7 +205,7 @@
   // ---- Error codes: every failure has one, and each points to its own section of docs/troubleshooting.md.
   const UPD_CODE = { badurl: 'UPD-01', nodownloader: 'UPD-02', nodownload: 'UPD-03', badhash: 'UPD-04', badzip: 'UPD-05', nomanager: 'UPD-06', failed: 'UPD-07' };
   const INS_CODE = { badurl: 'INS-01', nodownloader: 'INS-02', noapi: 'INS-03', noasset: 'INS-04', nodownload: 'INS-05', badzip: 'INS-06', nomanager: 'INS-07', failed: 'INS-08' };
-  const LNK_CODE = { noomk: 'LNK-01', noweb: 'LNK-02', blocked: 'LNK-03', failed: 'LNK-04' };
+  const LNK_CODE = { noomk: 'LNK-01', noweb: 'LNK-02', blocked: 'LNK-03', ownweb: 'LNK-03', failed: 'LNK-04' };
   // Where each code's help is: problems of Oh My Keymint itself open OMK's own FAQ (by qwq233); everything about this
   // WebUI opens our troubleshooting page (docs/troubleshooting.md, in Chinese when the WebUI is). Our page lists every
   // code too, with the same outside links.
@@ -346,14 +346,15 @@
       const m = kvOf(o.out);
       state.omk = { status: m.OMK_STATUS || 'missing', reason: m.OMK_REASON || '', version: m.OMK_VERSION || '?', author: m.OMK_AUTHOR || '?',
         running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
-        mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', mfrErr: m.MFR_ERROR || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0 };
+        variant: m.OMK_STATE || 'ok', mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', mfrErr: m.MFR_ERROR || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0 };
     }
     // Whose WebUI opens from the OhMyKeymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
     state.link = null;
     if (lk.ok && /^LINK_OMK=/m.test(lk.out)) {
       const m = kvOf(lk.out);
       state.link = { omk: m.LINK_OMK === 'present', kind: m.LINK_KIND || 'none', want: m.LINK_WANT === '1',
-        ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' }, selfRemoving: m.SELF_STATE === 'removing' };
+        ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' }, selfRemoving: m.SELF_STATE === 'removing',
+        own: m.LINK_OWN === '1', ownHidden: m.LINK_OWN === 'hidden' };
     }
   }
 
@@ -977,7 +978,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const rows = [[t('omk.row.module'), 'OhMyKeymint', false]];
     if (present) {
       rows.push([t('omk.row.version'), o.version, false]);
-      rows.push([t('omk.row.author'), o.author, st === 'error' && (o.reason === 'fork')]);
+      rows.push([t('omk.row.author'), o.author, false]);
       rows.push([t('omk.row.daemon'), st === 'restart' ? t('omk.pending') : yes(o.running), st !== 'restart' && !o.running]);
       rows.push([t('omk.row.config'), st === 'restart' ? t('omk.pending') : yes(state.cfgOk), st !== 'restart' && !state.cfgOk]);
     }
@@ -986,7 +987,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       ...rows.map((r) => h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, r[0]), h('span', { class: 'info-v' + (r[2] ? ' bad' : '') }, r[1]))));
 
     const actions = h('div', { class: 'actions' });
-    if (st === 'missing' || (st === 'error' && (o.reason === 'fork' || o.reason === 'unverified'))) {
+    if (st === 'missing') {
       actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(OMK_RELEASES) }, t('omk.install')));
     }
     if (st === 'restart') actions.appendChild(confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); }));
@@ -996,7 +997,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
     if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
-    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, actions);
+    // a fork (or an OMK that cannot be verified) is a variant of OMK, not an error: a quiet note says so
+    const variantNote = present && (o.variant === 'fork' || o.variant === 'unverified')
+      ? h('p', { class: 'note' }, t(o.variant === 'fork' ? 'omk.forkNote' : 'omk.unverifiedNote', { author: o.author || '?' })) : null;
+    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, variantNote, actions);
   }
 
   // Rewrites the description shown in the module manager (module/status.sh).
@@ -1212,7 +1216,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const o = state.omk, others = (state.tee || []).filter((x) => x.on);
     const noOmk = o.status === 'missing';
     if (!noOmk && !others.length) return null;                                   // nothing to decide
-    if (!noOmk && (o.reason === 'fork' || o.reason === 'unverified')) return null;  // not the original: not our call
     if (!noOmk && o.reason === 'disabled') return null;                            // the user runs the other one on purpose
     const rows = [];
     (state.tee || []).forEach((x) => rows.push(h('div', { class: 'rec-row' },
@@ -1237,16 +1240,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('p', { class: 'note' }, t('tee.note')));
   }
 
-  // ---- Startup check: only the original Oh My Keymint by qwq233 may be active. Another keystore engine (Tricky Store,
-  // TEESimulator, an OMK copy under another id), a keybox module, or an OMK that is not the original counts as a conflict.
+  // ---- Startup check: Oh My Keymint must be the only keystore engine. Another engine (Tricky Store, TEESimulator, an OMK
+  // copy under another id) or a keybox module counts as a conflict. A fork of OMK in OMK's own place (the ITxiao6666
+  // variant, ...) is OMK and never a conflict.
   // While there is one, the WebUI still opens, but everything that edits OMK is locked (like before OMK's first start);
   // the Main tab shows a red card with what to switch off. Not while OMK is missing: the injector card offers to install
   // it then (switching the other one off alone would leave none).
   function conflicts() {
     if (state.loading.tee || !state.omk || state.omk.status === 'missing') return [];
     const out = [];
-    const o = state.omk;
-    if (o.reason === 'fork' || o.reason === 'unverified') out.push({ kind: 'fork', id: 'oh_my_keymint', name: t('conflict.forkName', { version: o.version || '?' }), version: '' });
     (state.tee || []).filter((x) => x.on).forEach((x) => out.push(Object.assign({ kind: 'engine' }, x)));
     (state.kbMods || []).filter((x) => x.on).forEach((x) => out.push(Object.assign({ kind: 'keybox' }, x)));
     return out;
@@ -1255,12 +1257,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function conflictCard() {
     const list = conflicts();
     if (!list.length) return null;
-    // The fix lives in the Health check (switch off, with Undo and one Reboot for all). Only an OMK that is not the
-    // original has its own button here: the Health check does not install anything.
+    // The fix lives in the Health check (switch off, with Undo and one Reboot for all).
     const rows = list.map((x) => h('div', { class: 'rec-row' },
-      h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, x.name), h('small', {}, t('conflict.kind.' + x.kind) + (x.version ? ' \u00B7 ' + x.version : ''))),
-      x.kind === 'fork' ? confirmBtn(teeUi.busy ? t('tee.working') : t('conflict.installOriginal'), 'btn small primary', () => teeRun('replace', 'tee.done.replace')) : null));
-    const toHealth = list.some((x) => x.kind !== 'fork') ? h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('health') }, t('conflict.toHealth'))) : null;
+      h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, x.name), h('small', {}, t('conflict.kind.' + x.kind) + (x.version ? ' \u00B7 ' + x.version : '')))));
+    const toHealth = h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('health') }, t('conflict.toHealth')));
     return h('div', { class: 'card keep-active conflict-card', role: 'alert' },
       h('div', { class: 'card-title' }, t('conflict.cardTitle')),
       h('p', { class: 'note' }, t('conflict.desc')),
@@ -1328,9 +1328,21 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   // Which WebUI opens from the OhMyKeymint card. Ours can be linked there (link.sh), which also puts Tricky Addon's link
   // (or whatever was there) back when it is switched off or this module is uninstalled.
+  let ownGiveback = false;
   function linkCard() {
     const l = state.link;
     if (!l || !l.omk) return null;
+    // OMK's own WebUI was put aside by an older version: give it back now (once per session), then redraw
+    if (l.ownHidden && !ownGiveback) {
+      ownGiveback = true;
+      bg(sh('sh ' + q(LINK_SH) + ' sync').then(() => loadAll()).then(() => { render(); toast(t('link.ownBack')); }));
+    }
+    // This OMK ships its own WebUI (some forks do): its card keeps it, this WebUI stays on its own card. No switch.
+    if (l.own || l.ownHidden) {
+      return h('div', { class: 'card keep-active' },
+        h('div', { class: 'card-title' }, t('link.title')),
+        h('p', { class: 'note' }, t('link.ownNote')));
+    }
     const ours = l.kind === 'ours';
     const run = async (cmd, okMsg) => {
       const r = await sh('sh ' + q(LINK_SH) + ' ' + cmd);
