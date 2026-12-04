@@ -268,6 +268,9 @@ else
   cp -f "$MODPATH/omk_check.sh" "$LIVE_DIR/omk_check.sh"
   cp -f "$MODPATH/status.sh" "$LIVE_DIR/status.sh"
   cp -f "$MODPATH/service.sh" "$LIVE_DIR/service.sh"
+  [ -f "$MODPATH/post-fs-data.sh" ] && cp -f "$MODPATH/post-fs-data.sh" "$LIVE_DIR/post-fs-data.sh" && chmod 0755 "$LIVE_DIR/post-fs-data.sh"
+  # Zygisk payload (Hide StrongBox check 2): refresh the .so for the next boot (Zygisk loads it at zygote start).
+  [ -d "$MODPATH/zygisk" ] && { mkdir -p "$LIVE_DIR/zygisk"; cp -f "$MODPATH/zygisk/"*.so "$LIVE_DIR/zygisk/" 2>/dev/null; }
   cp -f "$MODPATH/autotarget.sh" "$LIVE_DIR/autotarget.sh"
   cp -f "$MODPATH/exclude.list" "$LIVE_DIR/exclude.list"
   cp -f "$MODPATH/pif_check.sh" "$LIVE_DIR/pif_check.sh"

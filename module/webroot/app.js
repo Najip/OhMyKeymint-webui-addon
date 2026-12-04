@@ -3109,6 +3109,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const doApply = async (hide) => {
       applyBtn.disabled = true;
       try {
+        await sh('sh ' + q(SBH_SH) + ' backup-config');   // snapshot OMK config.toml before swapping the module (seeds/keybox/targets)
         const vr = await sh('sed -n "s/^version=//p" /data/adb/modules/oh_my_keymint/module.prop 2>/dev/null');
         const ver = (vr.out || '').trim();
         let ref = ver ? (ver.includes('-') ? ver.slice(ver.lastIndexOf('-') + 1) : ver) : '';

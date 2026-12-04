@@ -22,6 +22,7 @@ D=/data/adb/omk_control/sbhide
 CONF="$D/config"
 ORIG="$D/originals"
 OMKCFG=/data/misc/keystore/omk/config.toml
+CFGBAK="$D/omk-config.bak"   # full backup of OMK's config.toml, taken before a variant swap (seeds/keybox/targets)
 OMKMOD=/data/adb/modules/oh_my_keymint
 OVERRIDE=/data/adb/omk/keymint
 FEAT=android.hardware.strongbox_keystore
@@ -77,6 +78,19 @@ unstage_overlay(){
 }
 
 # ---- check 4: OMK mask flag + patched keymint in the override slot --------------------------------
+# Full backup of OMK's config.toml, so switching the OMK module between stock and the patched (omk-sbh) build
+# can never lose the user's secret seeds, keybox and targets. The file lives in /data/misc (outside the module),
+# so a normal reinstall keeps it; this is the safety net for the rare case where it is reset or removed.
+backup_config(){ [ -s "$OMKCFG" ] && cp -f "$OMKCFG" "$CFGBAK" 2>/dev/null; return 0; }
+# Restore ONLY when the live config is missing/empty (e.g. a swap wiped it); never overwrite a present config.
+restore_config(){
+  [ -s "$CFGBAK" ] || return 1
+  [ -s "$OMKCFG" ] && return 0
+  mkdir -p "${OMKCFG%/*}" 2>/dev/null
+  cp -f "$CFGBAK" "$OMKCFG" 2>/dev/null && { chmod 0600 "$OMKCFG" 2>/dev/null; return 0; }
+  return 1
+}
+
 set_mask(){   # $1 = true|false ; edits only the one key, backs up first, never resets the file
   [ -f "$OMKCFG" ] || return 1
   cp -f "$OMKCFG" "$OMKCFG.sbhbak"
@@ -131,6 +145,7 @@ status(){
   getprop 2>/dev/null | grep -qi zygisk && _zy=yes
   echo "ZYGISK=$_zy"
   echo "TARGETS=$(getc targets)"
+  [ -s "$CFGBAK" ] && echo "CFGBAK=yes" || echo "CFGBAK=no"
   # Does this device have StrongBox hardware AT ALL (regardless of whether it is currently hidden)?
   # Live checks catch it when nothing is hidden; the captured originals catch it when it already is.
   # If both say no, the device has no StrongBox - the Hide feature is pointless and stock OMK is fine.
@@ -144,6 +159,7 @@ status(){
 
 case "$1" in
   apply)   # $2 = optional path to the patched keymint to place in the override slot
+    backup_config
     setc hide 1
     [ "$(getc overlay)" != 0 ] && stage_overlay
     [ -n "$2" ] && install_override "$2"
@@ -151,6 +167,7 @@ case "$1" in
     echo "applied (reboot to take effect)"
     ;;
   revert)
+    backup_config
     setc hide 0
     unstage_overlay
     remove_override
@@ -168,7 +185,9 @@ case "$1" in
   set) setc "$2" "$(printf '%s' "$3" | tr -cd '01')" ;;
   targets)    getc targets ;;
   settargets) setc targets "$(printf '%s' "$2" | tr -cd 'A-Za-z0-9._,')" ;;
+  backup-config)  backup_config && echo "backed up" ;;
+  restore-config) restore_config && echo "restored" || echo "no restore needed" ;;
   status) status ;;
-  *) echo "usage: sbhide.sh apply [keymint]|revert|reapply|killhal|set K V|targets|settargets CSV|status"; exit 2 ;;
+  *) echo "usage: sbhide.sh apply [keymint]|revert|reapply|killhal|set K V|targets|settargets CSV|backup-config|restore-config|status"; exit 2 ;;
 esac
 exit 0
