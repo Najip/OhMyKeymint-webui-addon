@@ -35,6 +35,9 @@
   // Apps the user switched off here: the new-app monitor does not switch them on again when they are reinstalled.
   const AUTO_SKIP = HOME + '/auto_skip.list';
   const SB_ACK = HOME + '/strongbox_ack';
+  // Startup check (canary and pre-release builds): which set of conflicting modules the user already confirmed in the red
+  // popup (one line: their ids). The popup comes back only when that set changes; the lock stays while any is active.
+  const CONFLICT_ACK = HOME + '/conflict_ack';
   const AUTO_SH = '/data/adb/modules/omk_control/autotarget.sh';
 
   const THEME_KEY = 'omk_control_theme';
@@ -349,7 +352,13 @@
 
   // Other keystore injectors (Tricky Store, TEESimulator, ...) that would fight with OhMyKeymint
   async function loadTee() {
-    const te = (await shParts([['tee', 'sh ' + q(TEE_SH) + ' scan']])).tee || { ok: false, out: '' };
+    const pp = await shParts([['tee', 'sh ' + q(TEE_SH) + ' scan'], ['ack', 'cat ' + q(CONFLICT_ACK) + ' 2>/dev/null; true']]);
+    const te = pp.tee || { ok: false, out: '' };
+    state.conflictAck = String((pp.ack && pp.ack.out) || '').trim();
+    state.kbMods = (te.ok ? te.out : '').split('\n').filter((l) => l.startsWith('TEE_KB=')).map((l) => {
+      const a = l.slice(7).split('|');
+      return { id: a[0], name: a[1] || a[0], version: a[2] || '', on: a[3] === '1' };
+    });
     state.teeTA = te.ok && /^TEE_TA=1$/m.test(te.out);
     state.tee = (te.ok ? te.out : '').split('\n').filter((l) => l.startsWith('TEE_OTHER=')).map((l) => {
       const a = l.slice(10).split('|');
@@ -1209,6 +1218,98 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('p', { class: 'note' }, t('tee.note')));
   }
 
+  // ---- Startup check, canary and pre-release builds only (a version with a "-": vX.Y.Z-canary-<sha>, vX.Y.Z-pre.N).
+  // Only the original Oh My Keymint by qwq233 may be active: another keystore engine (Tricky Store, TEESimulator, an OMK
+  // copy under another id), a keybox module, or an OMK that is not the original counts as a conflict. While there is one,
+  // the WebUI still opens, but everything that edits OMK is locked (like before OMK's first start); the Main tab shows
+  // what to switch off. A red popup over the whole page says so once: it closes after "I understand" and a small sum,
+  // and that choice is saved (CONFLICT_ACK), so it is not shown again until the set of conflicting modules changes.
+  const isTestBuild = () => /-/.test(String(state.selfVersion || ''));
+  function conflicts() {
+    // not installed: the injector card offers to install it (switching the other one off alone would leave none)
+    if (!isTestBuild() || state.loading.tee || !state.omk || state.omk.status === 'missing') return [];
+    const out = [];
+    const o = state.omk;
+    if (o.reason === 'fork' || o.reason === 'unverified') out.push({ kind: 'fork', id: 'oh_my_keymint', name: t('conflict.forkName', { version: o.version || '?' }), version: '' });
+    (state.tee || []).filter((x) => x.on).forEach((x) => out.push(Object.assign({ kind: 'engine' }, x)));
+    (state.kbMods || []).filter((x) => x.on).forEach((x) => out.push(Object.assign({ kind: 'keybox' }, x)));
+    return out;
+  }
+  const conflictLocked = () => conflicts().length > 0;
+  const conflictSig = (list) => list.map((x) => x.kind + ':' + x.id).sort().join(' ');
+  function conflictCard() {
+    const list = conflicts();
+    if (!list.length) return null;
+    const rows = list.map((x) => {
+      const btn = x.kind === 'fork'
+        ? confirmBtn(teeUi.busy ? t('tee.working') : t('conflict.installOriginal'), 'btn small primary', () => teeRun('replace', 'tee.done.replace'))
+        : confirmBtn(teeUi.busy ? t('tee.working') : t('tee.disable', { name: x.name }), 'btn small primary', () => teeRun('disable ' + q(x.id), 'tee.done.disable'));
+      if (teeUi.busy) btn.disabled = true;
+      return h('div', { class: 'rec-row' },
+        h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, x.name), h('small', {}, t('conflict.kind.' + x.kind) + (x.version ? ' · ' + x.version : ''))),
+        btn);
+    });
+    return h('div', { class: 'card keep-active conflict-card', role: 'alert' },
+      h('div', { class: 'card-title' }, t('conflict.cardTitle')),
+      h('p', { class: 'note' }, t('conflict.desc')),
+      ...rows,
+      state.teeTA && list.some((x) => x.kind === 'engine') ? h('p', { class: 'note' }, t('tee.ta')) : null,
+      h('p', { class: 'note warn' }, t('conflict.lockNote')),
+      h('p', { class: 'dim small-label' }, t('conflict.testBuild')));
+  }
+  let conflictShown = '';   // the set the popup was closed for in this session (even if saving that failed)
+  const conflictWin = (() => {
+    const box = h('div', { class: 'upd-win conflict-win', role: 'alertdialog', 'aria-modal': 'true' });
+    const wrap = h('div', { class: 'upd-overlay', style: 'display:none' }, box);
+    document.body.appendChild(wrap);
+    return { wrap, box };
+  })();
+  function conflictWinOpen(on) {
+    conflictWin.wrap.style.display = on ? '' : 'none';
+    document.querySelectorAll('body > .top, body > .container').forEach((el) => {
+      el.classList.toggle('upd-dim', on);
+      if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+    });
+  }
+  function maybeConflictPopup() {
+    const list = conflicts();
+    const sig = conflictSig(list);
+    if (!list.length || sig === state.conflictAck || sig === conflictShown) { if (conflictWin.wrap.style.display !== 'none' && !list.length) conflictWinOpen(false); return; }
+    if (conflictWin.wrap.style.display !== 'none' || updWin.wrap.style.display !== 'none') return;
+    // multiplication or division with small numbers (mostly 2-9, now and then 10), results 1 to 100, always whole:
+    // a × b, or (a × b) ÷ b (72 ÷ 8, 30 ÷ 5, ...)
+    const pick = () => (Math.random() < 0.1 ? 10 : 2 + Math.floor(Math.random() * 8));
+    const x = pick(), y = pick();
+    const div = Math.random() < 0.5;
+    const a = div ? x * y : x, b = y, op = div ? '\u00F7' : '\u00D7', want = div ? x : x * y;
+    const cb = h('input', { type: 'checkbox', id: 'conflictAck' });
+    const ans = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', class: 'conflict-math-in', 'aria-label': t('conflict.math', { a, op, b }) });
+    const go = h('button', { class: 'btn primary conflict-go', disabled: 'disabled' }, t('conflict.continue'));
+    const sync = () => { go.disabled = !(cb.checked && parseInt(ans.value.trim(), 10) === want); };
+    cb.addEventListener('change', sync); ans.addEventListener('input', sync);
+    go.addEventListener('click', async () => {
+      if (go.disabled) return;
+      go.disabled = true;
+      conflictShown = sig;
+      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && echo ' + q(sig) + ' > ' + q(CONFLICT_ACK),
+        'conflict_ack', '[ "$(cat ' + q(CONFLICT_ACK) + ' 2>/dev/null)" = ' + q(sig) + ' ]');
+      if (w.ok) state.conflictAck = sig; else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
+      conflictWinOpen(false);
+      active = 'main'; render();
+    });
+    conflictWin.box.textContent = '';
+    conflictWin.box.append(
+      h('div', { class: 'card-title conflict-title' }, '⛔ ' + t('conflict.title')),
+      h('p', { class: 'note' }, t('conflict.desc')),
+      h('ul', { class: 'conflict-list' }, ...list.map((x) => h('li', {}, h('b', {}, x.name), ' — ' + t('conflict.kind.' + x.kind)))),
+      h('p', { class: 'note' }, t('conflict.lockNote')),
+      h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('conflict.ack'))),
+      h('label', { class: 'conflict-math' }, h('span', {}, t('conflict.math', { a, op, b })), ans),
+      h('div', { class: 'actions' }, go),
+      h('p', { class: 'dim small-label' }, t('conflict.testBuild')));
+    conflictWinOpen(true);
+  }
+
   // Which WebUI opens from the OhMyKeymint card. Ours can be linked there (link.sh), which also puts Tricky Addon's link
   // (or whatever was there) back when it is switched off or this module is uninstalled.
   function linkCard() {
@@ -1997,7 +2098,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return out;
   }
   function tabMain() {
-    return h('div', {}, ...updatePrompts(), healthLine(), omkCard(), teeCard(), pifCard(), linkCard(), recommendedCard(),
+    return h('div', {}, ...updatePrompts(), conflictCard(), healthLine(), omkCard(), conflictLocked() ? null : teeCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {
@@ -2872,15 +2973,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const content = TABS.find((x) => x[0] === active)[1]();
     // Locked until OMK has started once (just installed, reboot pending) or while it is not installed:
     // everything that edits OMK is greyed out and inert. The status cards and Settings stay usable.
-    if (isLocked() && active !== 'settings' && active !== 'integrity' && active !== 'health') {
+    const lockedByConflict = !isLocked() && conflictLocked();
+    if ((isLocked() || lockedByConflict) && active !== 'settings' && active !== 'integrity' && active !== 'health') {
       if (content.classList.contains('card')) greyOut(content);
       else Array.from(content.children).forEach((ch) => { if (!ch.classList.contains('keep-active')) greyOut(ch); });
-      if (active !== 'main') {
+      if (active !== 'main' && lockedByConflict) {
+        main.appendChild(h('div', { class: 'card lock-note conflict-lock' }, h('p', { class: 'note' }, t('lock.conflict')),
+          h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('main') }, t('conflict.toMain')))));
+      } else if (active !== 'main') {
         main.appendChild(h('div', { class: 'card lock-note' }, h('p', { class: 'note' }, t(state.omk.status === 'restart' ? 'lock.restart' : 'lock.missing')),
           state.omk.status === 'restart' ? h('div', { class: 'actions' }, confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); })) : null));
       }
     }
     main.appendChild(content);
+    maybeConflictPopup();
     const on = nav.querySelector('.on');
     if (on && on.scrollIntoView) { try { on.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* ignore */ } }
   }

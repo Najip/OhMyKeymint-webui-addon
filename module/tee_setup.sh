@@ -5,7 +5,11 @@
 #   scan      lists the other keystore injectors that are installed: TEE_OTHER=<id>|<name>|<version>|<enabled 1/0>
 #             Tricky Addon (TA_utl) is not one, but it only works with Tricky Store: TEE_TA=1 says it is installed and
 #             will be switched off together with an enabled Tricky Store.
-#   disable   switches the given injectors off (default: every enabled one found by scan). They are only DISABLED:
+#             Other keybox modules (a module whose id or name says "keybox", e.g. a keybox manager for Tricky Store) are
+#             listed as TEE_KB=<id>|<name>|<version>|<enabled 1/0>: they are not injectors, but they hand keyboxes to
+#             one. The WebUI's startup check (test builds) wants only the original OhMyKeymint active.
+#   disable   switches the given injectors or keybox modules off (default: every enabled injector found by scan, never
+#             a keybox module unless it is named). They are only DISABLED:
 #             the module and its files stay, and you switch it on again in your module manager. Switching Tricky Store
 #             off also switches Tricky Addon off (it has nothing to manage without Tricky Store).
 #   fetch     downloads the latest release zip of the original OhMyKeymint (qwq233/OhMyKeymint, GitHub only) and checks
@@ -75,6 +79,14 @@ family() {  # dir id name
   return 1
 }
 
+# A keybox module that is not an injector: its id or name says "keybox". Never OhMyKeymint, this module, its companion
+# RKP-Mfr-Auto-Match (it only reads OMK's keybox) or Tricky Addon (it goes with Tricky Store).
+kbmod() {  # id name
+  case "$1" in oh_my_keymint|omk_control|TA_utl|rkp_mfr_auto) return 1 ;; esac
+  case "$(printf '%s %s' "$1" "$2" | tr 'A-Z' 'a-z')" in *keybox*) return 0 ;; esac
+  return 1
+}
+
 # Tricky Addon works with the tricky_store folder, so these families take it with them when they go off.
 is_tricky() {  # family
   case "$1" in TrickyStore|TrickyStoreOSS|TEESimulatorRS) return 0 ;; esac
@@ -91,9 +103,12 @@ scan() {
     [ -f "$d/remove" ] && continue
     id=$(prop id "$d/module.prop"); [ -n "$id" ] || id="${d##*/}"
     name=$(prop name "$d/module.prop")
-    fam=$(family "$d" "$id" "$name") || continue
-    [ -n "$name" ] || name="$fam"
     en=1; [ -f "$d/disable" ] && en=0
+    if ! fam=$(family "$d" "$id" "$name"); then
+      kbmod "$id" "$name" && printf 'TEE_KB=%s|%s|%s|%s\n' "$id" "${name:-$id}" "$(prop version "$d/module.prop")" "$en"
+      continue
+    fi
+    [ -n "$name" ] || name="$fam"
     printf 'TEE_OTHER=%s|%s|%s|%s\n' "$id" "$name" "$(prop version "$d/module.prop")" "$en"
     [ "$en" = 1 ] && is_tricky "$fam" && ta=1
   done
@@ -107,7 +122,7 @@ disable_ids() {
   n=0; ta=0
   for id in $ids; do
     # only what scan found; the id is never used as a path outside the modules directory
-    scan | grep -q "^TEE_OTHER=$id|" || continue
+    scan | grep -q -e "^TEE_OTHER=$id|" -e "^TEE_KB=$id|" || continue
     [ -d "$MODS/$id" ] || continue
     : > "$MODS/$id/disable" && n=$((n + 1))
     is_tricky "$(family "$MODS/$id" "$id" "$(prop name "$MODS/$id/module.prop")")" && ta=1
