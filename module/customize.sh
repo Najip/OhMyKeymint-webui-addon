@@ -277,6 +277,7 @@ else
   cp -f "$MODPATH/debuglog.sh" "$LIVE_DIR/debuglog.sh"
   cp -f "$MODPATH/healthcheck.sh" "$LIVE_DIR/healthcheck.sh"
   cp -f "$MODPATH/crosswebui.sh" "$LIVE_DIR/crosswebui.sh"
+  cp -f "$MODPATH/diag.sh" "$LIVE_DIR/diag.sh"
   # The Action button is in the zip only when built with it on; otherwise drop the old copy so the button goes away.
   if [ -f "$MODPATH/action.sh" ]; then cp -f "$MODPATH/action.sh" "$LIVE_DIR/action.sh"; else rm -f "$LIVE_DIR/action.sh"; fi
   # Our own HTTPS downloader (scripts use it for every GitHub download; stock Android has no curl or wget).
