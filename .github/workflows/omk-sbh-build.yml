@@ -1,0 +1,28 @@
+# Stub on main so "Build omk-sbh" appears in the Actions list. The real build (OMK submodule +
+# StrongBox-mask patch) lives on branch feat/omk-sbh; pick that branch in the Run-workflow dropdown.
+name: Build omk-sbh
+
+on:
+  workflow_dispatch:
+    inputs:
+      omk_ref:
+        description: "OMK ref to build (blank = the pinned submodule commit)"
+        type: string
+        default: ""
+      publish:
+        description: "Also publish an omk-sbh-<ref> release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run from feat/omk-sbh
+        run: |
+          echo "::error::Select branch 'feat/omk-sbh' in the Run-workflow dropdown. The real build lives there; main only registers this entry."
+          exit 1
