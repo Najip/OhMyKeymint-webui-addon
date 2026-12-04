@@ -3082,6 +3082,50 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, t(labelKey))),
       h('span', { class: 'tag ' + (unknown ? '' : (hidden ? 'ok' : 'bad')) }, t(unknown ? 'sb.unknown' : (hidden ? 'sb.hidden' : 'sb.shown'))));
 
+    // Check 2 (VINTF) is per-app: the Zygisk payload masks the StrongBox VINTF files inside the apps in targets=.
+    // This section shows whether Zygisk/the payload are present and lets the user pick the detector apps to hide from.
+    const targetsBox = h('div', { class: 'sb-c2' });
+    const pickerBox = h('div', { class: 'sb-pick', style: 'display:none' });
+    const setTargets = async (arr) => {
+      await sh('sh ' + q(SBH_SH) + ' settargets ' + q(arr.join(',')));
+      await load();
+      toast(t('sb.saved'));
+    };
+    const openPicker = async (current) => {
+      pickerBox.innerHTML = ''; pickerBox.style.display = '';
+      pickerBox.appendChild(h('div', { class: 'inline-load' }, h('span', { class: 'mini-spin', 'aria-hidden': 'true' }), t('app.checking')));
+      const apps = (await loadApps()) || [];
+      pickerBox.innerHTML = '';
+      const search = h('input', { type: 'search', placeholder: t('sb.c2.search'), autocomplete: 'off' });
+      const list = h('div', { class: 'sb-picklist' });
+      const draw = () => {
+        list.innerHTML = '';
+        const qq = search.value.trim().toLowerCase();
+        const items = apps.filter((a) => !current.includes(a.pkg) && (!qq || a.pkg.toLowerCase().includes(qq) || appTitle(a).toLowerCase().includes(qq))).slice(0, 40);
+        if (!items.length) { list.appendChild(h('small', { class: 'dim' }, t('sb.c2.noapps'))); return; }
+        items.forEach((a) => list.appendChild(h('div', { class: 'sb-pickitem', onclick: async () => { pickerBox.style.display = 'none'; await setTargets(current.concat(a.pkg)); } },
+          appIcon(a), h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, appTitle(a)), h('small', {}, a.pkg)))));
+      };
+      search.addEventListener('input', draw); draw();
+      pickerBox.appendChild(search); pickerBox.appendChild(list);
+      pickerBox.appendChild(h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { pickerBox.style.display = 'none'; } }, t('btn.cancel'))));
+    };
+    const renderTargets = (st) => {
+      targetsBox.innerHTML = '';
+      const zygOk = st.ZYGISK === 'yes', soOk = st.SO === 'yes';
+      const stTag = (zygOk && soOk) ? ['ok', 'sb.c2.ready'] : (!soOk ? ['bad', 'sb.c2.noPayload'] : ['bad', 'sb.c2.noZygisk']);
+      targetsBox.appendChild(h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, t('sb.c2.title')), h('small', {}, t('sb.c2.desc'))),
+        h('span', { class: 'tag ' + stTag[0] }, t(stTag[1]))));
+      const tgts = (st.TARGETS || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const chips = h('div', { class: 'sb-chips' });
+      if (!tgts.length) chips.appendChild(h('small', { class: 'dim' }, t('sb.c2.none')));
+      tgts.forEach((pkg) => chips.appendChild(h('span', { class: 'sb-chip' }, pkg,
+        h('button', { class: 'sb-chip-x', 'aria-label': t('btn.remove'), onclick: async () => { await setTargets(tgts.filter((x) => x !== pkg)); } }, '×'))));
+      targetsBox.appendChild(chips);
+      targetsBox.appendChild(h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => openPicker(tgts) }, t('sb.c2.add'))));
+    };
+
     const load = async () => {
       const r = await sh('sh ' + q(SBH_SH) + ' status');
       const st = {}; (r.out || '').split('\n').forEach((l) => { const m = /^([A-Z_]+)=(.*)$/.exec(l.trim()); if (m) st[m[1]] = m[2]; });
@@ -3090,15 +3134,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       noSbNote.style.display = noSb ? '' : 'none';
       devNote.style.display = (noSb && devUnlocked) ? '' : 'none';
       checks.style.display = locked ? 'none' : '';
+      targetsBox.style.display = locked ? 'none' : '';
+      if (locked) pickerBox.style.display = 'none';
       sw.checked = st.HIDE === '1';
       sw.disabled = locked;
       ovSw.checked = st.OVERLAY_CFG !== '0';
       halSw.checked = st.KILLHAL !== '0';
       checks.innerHTML = '';
       checks.appendChild(row('sb.check.pm', st.CHECK_PM === 'no'));
-      checks.appendChild(row('sb.check.vintf', st.CHECK_VINTF === 'no'));
+      // check 2 is per-app now: "handled" when the payload + Zygisk are present and at least one target app is set
+      const c2 = st.SO === 'yes' && st.ZYGISK === 'yes' && (st.TARGETS || '').trim().length > 0;
+      checks.appendChild(row('sb.check.vintf', c2, false));
       checks.appendChild(row('sb.check.svc', st.CHECK_SVC === 'no', st.CHECK_SVC !== 'no' && st.CHECK_SVC !== 'yes'));
       checks.appendChild(row('sb.check.ks2', st.MASKFLAG === 'yes', st.MASKFLAG !== 'yes'));
+      renderTargets(st);
       applyBtn.disabled = locked;
     };
     sw.addEventListener('change', () => { applyBtn.disabled = false; gateHost.textContent = ''; });
@@ -3187,6 +3236,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       noSbNote,
       devNote,
       checks,
+      targetsBox,
+      pickerBox,
       h('p', { class: 'note' }, t('sb.confirmNote')),
       h('div', { class: 'setting-row' },
         h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('sb.hide')), h('small', {}, t('sb.hideDesc'))),

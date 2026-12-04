@@ -410,3 +410,18 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .conflict-card { border: 2px solid var(--bad); background: rgba(198, 40, 40, 0.08); }
 .conflict-card .card-title { color: var(--bad); }
 .conflict-lock { border-left-color: var(--bad); }
+
+/* Hide StrongBox — per-app VINTF (check 2): target chips + app picker */
+.sb-c2 { margin-top: 6px; }
+.sb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.sb-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 999px; padding: 3px 4px 3px 10px; font-size: 12px; word-break: break-all; }
+.sb-chip-x { border: 0; background: transparent; color: inherit; font-size: 15px; line-height: 1; cursor: pointer; padding: 0 4px; opacity: .65; }
+.sb-chip-x:active { opacity: 1; }
+.sb-pick { margin: 8px 0; }
+.sb-pick input[type=search] { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.sb-picklist { max-height: 260px; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 2px; }
+.sb-pickitem { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-radius: 10px; cursor: pointer; }
+.sb-pickitem:active { background: var(--surface-alt); }
+.sb-pickitem .text { min-width: 0; }
+.sb-pickitem .app-pkg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-pickitem small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .7; }
