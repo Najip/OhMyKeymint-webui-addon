@@ -140,6 +140,7 @@ jobs:
           node tests/autotarget.test.js
           node tests/no_exit.test.js
           node tests/inj_allowed.test.js
+          node tests/spawn.test.js
           sh tests/omk_check.test.sh
           sh tests/pif_check.test.sh
           sh tests/customize_pif.test.sh

@@ -83,13 +83,56 @@
     });
   }
 
-  // A long command without freezing the page. KernelSU runs every command on the page's own thread, so the page cannot
-  // draw (or read progress) until a command ends. shBg starts the command in the background (that call returns at
-  // once), then reads its exit code every 500 ms with short commands, so the page keeps moving in between. The result
-  // has the same shape as sh(). If the command dies without an exit code (killed), it ends as failed.
+  // ksu.exec holds the page until the command ends (the manager answers the call only then): nothing redraws meanwhile.
+  // ksu.spawn (KernelSU, and managers that copy its WebUI API) returns at once and streams the output line by line;
+  // thanks to Kow (KOWX712) for pointing it out. How the manager calls back (WebViewInterface.kt in KernelSU):
+  //   <name>.stdout.emit('data', line) / <name>.stderr.emit('data', line)   one line each, without its newline
+  //   <name>.emit('exit', code), then <name>.emit('error', err) only when code != 0 (ignored here: 'exit' settles)
+  // The arguments are joined with spaces, unquoted, so the whole command goes in as the command with no arguments.
+  // It is the same kind of root shell as exec, so the "no exit" rule above holds here too.
+  // onLine(stream, line) sees every line as it comes. quietMs (optional): give up waiting when no line and no end came
+  // for that long (the command may still run; the result then says "no answer"). Resolves like sh(), or null when spawn
+  // is missing or refused.
+  const hasSpawn = () => typeof ksu !== 'undefined' && typeof ksu.spawn === 'function';
+  function shSpawn(cmd, onLine, quietMs) {
+    if (!hasSpawn()) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const name = 'sp_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+      const out = [], err = [];
+      let timer = null;
+      const finish = (r) => { if (timer) clearTimeout(timer); timer = null; delete window[name]; resolve(r); };
+      const arm = () => {
+        if (!quietMs) return;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => finish({ ok: false, code: -1, out: out.join('\n'), err: err.concat('(no answer from the command)').join('\n') }), quietMs);
+      };
+      const stream = (list, which) => ({ emit: (ev, line) => {
+        if (ev !== 'data' || !window[name]) return;
+        list.push(String(line)); arm();
+        if (onLine) { try { onLine(which, String(line)); } catch (e) { /* a display error must not stop the command */ } }
+      } });
+      window[name] = {
+        stdout: stream(out, 'out'), stderr: stream(err, 'err'),
+        emit: (ev, code) => {
+          if (ev !== 'exit' || !window[name]) return;
+          const c = Number(code);
+          finish({ ok: c === 0, code: c, out: out.join('\n'), err: err.join('\n') });
+        },
+      };
+      arm();
+      try { ksu.spawn(cmd, '[]', '{}', name); } catch (e) { if (timer) clearTimeout(timer); delete window[name]; resolve(null); }
+    });
+  }
+
+  // A long command without freezing the page: ksu.spawn when the manager has it. Otherwise (older managers) the command
+  // starts in the background (that call returns at once), and its exit code is read every 500 ms with short commands,
+  // so the page keeps moving in between. The result has the same shape as sh(). If the command dies without an exit
+  // code (killed), it ends as failed.
   const BG_DIR = '/data/adb/omk_control/bg';
   const nextFrame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 60)));
-  async function shBg(cmd) {
+  async function shBg(cmd, onLine) {
+    const sp = await shSpawn(cmd, onLine);
+    if (sp) return sp;
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const base = BG_DIR + '/' + id;
     // the folder first, on its own: "a && b && ( ... ) &" would put the mkdir in the background too
@@ -1977,6 +2020,25 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // what was there stays, faded, until its new result comes
     hcs.rows = hcs.rows.map((r) => Object.assign({}, r, { old: true }));
     softRender();
+    if (hasSpawn()) {
+      // each row shows the moment its test ends
+      let body = '';
+      const r = await shSpawn('HC_ROWS=1 HC_STEP=' + step + ' sh ' + q(HC_SH) + ' 2>/dev/null', (which, line) => {
+        if (which !== 'out' || !line.startsWith('@@ROW|')) return;
+        body += line + '\n';
+        const fresh = hcParse(body);
+        hcs.rows = fresh.concat(hcs.rows.slice(fresh.length));
+        softRender();
+      }, 30000);   // like the fallback below: give up after 30 s with nothing new
+      if (r) {
+        const c = await sh('cat ' + q(HC_CHANGES) + ' 2>/dev/null; true');
+        hcs.changes = String(c.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
+        hcs.rows = hcs.rows.filter((x) => !x.old);
+        hcs.running = false; hcs.at = Date.now();
+        softRender();
+        return;
+      }
+    }
     await sh('rm -f ' + q(HC_OUT) + '; ( HC_ROWS=1 HC_STEP=' + step + ' sh ' + q(HC_SH) + ' > ' + q(HC_OUT) + '.tmp 2>/dev/null; echo "HC_EXIT=$?" >> ' + q(HC_OUT) +
       '.tmp; mv -f ' + q(HC_OUT) + '.tmp ' + q(HC_OUT) + ' ) </dev/null >/dev/null 2>&1 &');
     let last = '', still = 0;
@@ -2024,7 +2086,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (hcs.busy) return;
     hcs.busy = true; render();
     try {
-      const r = await sh('sh ' + q(HC_SH) + ' fix ' + args);
+      const r = await shBg('sh ' + q(HC_SH) + ' fix ' + args);
       const res = ((r.out || '').match(/^FIX=(.*)$/m) || [])[1] || r.err || '?';
       if (res !== 'ok') { toastErr('HC-12', t('hc.fixFailed', { why: res })); return; }
       toast(t(okKey));
