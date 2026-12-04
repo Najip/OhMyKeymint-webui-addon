@@ -111,26 +111,58 @@
     return r.ok ? { ok: true, text: r.out } : { ok: false, text: '', err: r.err };
   }
 
+  // ---- Saves are judged by the file, not by the exit code.
+  // On some phones and managers the bridge reports a failure (often with no error text) although the command finished
+  // and the file already holds the new content: the WebUI said "Write failed" (CFG-01), yet the change was there after
+  // closing it or rebooting. So when a write reports a failure, the file is read back: holding what was written, it
+  // counts as saved (and the false alarm goes into the saved log); otherwise it is a real failure, with the exit code
+  // as the reason when the shell gave no text.
+  // KernelSU trims the trailing newline of a command's output, so texts are compared without trailing newlines.
+  const sameText = (a, b) => String(a).replace(/\r/g, '').replace(/\n+$/, '') === String(b).replace(/\r/g, '').replace(/\n+$/, '');
+  async function confirmed(r, label, check) {
+    if (r.ok) return r;
+    let good = false;
+    // twice, a moment apart: the first read can race the end of the write on a slow phone
+    for (let i = 0; i < 2 && !good; i++) {
+      if (i) await new Promise((res) => setTimeout(res, 400));
+      try { good = !!(await check()); } catch (e) { good = false; }
+    }
+    if (good) {
+      noteErr(label + ': reported a failure (' + errOf(r) + ', out: ' + String(r.out || '').trim().slice(0, 120) + ') but the change is in place: counted as saved');
+      return { ok: true, code: 0, out: r.out || '', err: '', verified: true };
+    }
+    return Object.assign({}, r, { err: errOf(r, label) });
+  }
+  // true when the file holds exactly this text
+  const fileIs = async (path, text) => { const f = await readFile(path); return f.ok && sameText(f.text, text); };
+  // A small write (a flag, a settings file): checkCmd is a test that holds when the change is in place.
+  const shSaved = async (cmd, label, checkCmd) =>
+    confirmed(await sh(cmd), label, async () => /^@@SAVED@@$/m.test((await sh('{ ' + checkCmd + '; } && echo @@SAVED@@')).out || ''));
+
   async function writeFile(path, text) {
     // OMK generates its secrets when it first creates these files; never create them from here.
     if ((path === CFG && !state.cfgOk) || (path === INJ && !state.injOk)) return { ok: false, out: '', err: t('err.waitFirstStart') };
     const base = path.split('/').pop();
-    return sh(
+    const r = await sh(
       'mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
       '[ -f ' + q(path) + ' ] && cp ' + q(path) + ' ' + q(BK + '/' + base + '.' + stamp()) + '; ' +
       "echo '" + b64(text) + "' | base64 -d > " + q(path + '.new') + ' && ' +
       'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + pruneCmd(base) + '; exit $rc');
+    return confirmed(r, base, () => fileIs(path, text));
   }
 
   // Atomic replace in the same folder (temp name, then one rename), as OMK's FAQ recommends
   // for keyboxes. Keeps owner/SELinux label of the old file and backs it up first.
-  function atomicReplace(dest, fillCmd) {
+  // sameAs: a file the result must equal (a restored backup); a reported failure then counts only when they differ.
+  async function atomicReplace(dest, fillCmd, sameAs) {
     const name = dest.split('/').pop();
-    return sh(
+    const r = await sh(
       'T=' + q(dest + '.incoming.tmp') + '; D=' + q(dest) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
       '( ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
       'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + '; chmod "$(stat -c %a "$D")" "$T"; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
       'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"' + pruneCmd(name) + '; exit $rc');
+    if (!sameAs) return r;
+    return confirmed(r, name, async () => /^@@SAME@@$/m.test((await sh('[ -s ' + q(sameAs) + ' ] && [ "$(sha256sum < ' + q(sameAs) + ')" = "$(sha256sum < ' + q(dest) + ')" ] && echo @@SAME@@')).out || ''));
   }
 
   // ---------- tiny DOM helper ----------
@@ -489,7 +521,7 @@
       if (inj !== state.inj) jobs.push(['inj', INJ, inj]);
       for (const j of jobs) {
         const r = await writeFile(j[1], j[2]);
-        if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
+        if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
         state[j[0]] = j[2];
       }
       if (needReboot) state.needReboot = true;
@@ -752,7 +784,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       }
       const next = T.set(base, '', 'scoop', T.arrayLiteral(list, true));
       const r = await writeFile(INJ, next);
-      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
+      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
       state.inj = next;
       before.concat(list).forEach((p) => {
         if (before.includes(p) !== list.includes(p) && T.PKG_RE.test(p) && !NO_CLOSE.includes(p) && !MANAGER_PKGS.includes(p)) pendingClose.add(p);
@@ -804,7 +836,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     autoCb.addEventListener('change', async () => {
       autoCb.disabled = true;
       const on = autoCb.checked;
-      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + (on ? '1' : '0') + ' > ' + q(AUTO_FLAG) + (on ? '; sh ' + q(AUTO_SH) + ' start' : ''));
+      const r = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + (on ? '1' : '0') + ' > ' + q(AUTO_FLAG) + (on ? '; sh ' + q(AUTO_SH) + ' start' : ''),
+        'auto_target', '[ "$(cat ' + q(AUTO_FLAG) + ' 2>/dev/null)" = ' + (on ? '1' : '0') + ' ]');
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); autoCb.checked = !on; }
       else toast(t(on ? 'targets.auto.onToast' : 'targets.auto.offToast'));
       await loadAuto();
@@ -1688,7 +1721,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     autoCb.checked = !!state.autoCheck;
     autoCb.addEventListener('change', async () => {
       const on = autoCb.checked;
-      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ' + (on ? 'echo 1 > ' + q(AUTO_CHECK) : 'rm -f ' + q(AUTO_CHECK)));
+      const r = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ' + (on ? 'echo 1 > ' + q(AUTO_CHECK) : 'rm -f ' + q(AUTO_CHECK)),
+        'update_autocheck', (on ? '' : '! ') + '[ -f ' + q(AUTO_CHECK) + ' ]');
       if (!r.ok) { autoCb.checked = !on; toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
       state.autoCheck = on;
       toast(t(on ? 'upd.auto.onToast' : 'upd.auto.offToast'));
@@ -2123,8 +2157,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         cb.checked = ticked;
         const btn = acked ? null : h('button', { class: 'btn', id: 'sbwDismiss', onclick: async () => {
           if (!cb.checked) return;
-          const w = await sh('mkdir -p ' + q(HOME) + ' && touch ' + q(SB_ACK));
-          if (w.ok) draw(true); else toastErr('CFG-01', w.err || t('err.noBridge'));
+          const w = await shSaved('mkdir -p ' + q(HOME) + ' && touch ' + q(SB_ACK), 'strongbox_ack', '[ -f ' + q(SB_ACK) + ' ]');
+          if (w.ok) draw(true); else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
         } }, t('sbw.dismiss'));
         if (btn) btn.disabled = !ticked;
         cb.addEventListener('change', () => { ticked = cb.checked; if (btn) btn.disabled = !ticked; onGate(ticked); });
@@ -2207,7 +2241,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return true;
     }
     async function saveSettings() {
-      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(JSON.stringify({ auto: kset.auto, limit: kset.limit }))) + ' | base64 -d > ' + q(KB_SET));
+      const json = JSON.stringify({ auto: kset.auto, limit: kset.limit });
+      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(json)) + ' | base64 -d > ' + q(KB_SET)),
+        'keybox settings', () => fileIs(KB_SET, json));
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); }
       await loadLib();
     }
@@ -2255,8 +2291,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     async function storeKeybox(slot, name, xml) {
       const dest = DIR[slot] + '/' + name;
-      return sh('mkdir -p ' + q(DIR[slot]) + ' && chmod 700 ' + q(HOME) + ' ' + q(DIR[slot]) + '; echo ' + q(b64(xml)) + ' | base64 -d > ' + q(dest + '.tmp') +
+      const r = await sh('mkdir -p ' + q(DIR[slot]) + ' && chmod 700 ' + q(HOME) + ' ' + q(DIR[slot]) + '; echo ' + q(b64(xml)) + ' | base64 -d > ' + q(dest + '.tmp') +
         ' && chmod 600 ' + q(dest + '.tmp') + ' && mv -f ' + q(dest + '.tmp') + ' ' + q(dest));
+      return confirmed(r, 'keybox library', () => fileIs(dest, xml));
     }
     // Decode, validate and keep a copy in that slot's library. The same name replaces the older copy (so a new download
     // from the same place does not pile up), and a keybox that is already in the library under another name is not stored twice.
@@ -2424,8 +2461,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       drawSources();
     }
     async function saveSources() {
-      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(JSON.stringify(customSrc))) + ' | base64 -d > ' + q(KB_SRC_FILE + '.tmp') +
-        ' && chmod 600 ' + q(KB_SRC_FILE + '.tmp') + ' && mv -f ' + q(KB_SRC_FILE + '.tmp') + ' ' + q(KB_SRC_FILE));
+      const json = JSON.stringify(customSrc);
+      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(json)) + ' | base64 -d > ' + q(KB_SRC_FILE + '.tmp') +
+        ' && chmod 600 ' + q(KB_SRC_FILE + '.tmp') + ' && mv -f ' + q(KB_SRC_FILE + '.tmp') + ' ' + q(KB_SRC_FILE)), 'keybox sources', () => fileIs(KB_SRC_FILE, json));
       if (!r.ok) toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) }));
       return r.ok;
     }
@@ -2612,7 +2650,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const save = confirmBtn(t('btn.saveFile'), 'btn primary', async () => {
       const k = sel.value, path = k === 'cfg' ? CFG : INJ;
       const r = await writeFile(path, ta.value.replace(/\r\n/g, '\n'));
-      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
+      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
       state[k] = ta.value; toast(t('toast.saveFileDone'));
     });
     wrap.appendChild(sel); wrap.appendChild(h('div', { style: 'height:8px' })); wrap.appendChild(ta);
@@ -2654,8 +2692,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const row = h('div', { class: 'brow' }, info);
         if (kind && +size > 0) row.appendChild(confirmBtn(t('btn.restore'), 'btn small', async () => {
           const src = q(BK + '/' + f);
-          const rr = await atomicReplace(kind[1], '[ -s ' + src + ' ] && cat ' + src);
-          if (!rr.ok) { toastErr('CFG-02', t('toast.restoreFailed', { err: rr.err || '?' })); return; }
+          const rr = await atomicReplace(kind[1], '[ -s ' + src + ' ] && cat ' + src, BK + '/' + f);
+          if (!rr.ok) { toastErr('CFG-02', t('toast.restoreFailed', { err: errOf(rr) })); return; }
           await loadAll();
           toast(t(kind[0] === 'injector.toml' ? 'toast.restoredLive' : 'toast.restoredRestart', { name: t(kind[2]) }), false, 9000);
           if (/^keybox/.test(kind[0])) afterKeyboxChange();
