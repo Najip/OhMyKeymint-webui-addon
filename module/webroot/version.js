@@ -43,7 +43,7 @@
   function pickLatestFull(list) {
     var best = null, bestV = null, first = null;
     (list || []).forEach(function (rel) {
-      if (!isFull(rel)) return;
+      if (!isFull(rel) || isSbh(rel)) return;
       if (!first) first = rel;
       var v = parse(rel.tag_name);
       if (v && (!bestV || cmp(v, bestV) > 0)) { best = rel; bestV = v; }
@@ -57,11 +57,17 @@
     return tag === 'canary' || /-canary-/.test(tag);
   }
 
+  // Not this addon: the patched-OMK (omk-sbh) builds are hosted as releases in the same repo. They are never
+  // addon updates, so the channel pickers must ignore them (otherwise the "first" fallback below would grab one).
+  function isSbh(rel) {
+    return /^omk-sbh-/i.test(String((rel && rel.tag_name) || ''));
+  }
+
   // From the same list: the highest published release or pre-release, a pre-release sorting below its full release.
   function pickLatestPre(list) {
     var best = null, bestV = null, first = null;
     (list || []).forEach(function (rel) {
-      if (!rel || rel.draft || isCanary(rel)) return;
+      if (!rel || rel.draft || isCanary(rel) || isSbh(rel)) return;
       if (!first) first = rel;
       var v = parse(rel.tag_name);
       if (v && (!bestV || cmp(v, bestV) > 0)) { best = rel; bestV = v; }

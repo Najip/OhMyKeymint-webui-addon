@@ -225,7 +225,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Release assets are served as-is (never re-zipped), so the .zip here is directly flashable.
+          # Published as a PRE-RELEASE so it never takes the repo's "Latest" slot - only the WebUI addon and
+          # stock OMK get full releases. The Hide StrongBox flow fetches omk-sbh by exact tag, so pre-release is fine.
           gh release create "omk-sbh-${{ steps.collect.outputs.omk_ref }}" files/* \
+            --prerelease \
             --title "omk-sbh ${{ steps.collect.outputs.omk_ref }}" \
             --notes "Patched OhMyKeymint build (StrongBox mask). Derivative of qwq233/OhMyKeymint; see README-omk-sbh.md and mask_strongbox_feature.patch." \
-            || gh release upload "omk-sbh-${{ steps.collect.outputs.omk_ref }}" files/* --clobber
+            || { gh release upload "omk-sbh-${{ steps.collect.outputs.omk_ref }}" files/* --clobber && gh release edit "omk-sbh-${{ steps.collect.outputs.omk_ref }}" --prerelease; }
