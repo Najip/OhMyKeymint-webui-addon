@@ -20,14 +20,16 @@ sec() { printf '\n===== %s =====\n' "$1"; }
 prop() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1; }
 # a section of a TOML file, from its [header] to the line before the next one (sed only: no awk on some phones)
 section() { sed -n "/^\\[$1\\]/,/^\\[/p" "$2" 2>/dev/null | sed '1!{/^\[/d}'; }
-# sha256: some shells (e.g. su from Termux) have no sha256sum on the PATH; try toybox and the managers' busybox too
+# A short fingerprint of a file. Some shells (su from Termux) have no sha256sum; try others, then cksum.
 hash() {
-  for c in sha256sum "toybox sha256sum" "/data/adb/ksu/bin/busybox sha256sum" "/data/adb/ap/bin/busybox sha256sum" "/data/adb/magisk/busybox sha256sum"; do
+  for c in sha256sum "toybox sha256sum" md5sum "toybox md5sum" "/data/adb/ksu/bin/busybox sha256sum" "/data/adb/ap/bin/busybox sha256sum" "/data/adb/magisk/busybox sha256sum"; do
     h=$($c "$1" 2>/dev/null | cut -d' ' -f1)
     [ -n "$h" ] && { echo "$h"; return; }
   done
-  echo "?"
+  h=$(cksum < "$1" 2>/dev/null | cut -d' ' -f1); echo "${h:-?}"
 }
+# same content? (cmp, not the fingerprint: an empty fingerprint must never count as a match)
+same() { [ -f "$1" ] && [ -f "$2" ] && cmp -s "$1" "$2"; }
 # what a keybox holds, without its contents: keys, certificates, line endings
 kbinfo() {
   echo "    keys: $(grep -c '<Key ' "$1" 2>/dev/null), certificates: $(grep -c '<Certificate' "$1" 2>/dev/null), PEM blocks: $(grep -c 'BEGIN CERTIFICATE' "$1" 2>/dev/null)$(grep -q "$(printf '\r')" "$1" && echo ', CRLF line endings')"
@@ -108,17 +110,16 @@ run() {
     echo "$f: $(wc -c < "$f") bytes, changed $(date -r "$f" '+%Y-%m-%d %H:%M' 2>/dev/null), sha256 $(hash "$f")"
     kbinfo "$f"
   done
-  ACTIVE=$(hash "$CFGDIR/keybox.xml")
-  echo "keybox.xml backups (newest first; = marks the one that is active now):"
+  echo "keybox.xml backups (newest first; each holds the keybox that was REPLACED at that time; = same as the active one):"
   for b in $(ls -1t "$HOME_DIR/backup" 2>/dev/null | grep '^keybox\.xml\.' | head -n 8); do
-    h=$(hash "$HOME_DIR/backup/$b"); m=" "; [ "$h" = "$ACTIVE" ] && m="="
-    echo "  $m $b  $(wc -c < "$HOME_DIR/backup/$b") bytes  ${h%"${h#????????????}"}"
+    h=$(hash "$HOME_DIR/backup/$b"); m=" "; same "$HOME_DIR/backup/$b" "$CFGDIR/keybox.xml" && m="="
+    echo "  $m $b  $(wc -c < "$HOME_DIR/backup/$b") bytes  $(printf "%.12s" "$h")"
   done
   echo "keybox library (WebUI):"
   for f in "$HOME_DIR"/keyboxes/*.xml "$HOME_DIR"/keyboxes_sb/*.xml; do
     [ -f "$f" ] || continue
-    h=$(hash "$f"); m=" "; [ "$h" = "$ACTIVE" ] && m="="
-    echo "  $m ${f#"$HOME_DIR"/}  $(wc -c < "$f") bytes  ${h%"${h#????????????}"}"
+    h=$(hash "$f"); m=" "; same "$f" "$CFGDIR/keybox.xml" && m="="
+    echo "  $m ${f#"$HOME_DIR"/}  $(wc -c < "$f") bytes  $(printf "%.12s" "$h")"
   done
 
   sec "OMK addon state"

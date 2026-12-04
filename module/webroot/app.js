@@ -2376,19 +2376,23 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     // ---- clean-up: runs when this tab loads (there is no background job). Never touches the keybox in use or the one just added.
     // 1) removes keyboxes not applied for more than 30 days, 2) then removes the oldest ones beyond the limit.
+    // Only keyboxes downloaded from the repo ("repo-..."): a keybox you imported or saved yourself (your own RKP keybox) is
+    // never removed automatically, only with Delete. Earlier versions also removed those: a working keybox that was
+    // replaced once could disappear from the library (it is then still in Tools > Backups, for a while).
     async function tidy() {
       if (!kset.auto) return false;
       const now = Date.now();
       const inUse = (it) => (it.hash && (it.hash === lib.teeHash || it.hash === lib.sbHash)) || (fresh && fresh.slot === it.slot && fresh.name === it.name);
+      const fromRepo = (it) => /^repo-/.test(it.name);
       const doomed = [];
       ['tee', 'sb'].forEach((slot) => {
         // a clock that is off (before 2023 or in the future) must not wipe the library: such files are skipped for the age rule
         const old = (it) => it.mtime > 1700000000000 && it.mtime <= now + KB_DAY && now - it.mtime > KB_MAX_AGE_DAYS * KB_DAY;
-        let keep = lib[slot].filter((it) => { if (!inUse(it) && old(it)) { doomed.push(it); return false; } return true; });
-        if (keep.length > kset.limit) {
+        let keep = lib[slot].filter((it) => { if (!inUse(it) && fromRepo(it) && old(it)) { doomed.push(it); return false; } return true; });
+        if (keep.filter(fromRepo).length > kset.limit) {
           // a file with an unreadable date counts as new, so it is the last to go
           const when = (it) => (it.mtime > 1700000000000 && it.mtime <= now + KB_DAY ? it.mtime : now);
-          const evict = keep.filter((it) => !inUse(it)).sort((a, b) => when(a) - when(b)).slice(0, keep.length - kset.limit);
+          const evict = keep.filter((it) => !inUse(it) && fromRepo(it)).sort((a, b) => when(a) - when(b)).slice(0, keep.filter(fromRepo).length - kset.limit);
           evict.forEach((it) => doomed.push(it));
         }
       });
