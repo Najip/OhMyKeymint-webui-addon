@@ -945,10 +945,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(OMK_RELEASES) }, t('omk.install')));
     }
     if (st === 'restart') actions.appendChild(confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); }));
-    if (state.latest && state.latest.newer && state.latest.zip && !(selfUi.kind === 'omk' && selfUi.updated)) {
-      actions.appendChild(confirmBtn(t('omk.updateTo', { tag: state.latest.tag }), 'btn primary', () => installSelfUpdate(state.latest, 'omk')));
+    const omkBusyKind = selfUi.kind === 'omk' || selfUi.kind === 'sbh';
+    if (state.latest && state.latest.newer && state.latest.zip && !(omkBusyKind && selfUi.updated)) {
+      const vk = state.latest.variant === 'sbh' ? 'sbh' : 'omk';
+      actions.appendChild(confirmBtn(t(vk === 'sbh' ? 'omk.updateToSbh' : 'omk.updateTo', { tag: state.latest.tag }), 'btn primary', () => installSelfUpdate(state.latest, vk)));
+    } else if (state.latest && state.latest.pending && !selfUi.updated) {
+      // a newer OMK exists but its omk-sbh build is not published yet: never push stock OMK over the hidden build
+      actions.appendChild(h('button', { class: 'btn', disabled: 'disabled' }, t('omk.sbhPending', { tag: state.latest.tag })));
     } else if (state.latest && state.latest.newer && !selfUi.updated) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
-    if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
+    if (omkBusyKind && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
     if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
     return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, actions);
@@ -1001,7 +1006,24 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (a) { size = a.size || 0; sha = /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest : ''; }
       } catch (e) { /* the zip is still checked to be the original OMK; only the checksum is skipped */ }
     }
-    state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0 };
+    // When Hide StrongBox is on, the device runs the patched (omk-sbh) build, so an OMK update must come from our
+    // omk-sbh release for the same version - installing stock OMK would un-hide the keystore2 check. Only offer it
+    // once that build is published; otherwise hold it (pending) rather than pushing stock OMK over the hidden one.
+    const hideOn = /^1\s*$/.test(((await sh("sed -n 's/^hide=//p' /data/adb/omk_control/sbhide/config 2>/dev/null | head -n1")).out || ''));
+    if (hideOn) {
+      const vref = tag.includes('-') ? tag.slice(tag.lastIndexOf('-') + 1) : tag;
+      let vzip = '', vsha = '', vsize = 0, has = false;
+      if (newer) {
+        try {
+          const vr = await ghJson('https://api.github.com/repos/Najip/OhMyKeymint-webui-addon/releases/tags/omk-sbh-' + encodeURIComponent(vref));
+          const va = (vr.assets || []).find((x) => x.name === 'omk-sbh-' + vref + '.zip');
+          if (va) { has = true; vzip = va.browser_download_url; vsize = va.size || 0; if (/^sha256:[0-9a-f]{64}$/i.test(va.digest || '')) vsha = va.digest; }
+        } catch (e) { /* no omk-sbh build for this OMK version yet */ }
+      }
+      state.latest = { tag, code, zip: has ? vzip : '', size: vsize, sha: vsha, url: REPO_URL + '/releases/tag/omk-sbh-' + encodeURIComponent(vref), newer, comparable: mine > 0, variant: 'sbh', pending: newer && !has };
+    } else {
+      state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0 };
+    }
     // "OMK-update" on the card, so it cannot be mistaken for an update of this WebUI ("WebUI-update").
     const note = newer ? '⬆️ OMK-update: ' + tag : '';
     await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
@@ -1567,9 +1589,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // kind: 'self' (this addon) or 'omk' (Oh My Keymint itself: same window, its own zip and checks, always ends in a reboot).
   async function installSelfUpdate(sl, kind) {
     if (selfUi.busy) return;
-    kind = kind === 'omk' ? 'omk' : 'self';
-    const ZIP = kind === 'omk' ? '/data/local/tmp/omk_original_update.zip' : ZIP_FILE;
-    const CMD = kind === 'omk' ? 'omk-' : '';
+    kind = (kind === 'omk' || kind === 'sbh') ? kind : 'self';
+    const ZIP = kind === 'self' ? ZIP_FILE : (kind === 'sbh' ? '/data/local/tmp/omk_sbh_update.zip' : '/data/local/tmp/omk_original_update.zip');
+    const CMD = kind === 'self' ? '' : (kind === 'sbh' ? 'sbh-' : 'omk-');
     stopClose(); stopRetryTimer();
     selfUi.busy = true; selfUi.kind = kind; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false; selfUi.lastSl = sl;
     let cliPrefix = '';
@@ -1646,15 +1668,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       await stopPoll();
       if (res !== 'ok') { fail(res || r.err || '?', r.out); return; }
       setFailCount(0); selfUi.failCount = 0;
-      await sh('rm -f /data/adb/omk_control/' + (kind === 'omk' ? 'update.note' : 'self_update.note') + '; sh /data/adb/modules/omk_control/status.sh');
+      // omk-sbh update: re-stage the overlay/mask against the freshly installed module so the hide survives the swap
+      if (kind === 'sbh') await sh('sh ' + q(SBH_SH) + ' reapply');
+      await sh('rm -f /data/adb/omk_control/' + (kind === 'self' ? 'self_update.note' : 'update.note') + '; sh /data/adb/modules/omk_control/status.sh');
       selfUi.updated = sl.tag;
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
       progSet(t(selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot', { tag: sl.tag }), 100, 'ok');
       await progWait();   // let the bar reach 100 % before anything else
-      if (kind === 'omk') toast(t('omk.doneReboot', { tag: sl.tag }), false, 9000);
+      if (kind === 'omk' || kind === 'sbh') toast(t('omk.doneReboot', { tag: sl.tag }), false, 9000);
       else if (selfUi.apply === 'reboot') toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
       else { toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000); setTimeout(startClose, 700); }
-    } finally { done = true; selfUi.busy = false; renderUpdWin(); if (kind === 'omk' && selfUi.updated) await loadAll(); render(); }
+    } finally { done = true; selfUi.busy = false; renderUpdWin(); if ((kind === 'omk' || kind === 'sbh') && selfUi.updated) await loadAll(); render(); }
   }
   function updateCard() {
     const removing = !!(state.link && state.link.selfRemoving);
@@ -1674,7 +1698,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (sl && sl.none) rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, t('upd.noneShort'))));
     const actions = [];
     const notes = [];
-    const mine = selfUi.kind !== 'omk';   // the window may hold an Oh My Keymint update: that one shows on the Main tab
+    const mine = selfUi.kind === 'self';   // OMK and omk-sbh updates show on the Main tab, not on this addon card
     if (selfUi.updated && mine) {
       // the update window has the details; the card offers the next step again in case the window was closed
       if (selfUi.apply === 'reboot') {
@@ -1950,9 +1974,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!(state.later || []).includes(key)) out.push(card(t('prompt.self', { tag: sl.tag, ch: CH[ch] }), () => installSelfUpdate(sl), sl.url, key));
     }
     const ol = state.latest;
-    if (ol && ol.newer && ol.zip && !selfUi.busy && !(selfUi.kind === 'omk' && selfUi.updated)) {
-      const key = 'omk|' + ol.tag;
-      if (!(state.later || []).includes(key)) out.push(card(t('prompt.omk', { tag: ol.tag }), () => installSelfUpdate(ol, 'omk'), ol.url, key));
+    if (ol && ol.newer && ol.zip && !selfUi.busy && !((selfUi.kind === 'omk' || selfUi.kind === 'sbh') && selfUi.updated)) {
+      const vk = ol.variant === 'sbh' ? 'sbh' : 'omk';
+      const key = vk + '|' + ol.tag;
+      if (!(state.later || []).includes(key)) out.push(card(t(vk === 'sbh' ? 'prompt.sbh' : 'prompt.omk', { tag: ol.tag }), () => installSelfUpdate(ol, vk), ol.url, key));
     }
     const c = state.cross;
     if (c) {

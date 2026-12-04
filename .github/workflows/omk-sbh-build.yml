@@ -1,6 +1,12 @@
 # Build a patched OhMyKeymint (omk-sbh): qwq233 OMK submodule + the StrongBox-mask flag.
 # Mirrors qwq233's own ci.yml build steps, with a pre-build check that the patch still applies
 # and (only) opens an issue if upstream broke the feature we depend on.
+#
+# Runs three ways:
+#   - schedule (daily): track OMK's latest FULL release and build its omk-sbh if not built yet.
+#   - workflow_dispatch with omk_ref: build that exact OMK ref (tag/branch/commit).
+#   - workflow_dispatch blank: build the pinned submodule commit (reproducible manual build).
+# The check job resolves the target and skips the expensive build when omk-sbh-<sha> already exists.
 name: Build omk-sbh
 
 on:
@@ -14,13 +20,62 @@ on:
         description: "Publish an omk-sbh-<ref> release (needed for the addon's Hide StrongBox to fetch it)"
         type: boolean
         default: true
+      force:
+        description: "Build even if the omk-sbh-<ref> release already exists"
+        type: boolean
+        default: false
+  schedule:
+    # daily, off the hour (UTC); tracks OMK's latest full release
+    - cron: "23 18 * * *"
 
 permissions:
   contents: write
   issues: write
 
 jobs:
+  # Resolve which OMK commit to build and whether its omk-sbh release already exists. Cheap: no submodule,
+  # no toolchain. The daily run stops here on days when nothing new has shipped.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.r.outputs.ref }}
+      sha: ${{ steps.r.outputs.sha }}
+      build: ${{ steps.r.outputs.build }}
+    steps:
+      - name: Checkout (superproject only)
+        uses: actions/checkout@v4
+
+      - name: Resolve target + check if already built
+        id: r
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if [ -n "${{ inputs.omk_ref }}" ]; then
+            REF="${{ inputs.omk_ref }}"
+            SHA="$(gh api "repos/qwq233/OhMyKeymint/commits/${REF}" --jq '.sha[0:7]')"
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            # OMK's newest non-draft, non-prerelease release
+            REF="$(gh api repos/qwq233/OhMyKeymint/releases --jq '[.[]|select(.draft==false and .prerelease==false)][0].tag_name')"
+            SHA="$(gh api "repos/qwq233/OhMyKeymint/commits/${REF}" --jq '.sha[0:7]')"
+          else
+            # pinned submodule gitlink (no checkout of the submodule needed)
+            REF=""
+            SHA="$(git ls-tree HEAD external/OhMyKeymint | awk '{print substr($3,1,7)}')"
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.force }}" != "true" ] && gh release view "omk-sbh-${SHA}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "omk-sbh-${SHA} already published; nothing to build."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "Will build omk-sbh-${SHA} (ref='${REF:-pinned}')."
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout (with submodules)
@@ -29,12 +84,12 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Move OMK submodule to a chosen ref
-        if: inputs.omk_ref != ''
+      - name: Move OMK submodule to the resolved ref
+        if: needs.check.outputs.ref != ''
         run: |
           cd external/OhMyKeymint
-          git fetch --tags origin "${{ inputs.omk_ref }}"
-          git checkout "${{ inputs.omk_ref }}"
+          git fetch --tags origin "${{ needs.check.outputs.ref }}"
+          git checkout "${{ needs.check.outputs.ref }}"
           git submodule update --init --recursive
 
       - name: Pre-build feature check (does the patch still apply?)
@@ -131,7 +186,7 @@ jobs:
         id: collect
         run: |
           cd external/OhMyKeymint
-          OMK_REF="$(git rev-parse --short HEAD)"
+          OMK_REF="${{ needs.check.outputs.sha }}"
           ZIP="$(ls target/OhMyKeymint-*.zip | head -1)"
           # 1) Flashable module TREE. upload-artifact zips whatever it is given, so to get a
           #    download that is itself a flashable module zip (module files at the root, not a
@@ -164,8 +219,8 @@ jobs:
           path: files
           retention-days: 30
 
-      - name: Publish release (optional)
-        if: inputs.publish == true
+      - name: Publish release
+        if: github.event_name == 'schedule' || inputs.publish == true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
