@@ -54,6 +54,7 @@
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
   const SBH_SH = '/data/adb/modules/omk_control/sbhide.sh';
+  const sbDocUrl = () => REPO_URL + '/blob/main/docs/' + (I.getLang() === 'zh' ? 'zh-CN/' : '') + 'hide-strongbox.md';
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
 
   // ---------- shell bridge ----------
@@ -2690,6 +2691,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function strongboxCard() {
     const sw = h('input', { type: 'checkbox' });
     const applyBtn = h('button', { class: 'btn primary', disabled: 'disabled' }, t('sb.apply'));
+    const gateHost = h('div');
     const reboot = confirmBtn(t('btn.rebootNow'), 'btn primary', () => sh('reboot'));
     const rebootRow = h('div', { class: 'note warn', style: 'display:none' },
       h('div', {}, t('sb.rebootHint')), h('div', { class: 'actions' }, reboot));
@@ -2730,13 +2732,41 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       checks.appendChild(row('sb.check.ks2', st.MASKFLAG === 'yes', st.MASKFLAG !== 'yes'));
       applyBtn.disabled = noSb;
     };
-    sw.addEventListener('change', () => { applyBtn.disabled = false; });
-    applyBtn.addEventListener('click', async () => {
+    sw.addEventListener('change', () => { applyBtn.disabled = false; gateHost.textContent = ''; });
+    const doApply = async (cmd) => {
       applyBtn.disabled = true;
-      const r = await sh('sh ' + q(SBH_SH) + ' ' + (sw.checked ? 'apply' : 'revert'));
+      const r = await sh('sh ' + q(SBH_SH) + ' ' + cmd);
       await load();
       if (r.ok) { rebootRow.style.display = ''; toast(t('sb.applied')); } else { toast(t('sb.failed'), true); }
       applyBtn.disabled = false;
+    };
+    // Enabling is gated: read the warning, open the docs, tick three acknowledgements, and solve a
+    // small multiplication so it cannot be turned on by accident. Disabling (the safe way back) is not gated.
+    const showGate = () => {
+      gateHost.textContent = '';
+      const ticks = ['sb.gate.t1', 'sb.gate.t2', 'sb.gate.t3'].map((k) => {
+        const cb = h('input', { type: 'checkbox' });
+        return { cb, row: h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t(k))) };
+      });
+      const a = 2 + Math.floor(Math.random() * 8), b = 2 + Math.floor(Math.random() * 8);
+      const mi = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '?' });
+      const go = h('button', { class: 'btn primary', disabled: 'disabled' }, t('sb.gate.enable'));
+      const cancel = h('button', { class: 'btn', onclick: () => { gateHost.textContent = ''; } }, t('btn.cancel'));
+      const check = () => { go.disabled = !(ticks.every((x) => x.cb.checked) && parseInt(mi.value, 10) === a * b); };
+      ticks.forEach((x) => x.cb.addEventListener('change', check));
+      mi.addEventListener('input', check);
+      go.addEventListener('click', async () => { gateHost.textContent = ''; await doApply('apply'); });
+      gateHost.appendChild(h('div', { class: 'card sb-warn bad', role: 'alertdialog' },
+        h('div', { class: 'sb-warn-title' }, t('sb.gate.title')),
+        h('p', { class: 'note' }, t('sb.gate.body')),
+        h('p', { class: 'note' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); openExternal(sbDocUrl()); } }, t('sb.gate.learn'))),
+        ticks[0].row, ticks[1].row, ticks[2].row,
+        h('div', { class: 'field', style: 'margin-top:8px' }, h('span', { class: 'lbl' }, t('sb.gate.math', { a: a, b: b })), mi),
+        h('p', { class: 'note' }, t('sb.gate.reversible')),
+        h('div', { class: 'actions' }, go, cancel)));
+    };
+    applyBtn.addEventListener('click', async () => {
+      if (sw.checked) showGate(); else { gateHost.textContent = ''; await doApply('revert'); }
     });
     ovSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set overlay ' + (ovSw.checked ? 1 : 0)); toast(t('sb.saved')); });
     halSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set killhal ' + (halSw.checked ? 1 : 0)); toast(t('sb.saved')); });
@@ -2752,6 +2782,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('sb.hide')), h('small', {}, t('sb.hideDesc'))),
         h('label', { class: 'switch' }, sw, h('span', { class: 'slider' }))),
       h('div', { class: 'actions' }, applyBtn, advBtn),
+      gateHost,
       rebootRow,
       adv);
   }
