@@ -283,6 +283,7 @@
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
       ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'],
+      ['sbh', "H=$(sed -n 's/^hide=//p' /data/adb/omk_control/sbhide/config 2>/dev/null | head -n1); echo HIDE=${H:-0}; grep -qE '^[[:space:]]*mask_strongbox_feature[[:space:]]*=[[:space:]]*true' /data/misc/keystore/omk/config.toml 2>/dev/null && echo MASK=1 || echo MASK=0"],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]);
     const g = (k) => p[k] || { ok: false, out: '' };
@@ -308,6 +309,8 @@
         running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
         mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0 };
     }
+    // Hide StrongBox state, for the Main card's variant row: hide = the toggle, mask = the keystore2 flag is live.
+    { const s = kvOf(g('sbh').out); state.omk.hidden = s.HIDE === '1'; state.omk.masked = s.MASK === '1'; }
     // Whose WebUI opens from the OhMyKeymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
     state.link = null;
     if (lk.ok && /^LINK_OMK=/m.test(lk.out)) {
@@ -935,6 +938,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       rows.push([t('omk.row.author'), o.author, st === 'error' && (o.reason === 'fork')]);
       rows.push([t('omk.row.daemon'), st === 'restart' ? t('omk.pending') : yes(o.running), st !== 'restart' && !o.running]);
       rows.push([t('omk.row.config'), st === 'restart' ? t('omk.pending') : yes(state.cfgOk), st !== 'restart' && !state.cfgOk]);
+      if (o.hidden) rows.push([t('omk.row.sbh'), o.masked ? t('omk.sbhHidden') : t('omk.sbhReboot'), false]);
     }
     if (state.latest) rows.push([t('omk.row.latest'), state.latest.tag, false]);
     const info = h('div', { class: 'card info-rows' },
