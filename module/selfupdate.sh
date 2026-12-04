@@ -21,11 +21,20 @@ LOG="$HOME_DIR/update.log"
 PROG="$HOME_DIR/update.progress"
 BASE="https://github.com/Najip/OhMyKeymint-webui-addon/releases/download/"
 WHAT=self
-case "$1" in omk-*)
-  WHAT=omk
-  ZIP="$TMPD/omk_original_update.zip"
-  BASE="https://github.com/qwq233/OhMyKeymint/releases/download/"
-  LOG="$HOME_DIR/omk_update.log" ;;
+case "$1" in
+  omk-*)
+    WHAT=omk
+    ZIP="$TMPD/omk_original_update.zip"
+    BASE="https://github.com/qwq233/OhMyKeymint/releases/download/"
+    LOG="$HOME_DIR/omk_update.log" ;;
+  sbh-*)
+    # The patched (omk-sbh) OhMyKeymint, from this addon's own releases. It is a genuine OMK module
+    # built from qwq233 source, so it is validated the same way (id/author/updateJson); only the
+    # download source differs. Used by Hide StrongBox to swap OMK for the patched build and back.
+    WHAT=omk
+    ZIP="$TMPD/omk_sbh_update.zip"
+    BASE="https://github.com/Najip/OhMyKeymint-webui-addon/releases/download/"
+    LOG="$HOME_DIR/sbh_update.log" ;;
 esac
 
 # Downloader. Stock Android has no curl or wget for shell scripts, so the first choice is our own tiny downloader
@@ -173,6 +182,8 @@ install_omk() {
 case "$1" in
   omk-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog omk-update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   omk-install) r=$(install_zip "$2"); echo "$r"; dlog omk-update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  sbh-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog sbh-update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  sbh-install) r=$(install_zip "$2"); echo "$r"; dlog sbh-update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   install) r=$(install_zip "$2"); echo "$r"; dlog update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   remove)  [ -d "$LIVE" ] && : > "$LIVE/remove" && echo "UPD_RESULT=ok" || echo "UPD_RESULT=failed" ;;

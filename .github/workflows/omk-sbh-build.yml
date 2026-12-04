@@ -11,9 +11,9 @@ on:
         type: string
         default: ""
       publish:
-        description: "Also publish an omk-sbh-<ref> release"
+        description: "Publish an omk-sbh-<ref> release (needed for the addon's Hide StrongBox to fetch it)"
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
@@ -142,6 +142,7 @@ jobs:
           #    patch and the source note, plus a ready-made flashable .zip as a single asset.
           FILES="$GITHUB_WORKSPACE/files"; rm -rf "$FILES"; mkdir -p "$FILES"
           cp "$ZIP" "$FILES/omk-sbh-${OMK_REF}.zip"
+          ( cd "$FILES" && sha256sum "omk-sbh-${OMK_REF}.zip" | awk '{print $1}' > "omk-sbh-${OMK_REF}.zip.sha256" )
           cp "$MOD/libs/arm64-v8a/keymint" "$FILES/keymint"
           ( cd "$FILES" && sha256sum keymint | awk '{print $1}' > keymint.sha256 )
           cp "$GITHUB_WORKSPACE/patches/mask_strongbox_feature.patch" "$FILES/"

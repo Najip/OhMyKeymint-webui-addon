@@ -2733,12 +2733,48 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       applyBtn.disabled = noSb;
     };
     sw.addEventListener('change', () => { applyBtn.disabled = false; gateHost.textContent = ''; });
-    const doApply = async (cmd) => {
+    // Enable  -> download + install the patched (omk-sbh) OMK for the installed version, then stage checks 1-3.
+    // Disable -> download + install the stock qwq233 OMK for that version, then remove checks 1-3.
+    // Each is a full, self-consistent module (no override slot, no backup); one reboot applies it.
+    const okRes = (r) => /UPD_RESULT=ok/.test((r && r.out) || '');
+    const doApply = async (hide) => {
       applyBtn.disabled = true;
-      const r = await sh('sh ' + q(SBH_SH) + ' ' + cmd);
-      await load();
-      if (r.ok) { rebootRow.style.display = ''; toast(t('sb.applied')); } else { toast(t('sb.failed'), true); }
-      applyBtn.disabled = false;
+      try {
+        const vr = await sh('sed -n "s/^version=//p" /data/adb/modules/oh_my_keymint/module.prop 2>/dev/null');
+        const ver = (vr.out || '').trim();
+        if (!ver) { toast(t('sb.swap.noOmk'), true); return; }
+        const ref = ver.includes('-') ? ver.slice(ver.lastIndexOf('-') + 1) : ver;
+        if (hide) {
+          const base = REPO_URL + '/releases/download/omk-sbh-' + ref + '/';
+          const url = base + 'omk-sbh-' + ref + '.zip';
+          let sha = '';
+          try { const s = await fetch(base + 'omk-sbh-' + ref + '.zip.sha256'); if (s.ok) sha = 'sha256:' + (await s.text()).trim().split(/\s+/)[0]; } catch (e) { /* checksum optional */ }
+          toast(t('sb.swap.downloading'));
+          if (!okRes(await sh('sh ' + q(SELFUPD) + ' sbh-fetch ' + q(url) + ' ' + q(sha)))) { toast(t('sb.swap.noBuild'), true); return; }
+          toast(t('sb.swap.installing'));
+          if (!okRes(await sh('sh ' + q(SELFUPD) + ' sbh-install'))) { toast(t('sb.swap.installFailed'), true); return; }
+          await sh('sh ' + q(SBH_SH) + ' apply');
+        } else {
+          let zip = '', sha = '';
+          try {
+            const rj = await ghJson('https://api.github.com/repos/qwq233/OhMyKeymint/releases/tags/' + encodeURIComponent(ver));
+            const a = (rj.assets || []).find((x) => /\.zip$/i.test(x.name || '') && String(x.browser_download_url || '').startsWith(OMK_DL));
+            if (a) { zip = a.browser_download_url; if (/^sha256:[0-9a-f]{64}$/i.test(a.digest || '')) sha = a.digest; }
+          } catch (e) { /* fall back to latest below */ }
+          if (!zip) { const rel = await latestFullRelease('qwq233/OhMyKeymint').catch(() => null); if (rel && rel.zip) zip = rel.zip; }
+          if (!zip) { toast(t('sb.swap.noStock'), true); return; }
+          toast(t('sb.swap.downloading'));
+          if (!okRes(await sh('sh ' + q(SELFUPD) + ' omk-fetch ' + q(zip) + ' ' + q(sha)))) { toast(t('sb.swap.dlFailed'), true); return; }
+          toast(t('sb.swap.installing'));
+          if (!okRes(await sh('sh ' + q(SELFUPD) + ' omk-install'))) { toast(t('sb.swap.installFailed'), true); return; }
+          await sh('sh ' + q(SBH_SH) + ' revert');
+        }
+        await load();
+        rebootRow.style.display = '';
+        toast(t('sb.applied'));
+      } finally {
+        applyBtn.disabled = false;
+      }
     };
     // Enabling is gated: read the warning, open the docs, tick three acknowledgements, and solve a
     // small multiplication so it cannot be turned on by accident. Disabling (the safe way back) is not gated.
@@ -2755,7 +2791,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const check = () => { go.disabled = !(ticks.every((x) => x.cb.checked) && parseInt(mi.value, 10) === a * b); };
       ticks.forEach((x) => x.cb.addEventListener('change', check));
       mi.addEventListener('input', check);
-      go.addEventListener('click', async () => { gateHost.textContent = ''; await doApply('apply'); });
+      go.addEventListener('click', async () => { gateHost.textContent = ''; await doApply(true); });
       gateHost.appendChild(h('div', { class: 'card sb-warn bad', role: 'alertdialog' },
         h('div', { class: 'sb-warn-title' }, t('sb.gate.title')),
         h('p', { class: 'note' }, t('sb.gate.body')),
@@ -2766,7 +2802,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'actions' }, go, cancel)));
     };
     applyBtn.addEventListener('click', async () => {
-      if (sw.checked) showGate(); else { gateHost.textContent = ''; await doApply('revert'); }
+      if (sw.checked) showGate(); else { gateHost.textContent = ''; await doApply(false); }
     });
     ovSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set overlay ' + (ovSw.checked ? 1 : 0)); toast(t('sb.saved')); });
     halSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set killhal ' + (halSw.checked ? 1 : 0)); toast(t('sb.saved')); });
