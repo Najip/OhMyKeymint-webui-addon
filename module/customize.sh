@@ -83,6 +83,8 @@ fi
 # Recommended pair (information only, never blocks the install).
 case "$(mfr STATE)" in
   installed|pending) ui_print "- 🟢 RKP-Mfr-Auto-Match $(mfr VERSION) is installed (recommended)" ;;
+  disabled)          ui_print "- ⏸️ RKP-Mfr-Auto-Match $(mfr VERSION) is installed but switched off (switch it on in your module manager to connect them)" ;;
+  error)             ui_print "- ⚠️ RKP-Mfr-Auto-Match $(mfr VERSION) is installed but not working ($(mfr ERROR)); see the WebUI's Main tab" ;;
   *)                 ui_print "- 🟡 Recommended: RKP-Mfr-Auto-Match is not installed: https://github.com/Najip/RKP-Mfr-Auto-Match/releases/latest" ;;
 esac
 
