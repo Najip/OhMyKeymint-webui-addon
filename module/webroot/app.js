@@ -1992,7 +1992,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Refresh. Fixes only switch modules on or off with the manager's own toggle (never Oh My Keymint off, nothing deleted);
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
-  const HC_N = 12;
+  const HC_N = 13;
   const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
@@ -2095,6 +2095,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
       case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
       case 'guard-fix': b.push(dis(confirmBtn(t('hc.fix.guard'), 'btn small primary', () => hcFix('guard-fix', 'hc.done.guard', [12])))); break;
+      case 'sbh-ui': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('settings', 'sb-card') }, t('hc.fix.sbh'))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }
@@ -3235,7 +3236,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     ovSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set overlay ' + (ovSw.checked ? 1 : 0)); toast(t('sb.saved')); });
     halSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set killhal ' + (halSw.checked ? 1 : 0)); toast(t('sb.saved')); });
 
-    const card = h('div', { class: 'card keep-active' },
+    const card = h('div', { class: 'card keep-active', id: 'sb-card' },
       h('div', { class: 'card-title' }, t('sb.title'), scanSpin),
       h('div', { class: 'setting-desc' }, t('sb.desc')),
       noSbNote,

@@ -302,6 +302,36 @@ case "$(kv GUARD_STATE "$G")" in
 esac
 fi
 
+if want 13; then
+# Hide StrongBox (optional feature): only meaningful when it is turned on. Reads sbhide.sh status and reports the
+# first inconsistency among its four checks, so a half-applied Hide StrongBox is caught here.
+S=$(sh "$D/sbhide.sh" status 2>/dev/null)
+hs=$(kv HAS_STRONGBOX "$S"); hide=$(kv HIDE "$S")
+if [ "$hs" = no ]; then
+  R sbh.na; info "Hide StrongBox: this device has no StrongBox, so there is nothing to hide"
+elif [ "$hide" != 1 ]; then
+  R sbh.off; info "Hide StrongBox: off"
+else
+  mask=$(kv MASKFLAG "$S"); pmc=$(kv CHECK_PM "$S"); svc=$(kv CHECK_SVC "$S")
+  so=$(kv SO "$S"); zy=$(kv ZYGISK "$S"); tg=$(kv TARGETS "$S")
+  if [ "$so" != yes ]; then
+    R sbh.payload sbh-ui; bad HC-14 "Hide StrongBox is on but the Zygisk payload is missing for this ABI; check 2 (VINTF) cannot be masked"
+  elif [ "$zy" != yes ]; then
+    R sbh.zygisk sbh-ui; bad HC-15 "Hide StrongBox is on but Zygisk is off; check 2 (VINTF) is not masked. Enable Zygisk Next or ReZygisk"
+  elif [ "$mask" != yes ]; then
+    R sbh.mask sbh-ui; bad HC-16 "Hide StrongBox is on but the keystore2 mask flag is not set; check 4 will show. Re-apply from the card"
+  elif [ -z "$tg" ]; then
+    R sbh.notgt sbh-ui; wrn "Hide StrongBox is on but no target apps are set for check 2; add your detector app (e.g. Duck)"
+  elif [ "$pmc" = yes ]; then
+    R sbh.pm sbh-ui; wrn "Hide StrongBox is on but PackageManager still reports StrongBox (check 1); reboot, or the overlay is not mounting"
+  elif [ "$svc" = yes ]; then
+    R sbh.svc; wrn "Hide StrongBox is on but the StrongBox HAL is still registered (check 3); reboot to apply"
+  else
+    R sbh.ok; ok "Hide StrongBox: keystore2, HAL, overlay and per-app VINTF are all consistent"
+  fi
+fi
+fi
+
 pace
 echo ""
 echo "Result: $pass passed, $warn to check, $failc failed"
