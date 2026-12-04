@@ -35,9 +35,9 @@
   // Apps the user switched off here: the new-app monitor does not switch them on again when they are reinstalled.
   const AUTO_SKIP = HOME + '/auto_skip.list';
   const SB_ACK = HOME + '/strongbox_ack';
-  // Startup check (canary and pre-release builds): which set of conflicting modules the user already confirmed in the red
-  // popup (one line: their ids). The popup comes back only when that set changes; the lock stays while any is active.
-  const CONFLICT_ACK = HOME + '/conflict_ack';
+  // Canary and pre-release builds open with a red "experimental build" popup. Once it is confirmed (I understand plus a
+  // small sum) this file is written (it holds the version it was confirmed on) and the popup is not shown again.
+  const EXP_ACK = HOME + '/experimental_ack';
   const AUTO_SH = '/data/adb/modules/omk_control/autotarget.sh';
 
   const THEME_KEY = 'omk_control_theme';
@@ -321,10 +321,12 @@
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
       ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'],
+      ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]);
     const g = (k) => p[k] || { ok: false, out: '' };
     state.telUser = kvOf(g('tel').out);
+    state.expAck = String(g('exp').out || '').trim() === '1';
     {
       const u = String(g('upd').out || ''), i = u.indexOf('@@CACHE'), j = u.indexOf('@@LATER');
       state.autoCheck = u.slice(0, Math.max(0, i)).trim() === '1';
@@ -357,9 +359,7 @@
 
   // Other keystore injectors (Tricky Store, TEESimulator, ...) that would fight with OhMyKeymint
   async function loadTee() {
-    const pp = await shParts([['tee', 'sh ' + q(TEE_SH) + ' scan'], ['ack', 'cat ' + q(CONFLICT_ACK) + ' 2>/dev/null; true']]);
-    const te = pp.tee || { ok: false, out: '' };
-    state.conflictAck = String((pp.ack && pp.ack.out) || '').trim();
+    const te = (await shParts([['tee', 'sh ' + q(TEE_SH) + ' scan']])).tee || { ok: false, out: '' };
     state.kbMods = (te.ok ? te.out : '').split('\n').filter((l) => l.startsWith('TEE_KB=')).map((l) => {
       const a = l.slice(7).split('|');
       return { id: a[0], name: a[1] || a[0], version: a[2] || '', on: a[3] === '1' };
@@ -1223,16 +1223,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('p', { class: 'note' }, t('tee.note')));
   }
 
-  // ---- Startup check, canary and pre-release builds only (a version with a "-": vX.Y.Z-canary-<sha>, vX.Y.Z-pre.N).
-  // Only the original Oh My Keymint by qwq233 may be active: another keystore engine (Tricky Store, TEESimulator, an OMK
-  // copy under another id), a keybox module, or an OMK that is not the original counts as a conflict. While there is one,
-  // the WebUI still opens, but everything that edits OMK is locked (like before OMK's first start); the Main tab shows
-  // what to switch off. A red popup over the whole page says so once: it closes after "I understand" and a small sum,
-  // and that choice is saved (CONFLICT_ACK), so it is not shown again until the set of conflicting modules changes.
-  const isTestBuild = () => /-/.test(String(state.selfVersion || ''));
+  // ---- Startup check: only the original Oh My Keymint by qwq233 may be active. Another keystore engine (Tricky Store,
+  // TEESimulator, an OMK copy under another id), a keybox module, or an OMK that is not the original counts as a conflict.
+  // While there is one, the WebUI still opens, but everything that edits OMK is locked (like before OMK's first start);
+  // the Main tab shows a red card with what to switch off. Not while OMK is missing: the injector card offers to install
+  // it then (switching the other one off alone would leave none).
   function conflicts() {
-    // not installed: the injector card offers to install it (switching the other one off alone would leave none)
-    if (!isTestBuild() || state.loading.tee || !state.omk || state.omk.status === 'missing') return [];
+    if (state.loading.tee || !state.omk || state.omk.status === 'missing') return [];
     const out = [];
     const o = state.omk;
     if (o.reason === 'fork' || o.reason === 'unverified') out.push({ kind: 'fork', id: 'oh_my_keymint', name: t('conflict.forkName', { version: o.version || '?' }), version: '' });
@@ -1241,7 +1238,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return out;
   }
   const conflictLocked = () => conflicts().length > 0;
-  const conflictSig = (list) => list.map((x) => x.kind + ':' + x.id).sort().join(' ');
   function conflictCard() {
     const list = conflicts();
     if (!list.length) return null;
@@ -1259,60 +1255,62 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('p', { class: 'note' }, t('conflict.desc')),
       ...rows,
       state.teeTA && list.some((x) => x.kind === 'engine') ? h('p', { class: 'note' }, t('tee.ta')) : null,
-      h('p', { class: 'note warn' }, t('conflict.lockNote')),
-      h('p', { class: 'dim small-label' }, t('conflict.testBuild')));
+      h('p', { class: 'note warn' }, t('conflict.lockNote')));
   }
-  let conflictShown = '';   // the set the popup was closed for in this session (even if saving that failed)
-  const conflictWin = (() => {
-    const box = h('div', { class: 'upd-win conflict-win', role: 'alertdialog', 'aria-modal': 'true' });
+
+  // ---- Experimental build warning: canary and pre-release builds (a version with a "-": vX.Y.Z-canary-<sha>,
+  // vX.Y.Z-pre.N). A red popup over the whole page, like the update window, says the build is still experimental. It
+  // closes after "I understand" and a small × or ÷ question; that choice is saved (EXP_ACK), so it is not shown again.
+  const isTestBuild = () => /-/.test(String(state.selfVersion || ''));
+  let expShown = false;   // closed in this session (even if saving that failed)
+  const expWin = (() => {
+    const box = h('div', { class: 'upd-win exp-win', role: 'alertdialog', 'aria-modal': 'true' });
     const wrap = h('div', { class: 'upd-overlay', style: 'display:none' }, box);
     document.body.appendChild(wrap);
     return { wrap, box };
   })();
-  function conflictWinOpen(on) {
-    conflictWin.wrap.style.display = on ? '' : 'none';
+  function expWinOpen(on) {
+    expWin.wrap.style.display = on ? '' : 'none';
     document.querySelectorAll('body > .top, body > .container').forEach((el) => {
       el.classList.toggle('upd-dim', on);
       if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
     });
   }
-  function maybeConflictPopup() {
-    const list = conflicts();
-    const sig = conflictSig(list);
-    if (!list.length || sig === state.conflictAck || sig === conflictShown) { if (conflictWin.wrap.style.display !== 'none' && !list.length) conflictWinOpen(false); return; }
-    if (conflictWin.wrap.style.display !== 'none' || updWin.wrap.style.display !== 'none') return;
+  function maybeExpPopup() {
+    if (!isTestBuild() || state.expAck || expShown) return;
+    if (expWin.wrap.style.display !== 'none' || updWin.wrap.style.display !== 'none') return;
     // multiplication or division with small numbers (mostly 2-9, now and then 10), results 1 to 100, always whole:
     // a × b, or (a × b) ÷ b (72 ÷ 8, 30 ÷ 5, ...)
     const pick = () => (Math.random() < 0.1 ? 10 : 2 + Math.floor(Math.random() * 8));
     const x = pick(), y = pick();
     const div = Math.random() < 0.5;
-    const a = div ? x * y : x, b = y, op = div ? '\u00F7' : '\u00D7', want = div ? x : x * y;
-    const cb = h('input', { type: 'checkbox', id: 'conflictAck' });
-    const ans = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', class: 'conflict-math-in', 'aria-label': t('conflict.math', { a, op, b }) });
-    const go = h('button', { class: 'btn primary conflict-go', disabled: 'disabled' }, t('conflict.continue'));
+    const a = div ? x * y : x, b = y, op = div ? '÷' : '×', want = div ? x : x * y;
+    const cb = h('input', { type: 'checkbox', id: 'expAck' });
+    const ans = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', class: 'exp-math-in', 'aria-label': t('exp.math', { a, op, b }) });
+    const go = h('button', { class: 'btn primary exp-go', disabled: 'disabled' }, t('exp.continue'));
     const sync = () => { go.disabled = !(cb.checked && parseInt(ans.value.trim(), 10) === want); };
     cb.addEventListener('change', sync); ans.addEventListener('input', sync);
     go.addEventListener('click', async () => {
       if (go.disabled) return;
       go.disabled = true;
-      conflictShown = sig;
-      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && echo ' + q(sig) + ' > ' + q(CONFLICT_ACK),
-        'conflict_ack', '[ "$(cat ' + q(CONFLICT_ACK) + ' 2>/dev/null)" = ' + q(sig) + ' ]');
-      if (w.ok) state.conflictAck = sig; else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
-      conflictWinOpen(false);
-      active = 'main'; render();
+      expShown = true;
+      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && echo ' + q(state.selfVersion) + ' > ' + q(EXP_ACK),
+        'experimental_ack', '[ -f ' + q(EXP_ACK) + ' ]');
+      if (w.ok) state.expAck = true; else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
+      expWinOpen(false);
+      render();
     });
-    conflictWin.box.textContent = '';
-    conflictWin.box.append(
-      h('div', { class: 'card-title conflict-title' }, '⛔ ' + t('conflict.title')),
-      h('p', { class: 'note' }, t('conflict.desc')),
-      h('ul', { class: 'conflict-list' }, ...list.map((x) => h('li', {}, h('b', {}, x.name), ' — ' + t('conflict.kind.' + x.kind)))),
-      h('p', { class: 'note' }, t('conflict.lockNote')),
-      h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('conflict.ack'))),
-      h('label', { class: 'conflict-math' }, h('span', {}, t('conflict.math', { a, op, b })), ans),
+    const chan = /-canary-/.test(state.selfVersion) ? 'Canary' : 'Pre-release';
+    expWin.box.textContent = '';
+    expWin.box.append(
+      h('div', { class: 'card-title exp-title' }, '⚠️ ' + t('exp.title', { chan })),
+      h('p', { class: 'note' }, t('exp.desc', { version: state.selfVersion })),
+      h('ul', { class: 'exp-list' }, h('li', {}, t('exp.li1')), h('li', {}, t('exp.li2')), h('li', {}, t('exp.li3'))),
+      h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('exp.ack'))),
+      h('label', { class: 'exp-math' }, h('span', {}, t('exp.math', { a, op, b })), ans),
       h('div', { class: 'actions' }, go),
-      h('p', { class: 'dim small-label' }, t('conflict.testBuild')));
-    conflictWinOpen(true);
+      h('p', { class: 'dim small-label' }, t('exp.once')));
+    expWinOpen(true);
   }
 
   // Which WebUI opens from the OhMyKeymint card. Ours can be linked there (link.sh), which also puts Tricky Addon's link
@@ -2991,7 +2989,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       }
     }
     main.appendChild(content);
-    maybeConflictPopup();
+    maybeExpPopup();
     const on = nav.querySelector('.on');
     if (on && on.scrollIntoView) { try { on.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* ignore */ } }
   }
