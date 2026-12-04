@@ -59,6 +59,12 @@
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
 
   // ---------- shell bridge ----------
+  // Never end a command with "exit" (or call exit anywhere in it): the manager runs each command in a root shell that
+  // learns the command has finished from an end marker printed after it, together with its exit code. "exit" closes
+  // that shell before the marker, so the command is reported as failed, without any error text, although every step
+  // before it (the file write) was done: the old "Write failed (CFG-01), but the change is there after reopening". To
+  // hand back a code, end with "(exit $rc)" (a subshell sets $? and leaves the shell running), or with a test that is
+  // false. tests/no_exit.test.js checks this.
   function sh(cmd) {
     return new Promise((resolve) => {
       if (typeof ksu === 'undefined' || !ksu.exec) {
@@ -84,8 +90,8 @@
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const base = BG_DIR + '/' + id;
     // the folder first, on its own: "a && b && ( ... ) &" would put the mkdir in the background too
-    const st = await sh('mkdir -p ' + q(BG_DIR) + ' && chmod 700 ' + q(BG_DIR) + ' || exit 1; ( sh -c ' + q(cmd) + ' > ' + q(base + '.out') + ' 2> ' + q(base + '.err') +
-      '; echo $? > ' + q(base + '.rc') + ' ) </dev/null >/dev/null 2>&1 & echo $! > ' + q(base + '.pid'));
+    const st = await sh('if mkdir -p ' + q(BG_DIR) + ' && chmod 700 ' + q(BG_DIR) + '; then ( sh -c ' + q(cmd) + ' > ' + q(base + '.out') + ' 2> ' + q(base + '.err') +
+      '; echo $? > ' + q(base + '.rc') + ' ) </dev/null >/dev/null 2>&1 & echo $! > ' + q(base + '.pid') + '; else false; fi');
     if (!st.ok) return sh(cmd);   // could not start in the background: run it the plain way
     for (;;) {
       await new Promise((res) => setTimeout(res, 500));
@@ -150,7 +156,7 @@
       'mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
       '[ -f ' + q(path) + ' ] && cp ' + q(path) + ' ' + q(BK + '/' + base + '.' + stamp()) + '; ' +
       "echo '" + b64(text) + "' | base64 -d > " + q(path + '.new') + ' && ' +
-      'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + pruneCmd(base) + '; exit $rc');
+      'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + pruneCmd(base) + '; (exit $rc)');
     return confirmed(r, base, () => fileIs(path, text));
   }
 
@@ -163,7 +169,7 @@
       'T=' + q(dest + '.incoming.tmp') + '; D=' + q(dest) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
       '( ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
       'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + '; chmod "$(stat -c %a "$D")" "$T"; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
-      'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"' + pruneCmd(name) + '; exit $rc');
+      'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"' + pruneCmd(name) + '; (exit $rc)');
     if (!sameAs) return r;
     return confirmed(r, name, async () => /^@@SAME@@$/m.test((await sh('[ -s ' + q(sameAs) + ' ] && [ "$(sha256sum < ' + q(sameAs) + ')" = "$(sha256sum < ' + q(dest) + ')" ] && echo @@SAME@@')).out || ''));
   }
@@ -501,6 +507,11 @@
 
     const save = h('button', { class: 'btn primary' }, t('btn.save'));
     save.addEventListener('click', async () => {
+      // Apply the changes onto the files as they are now, not onto the copy read when the WebUI opened: if OMK (or
+      // anything else) changed them since, those changes stay. Only the fields changed here are rewritten.
+      const fresh = await shParts([['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)]]);
+      if (fresh.cfg && fresh.cfg.ok && fresh.cfg.out.trim()) state.cfg = fresh.cfg.out;
+      if (fresh.inj && fresh.inj.ok && fresh.inj.out.trim()) state.inj = fresh.inj.out;
       let cfg = state.cfg, inj = state.inj, changed = 0, needReboot = false;
       for (const c of ctrls) {
         let v = c.getVal();
@@ -2504,8 +2515,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         }
         if (slot.id === 'sb' && hash) {
           line.appendChild(confirmBtn(t('keybox.remove'), 'btn small', async () => {
-            const r = await sh('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; [ -f ' + q(KB_SB) + ' ] || exit 3; cp ' + q(KB_SB) + ' ' + q(BK + '/keybox_strongbox.xml.' + stamp()) + ' && rm -f ' + q(KB_SB));
-            if (!r.ok) { toastErr('KBX-04', t('keybox.removeFailed')); return; }
+            const r = await shSaved('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; if [ -f ' + q(KB_SB) + ' ]; then cp ' + q(KB_SB) + ' ' + q(BK + '/keybox_strongbox.xml.' + stamp()) + ' && rm -f ' + q(KB_SB) + '; fi',
+              'keybox_strongbox.xml', '[ ! -f ' + q(KB_SB) + ' ]');
+            if (!r.ok) { toastErr('KBX-04', t('keybox.removeFailed') + ' (' + r.err + ')'); return; }
             toast(t('keybox.removed'));
             loadLib();
             afterKeyboxChange();

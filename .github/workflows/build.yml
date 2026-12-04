@@ -138,6 +138,7 @@ jobs:
           node tests/version.test.js
           node tests/submit.test.js
           node tests/autotarget.test.js
+          node tests/no_exit.test.js
           sh tests/omk_check.test.sh
           sh tests/pif_check.test.sh
           sh tests/customize_pif.test.sh
