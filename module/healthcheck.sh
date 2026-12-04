@@ -254,7 +254,7 @@ fi
 # 11. recommended pair: RKP-Mfr-Auto-Match, and when it is there, what it reports (its own --status)
 if want 11; then
 case "$(kv MFR_STATE "$OMK")" in
-  installed)
+  installed|disabled)
     mv=$(kv MFR_VERSION "$OMK")
     RS=""; rkp_on && RS=$(rkp_run --status 2>/dev/null)
     applied=$(head -n 1 "$RKP_APPLIED" 2>/dev/null); mism=$(kv PROP_MISMATCH "$RS")

@@ -16,7 +16,8 @@
 #             error       something is wrong                               (emoji warning): not the original
 #                         (fork / unverified), or OMK runs but config.toml cannot be read
 # OMK_REASON: fork | unverified | noconfig | disabled | stopped | "" (details for inactive / error)
-# MFR_STATE:  installed | pending | missing   RKP-Mfr-Auto-Match (recommended pair), module.prop id rkp_mfr_auto
+# MFR_STATE:  installed | disabled | pending | missing   RKP-Mfr-Auto-Match (recommended pair), module.prop id rkp_mfr_auto
+#             disabled: installed, but switched off in the module manager (its disable flag), so it does not run
 #
 # Official identity (template/module.prop upstream): id oh_my_keymint, author "James Clef",
 # updateJson under raw.githubusercontent.com/qwq233/OhMyKeymint/. A fork keeps the id but
@@ -90,7 +91,10 @@ MFR_PEND="$ADB/modules_update/$MFR_ID"
 mfr="missing"; mfr_version=""; mfr_code=""; mfr_uj=""
 mfr_file=""
 if [ -f "$MFR_PEND/module.prop" ]; then mfr="pending"; mfr_file="$MFR_PEND/module.prop"
-elif [ -f "$MFR_LIVE/module.prop" ] && [ ! -f "$MFR_LIVE/remove" ]; then mfr="installed"; mfr_file="$MFR_LIVE/module.prop"; fi
+elif [ -f "$MFR_LIVE/module.prop" ] && [ ! -f "$MFR_LIVE/remove" ]; then
+  mfr="installed"; mfr_file="$MFR_LIVE/module.prop"
+  [ -f "$MFR_LIVE/disable" ] && mfr="disabled"
+fi
 if [ -n "$mfr_file" ]; then mfr_version=$(prop version "$mfr_file"); mfr_code=$(prop versionCode "$mfr_file"); mfr_uj=$(prop updateJson "$mfr_file"); fi
 
 echo "OMK_STATE=$state"

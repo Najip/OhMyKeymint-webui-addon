@@ -55,4 +55,5 @@ mk; mfr_expect "not installed" missing ""
 mk; mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; mfr_expect "installed" installed v0.4.0
 mk; mkdir -p "$T/adb/modules_update/rkp_mfr_auto"; echo "version=v0.5.0" > "$T/adb/modules_update/rkp_mfr_auto/module.prop"; mfr_expect "just installed" pending v0.5.0
 mk; mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; touch "$T/adb/modules/rkp_mfr_auto/remove"; mfr_expect "scheduled for removal" missing ""
+mk; mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; touch "$T/adb/modules/rkp_mfr_auto/disable"; mfr_expect "switched off in the manager" disabled v0.4.0
 exit $fail

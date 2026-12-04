@@ -22,6 +22,7 @@ esac
 ver=$(get OMK_VERSION)
 case "$(get MFR_STATE)" in
   installed|pending) mfr="🟢 RKP-Mfr-Auto-Match" ;;
+  disabled)          mfr="⏸️ RKP-Mfr-Auto-Match disabled" ;;
   *)                 mfr="🟡 RKP-Mfr-Auto-Match not installed" ;;
 esac
 # Notes written by the WebUI after a manual check of the update links (one line each): an OMK update, and a newer release of this addon.

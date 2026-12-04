@@ -1101,22 +1101,26 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     else toast(sl.newer ? t('omk.update.newer', { tag: sl.tag }) : sl.comparable ? t('upd.current.' + updChannel()) : t('omk.update.unknown', { tag: sl.tag }));
   }
 
-  // Recommended pair: RKP-Mfr-Auto-Match, green when installed, yellow when not.
+  // Recommended pair: RKP-Mfr-Auto-Match. "Connected" only when it is installed and switched on (it runs); switched off in
+  // the module manager it shows "Disabled" (it does nothing then); yellow when it is not installed.
   function recommendedCard() {
     const o = state.omk;
-    const have = o.mfr === 'installed' || o.mfr === 'pending';
-    // installed: "Connected" (the two work together); either way, what the pair adds, and that it stays optional
-    const label = o.mfr === 'installed' ? t('rec.connected', { version: o.mfrVersion || '?' }) : o.mfr === 'pending' ? t('rec.pending') : t('rec.missing');
+    const on = o.mfr === 'installed', off = o.mfr === 'disabled';
+    const have = on || o.mfr === 'pending';
+    const label = on ? t('rec.connected', { version: o.mfrVersion || '?' }) : off ? t('rec.disabled', { version: o.mfrVersion || '?' })
+      : o.mfr === 'pending' ? t('rec.pending') : t('rec.missing');
+    const icon = on ? '\uD83D\uDD17 ' : off ? '\u23F8\uFE0F ' : have ? '\uD83D\uDFE2 ' : '\uD83D\uDFE1 ';
     return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('rec.title')),
       h('div', { class: 'rec-row' },
         h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, 'RKP-Mfr-Auto-Match'), h('small', {}, t('rec.mfr.desc'))),
-        h('span', { class: 'pill ' + (have ? 'ok' : 'warn') }, (o.mfr === 'installed' ? '\uD83D\uDD17 ' : have ? '\uD83D\uDFE2 ' : '\uD83D\uDFE1 ') + label)),
+        h('span', { class: 'pill ' + (have ? 'ok' : off ? 'info' : 'warn') }, icon + label)),
       h('div', { class: 'rec-pair' }, h('small', { class: 'rec-pair-title' }, t(have ? 'rec.pairOn' : 'rec.pairOff')),
         h('ul', {}, h('li', {}, t('rec.pair.1')), h('li', {}, t('rec.pair.2')), h('li', {}, t('rec.pair.3')))),
       h('p', { class: 'note' }, t('rec.optional')),
-      have ? null : h('div', { class: 'actions' }, h('button', { class: 'btn primary', disabled: teeUi.busy ? 'disabled' : null, onclick: () => teeRun('rkp', 'rec.done') }, teeUi.busy ? t('tee.working') : t('rec.install'))),
-      have ? null : h('p', { class: 'note' }, t('rec.note')));
+      off ? h('p', { class: 'note warn' }, t('rec.disabledNote')) : null,
+      have || off ? null : h('div', { class: 'actions' }, h('button', { class: 'btn primary', disabled: teeUi.busy ? 'disabled' : null, onclick: () => teeRun('rkp', 'rec.done') }, teeUi.busy ? t('tee.working') : t('rec.install'))),
+      have || off ? null : h('p', { class: 'note' }, t('rec.note')));
   }
 
   // Play Integrity provider health: which module, whether it is on, whether a restart is still needed, Zygisk.
