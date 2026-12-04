@@ -1,0 +1,154 @@
+#!/system/bin/sh
+# sbhide.sh - StrongBox hiding engine for the OhMyKeymint WebUI addon.
+#
+# Four checks Duck Detector cross-references; all four must read "no StrongBox" (or all four "yes")
+# for its StrongBox section to pass. This module drives all four itself:
+#   1 PackageManager feature  -> module system/ overlay (feature permissions file minus the flag)
+#   2 VINTF manifest          -> module system/ overlay (blank the StrongBox-only manifest fragment)
+#   3 ServiceManager service  -> stop the StrongBox KeyMint HAL after boot (killhal, from service.sh)
+#   4 keystore2 getSecurityLevel -> OMK's mask_strongbox_feature flag, served by a patched (omk-sbh)
+#                                  keymint binary placed in OMK's override slot /data/adb/omk/keymint
+#
+# Single-reboot design: everything is staged while booted, then applied by ONE reboot. The flag is
+# read at OMK's boot, so check 4 is correct from the first boot with no live keystore2 restart (a
+# live restart churns auth tokens and trips the Biometric-TEE probe). The overlay (1,2) can only
+# mount at boot anyway, so one reboot covers all four cleanly.
+#
+# State lives in /data/adb/omk_control/sbhide so it survives addon updates; customize.sh calls
+# `reapply` to rebuild the overlay into the new module after an update.
+
+MODDIR=${MODPATH:-${0%/*}}
+D=/data/adb/omk_control/sbhide
+CONF="$D/config"
+ORIG="$D/originals"
+OMKCFG=/data/misc/keystore/omk/config.toml
+OMKMOD=/data/adb/modules/oh_my_keymint
+OVERRIDE=/data/adb/omk/keymint
+FEAT=android.hardware.strongbox_keystore
+SB_SVC=android.hardware.security.keymint.IKeyMintDevice/strongbox
+
+mkdir -p "$D" "$ORIG"
+[ -f "$CONF" ] || printf 'hide=0\nkillhal=1\noverlay=1\n' > "$CONF"
+getc(){ sed -n "s/^$1=//p" "$CONF" 2>/dev/null | head -n1; }
+setc(){ _k=$1; _v=$2
+  if grep -q "^$_k=" "$CONF" 2>/dev/null; then
+    _t="$CONF.t"; sed "s/^$_k=.*/$_k=$_v/" "$CONF" > "$_t" && cat "$_t" > "$CONF" && rm -f "$_t"
+  else echo "$_k=$_v" >> "$CONF"; fi
+}
+
+# ---- checks 1-2: the system/ overlay --------------------------------------------------------------
+# Capture pristine StrongBox files whenever they are actually visible (i.e. not already masked by our
+# own live overlay), so a re-apply after an addon update does not read the blanked view and lose the
+# mask. Overlay is always rebuilt from these saved originals, never from the live files.
+capture_originals(){
+  for _d in /vendor/etc/vintf/manifest /odm/etc/vintf/manifest /vendor/etc/vintf /odm/etc/vintf \
+            /vendor/etc/permissions /vendor/etc/sysconfig /odm/etc/permissions /product/etc/permissions; do
+    for _f in "$_d"/*.xml; do
+      [ -f "$_f" ] || continue
+      grep -qi strongbox "$_f" 2>/dev/null || continue
+      _rel=${_f#/}; mkdir -p "$ORIG/${_rel%/*}"; cp -f "$_f" "$ORIG/$_rel"
+    done
+  done
+}
+stage_overlay(){
+  capture_originals
+  _made=0
+  for _f in $(find "$ORIG" -type f -name '*.xml' 2>/dev/null); do
+    _rel=${_f#"$ORIG"/}
+    if grep -q "$FEAT" "$_f" 2>/dev/null; then
+      mkdir -p "$MODDIR/system/${_rel%/*}"; grep -v "$FEAT" "$_f" > "$MODDIR/system/$_rel"; _made=$((_made+1))
+    elif grep -qi strongbox "$_f" 2>/dev/null; then
+      grep -i '<fqname>' "$_f" | grep -qvi strongbox && continue   # keep mixed keymint fragments
+      mkdir -p "$MODDIR/system/${_rel%/*}"; printf '<manifest version="1.0" type="device" />\n' > "$MODDIR/system/$_rel"; _made=$((_made+1))
+    fi
+  done
+  if [ -d "$MODDIR/system" ]; then
+    find "$MODDIR/system" -type d -exec chmod 0755 {} + 2>/dev/null
+    find "$MODDIR/system" -type f -exec chmod 0644 {} + 2>/dev/null
+    chown -R 0:0 "$MODDIR/system" 2>/dev/null
+  fi
+  rm -f "$MODDIR/skip_mount"      # the module must mount so the overlay is app-visible
+  echo "$_made" > "$D/staged"
+}
+unstage_overlay(){
+  rm -rf "$MODDIR/system"
+  : > "$MODDIR/skip_mount"        # back to a no-mount WebUI addon
+  echo 0 > "$D/staged"
+}
+
+# ---- check 4: OMK mask flag + patched keymint in the override slot --------------------------------
+set_mask(){   # $1 = true|false ; edits only the one key, backs up first, never resets the file
+  [ -f "$OMKCFG" ] || return 1
+  cp -f "$OMKCFG" "$OMKCFG.sbhbak"
+  if grep -qE '^[[:space:]]*mask_strongbox_feature' "$OMKCFG"; then
+    sed -i "s/^[[:space:]]*mask_strongbox_feature.*/mask_strongbox_feature = $1/" "$OMKCFG"
+  elif grep -q '^\[main\]' "$OMKCFG"; then
+    sed -i "/^\[main\]/a mask_strongbox_feature = $1" "$OMKCFG"
+  else
+    printf '\n[main]\nmask_strongbox_feature = %s\n' "$1" >> "$OMKCFG"
+  fi
+}
+install_override(){   # $1 = path to the patched (omk-sbh) keymint for this OMK version
+  _src=$1; [ -f "$_src" ] || return 1
+  mkdir -p /data/adb/omk
+  cp -f "$_src" "$OVERRIDE" && chown 0:0 "$OVERRIDE" && chmod 0755 "$OVERRIDE"
+  chcon --reference="$OMKMOD/libs/arm64-v8a/keymint" "$OVERRIDE" 2>/dev/null \
+    || chcon u:object_r:system_file:s0 "$OVERRIDE" 2>/dev/null
+}
+remove_override(){ rm -f "$OVERRIDE"; }
+
+# ---- check 3: stop the StrongBox HAL (called from service.sh after boot) --------------------------
+stop_hal(){
+  for _f in /vendor/etc/init/*.rc /odm/etc/init/*.rc; do
+    [ -f "$_f" ] || continue
+    awk '/^service /{n=$2;p=$3; if (tolower(n) ~ /strongbox/ || tolower(p) ~ /keymint.*strongbox|strongbox.*keymint/) print n}' "$_f" 2>/dev/null
+  done | sort -u | while read -r _sv; do setprop ctl.stop "$_sv" 2>/dev/null; done
+  for _pp in $(ps -A -o PID,NAME 2>/dev/null | grep -i 'keymint.*strongbox\|strongbox.*keymint' | grep -v grep | awk '{print $1}'); do kill "$_pp" 2>/dev/null; done
+}
+
+# ---- status for the WebUI ------------------------------------------------------------------------
+status(){
+  echo "HIDE=$(getc hide)"
+  echo "KILLHAL=$(getc killhal)"
+  echo "OVERLAY_CFG=$(getc overlay)"
+  echo "STAGED=$(cat "$D/staged" 2>/dev/null || echo 0)"
+  _om=no; for _f in /vendor/etc/vintf/manifest/*.xml /odm/etc/vintf/manifest/*.xml; do
+    [ -f "$_f" ] && head -c 60 "$_f" 2>/dev/null | grep -q '<manifest version="1.0" type="device" />' && _om=yes; done
+  echo "OVERLAY_ACTIVE=$_om"
+  [ -f "$OVERRIDE" ] && echo "OVERRIDE=yes" || echo "OVERRIDE=no"
+  if grep -qE '^[[:space:]]*mask_strongbox_feature[[:space:]]*=[[:space:]]*true' "$OMKCFG" 2>/dev/null; then echo "MASKFLAG=yes"; else echo "MASKFLAG=no"; fi
+  pm list features 2>/dev/null | grep -qi "feature:$FEAT" && echo "CHECK_PM=yes" || echo "CHECK_PM=no"
+  _v=no; for _f in /vendor/etc/vintf/manifest/*.xml /odm/etc/vintf/manifest/*.xml /vendor/etc/vintf/*.xml; do
+    [ -f "$_f" ] && grep -qi strongbox "$_f" 2>/dev/null && _v=yes; done
+  echo "CHECK_VINTF=$_v"
+  _sc=$(service check "$SB_SVC" 2>/dev/null); case "$_sc" in *": found"*) echo "CHECK_SVC=yes";; *": not found"*) echo "CHECK_SVC=no";; *) echo "CHECK_SVC=?";; esac
+}
+
+case "$1" in
+  apply)   # $2 = optional path to the patched keymint to place in the override slot
+    setc hide 1
+    [ "$(getc overlay)" != 0 ] && stage_overlay
+    [ -n "$2" ] && install_override "$2"
+    set_mask true
+    echo "applied (reboot to take effect)"
+    ;;
+  revert)
+    setc hide 0
+    unstage_overlay
+    remove_override
+    set_mask false
+    echo "reverted (reboot to take effect)"
+    ;;
+  reapply)  # from customize.sh on (re)install: rebuild the overlay into the new module if hide is on
+    [ "$(getc hide)" = 1 ] || exit 0
+    [ "$(getc overlay)" != 0 ] && stage_overlay
+    set_mask true 2>/dev/null
+    ;;
+  killhal)  # from service.sh after boot
+    [ "$(getc hide)" = 1 ] && [ "$(getc killhal)" != 0 ] && stop_hal
+    ;;
+  set) setc "$2" "$(printf '%s' "$3" | tr -cd '01')" ;;
+  status) status ;;
+  *) echo "usage: sbhide.sh apply [keymint]|revert|reapply|killhal|set K V|status"; exit 2 ;;
+esac
+exit 0

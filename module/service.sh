@@ -13,6 +13,10 @@ HC_CHANGES=/data/adb/omk_control/health_changes
 [ -s "$HC_CHANGES" ] && : > "$HC_CHANGES"
 (
   until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 5; done
+  # StrongBox hide (Duck check 3): once booted, stop the StrongBox KeyMint HAL so servicemanager
+  # drops the registration. No-op unless Hide StrongBox is on. Done after boot so it cannot block boot.
+  sleep 5
+  [ -f "$MODDIR/sbhide.sh" ] && sh "$MODDIR/sbhide.sh" killhal
   # Other modules (Tricky Addon) may link their own WebUI a little later; ours wins when it is chosen.
   [ -f "$MODDIR/link.sh" ] && sh "$MODDIR/link.sh" sync
   sleep 40
