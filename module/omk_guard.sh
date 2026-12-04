@@ -308,6 +308,7 @@ case "$1" in
   uninstall)
     case "$(omk_state)" in fork|unverified) [ "$(info_get PENDING)" = 1 ] && restore ;; esac
     [ "$(info_get PENDING)" = 1 ] || rm -rf "$FS_DIR" ;;
+  keys) [ -f "$2" ] || exit 2; keys "$2" ;;                                 # used by omk_saved.sh
   rejected) [ -f "$2" ] && [ -n "$3" ] || exit 2; rejected "$2" "$3" ;;     # used by the tests
   merge) [ -f "$2" ] && [ -f "$3" ] && [ -n "$4" ] || exit 2; TMPD="${4%/*}"; merge "$2" "$3" "$4" ;;  # tests
   scan) [ -f "$2" ] && [ -n "$3" ] || { echo "usage: omk_guard.sh scan FILE OUT"; exit 2; }; scan "$2" "$3" ;;  # used by the tests

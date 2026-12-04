@@ -1,9 +1,9 @@
 #!/system/bin/sh
 # Health check of the Oh My Keymint setup (not a Play Integrity check): the Health check button on the Main tab of the
 # WebUI runs it (and the Action button on the module card, in builds that have it: extras/action.sh).
-# Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 12 tests.
+# Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 13 tests.
 # HC_CANCEL=<file>: stop before the next test once that file exists.
-# HC_ONLY=<n>: only test n (1-12).
+# HC_ONLY=<n>: only test n (1-13).
 # HC_ROWS=1: also print one machine line per test for the Health card on the Main tab:
 #   @@ROW|<ok|warn|bad|info>|<code or ->|<key>|<fix or ->|<arg>|<text>
 #   key: which result (the WebUI shows its own translated text for it), fix: what its button does, arg: names/ids for it.
@@ -90,6 +90,13 @@ if [ "$1" = fix ]; then
       r=$(sh "$D/omk_guard.sh" restore 2>&1)
       case "$r" in *GUARD_RESULT=ok*) echo "FIX=ok" ;; *) echo "FIX=failed: $(printf '%s\n' "$r" | sed -n 's/^GUARD_RESULT=//p')"; exit 1 ;; esac ;;
     guard-forget) sh "$D/omk_guard.sh" forget >/dev/null 2>&1; echo "FIX=ok" ;;
+    saved-restore)
+      r=$(sh "$D/omk_saved.sh" restore 2>&1)
+      case "$r" in *SAVED_RESULT=ok*) echo "FIX=ok" ;; *) echo "FIX=failed: $(printf '%s\n' "$r" | sed -n 's/^SAVED_RESULT=//p')"; exit 1 ;; esac ;;
+    saved-keep)
+      r=$(sh "$D/omk_saved.sh" snapshot force 2>&1)
+      case "$r" in *SAVED_RESULT=ok*) echo "FIX=ok" ;; *) echo "FIX=failed: $(printf '%s\n' "$r" | sed -n 's/^SAVED_RESULT=//p')"; exit 1 ;; esac ;;
+    saved-forget) sh "$D/omk_saved.sh" forget >/dev/null 2>&1; echo "FIX=ok" ;;
     rkp-sync)
       rkp_on || { echo "FIX=skip"; exit 0; }
       r=$(rkp_run --hot-apply 2>&1) && { echo "FIX_MSG=$(printf '%s' "$r" | tail -n 1)"; echo "FIX=ok"; } || { echo "FIX=failed"; exit 1; } ;;
@@ -258,7 +265,7 @@ if want 10; then
 # WebUI button); either one counts.
 web=webroot; [ -f "$D/webroot/index.html" ] || { [ -f "$D/webui/index.html" ] && web=webui; }
 missing=""
-for f in $web/index.html $web/app.js omk_check.sh omk_guard.sh link.sh status.sh tee_setup.sh selfupdate.sh; do [ -e "$D/$f" ] || missing="$missing $f"; done
+for f in $web/index.html $web/app.js omk_check.sh omk_guard.sh omk_saved.sh link.sh status.sh tee_setup.sh selfupdate.sh; do [ -e "$D/$f" ] || missing="$missing $f"; done
 if [ -z "$missing" ]; then R files.ok; ok "Module files are complete"; else R files.bad updates "$(clean "$missing")"; bad HC-10 "Module files missing:$missing (flash the zip again)"; fi
 
 fi
@@ -308,6 +315,19 @@ case "$(kv GUARD_STATE "$G")" in
             else R guard.fork; info "An OhMyKeymint fork: its own injector.toml settings are not checked"; fi ;;
   noconfig) R guard.na; info "No injector.toml yet (OhMyKeymint creates it on its first start)" ;;
   *)        R guard.na; info "Not checked: OhMyKeymint is not installed" ;;
+esac
+fi
+
+# 13. a saved copy of OMK's settings (omk_saved.sh): uninstalling OMK wipes its folder (app list, config, keyboxes)
+if want 13; then
+S=$(sh "$D/omk_saved.sh" check 2>/dev/null)
+on=$(kv SAVED_ON "$S"); sf=$(kv SAVED_FROM "$S"); [ -n "$sf" ] || sf="OhMyKeymint"
+case "$(kv SAVED_STATE "$S")" in
+  reset) R saved.reset saved-restore "$(clean "$sf, $on")"
+         wrn "OhMyKeymint's folder was wiped (it was uninstalled): restore the saved copy ($(kv SAVED_PARTS "$S")) of $sf from $on" ;;
+  ok)    R saved.ok saved-forget "$(clean "$on")"; ok "A copy of OhMyKeymint's settings is saved ($on)" ;;
+  none)  R saved.none; info "No saved copy of OhMyKeymint's settings yet (made at the next boot)" ;;
+  *)     R saved.na; info "Not saved: OhMyKeymint is not installed" ;;
 esac
 fi
 

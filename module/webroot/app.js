@@ -194,6 +194,10 @@
   const shSaved = async (cmd, label, checkCmd) =>
     confirmed(await sh(cmd), label, async () => /^@@SAVED@@$/m.test((await sh('{ ' + checkCmd + '; } && echo @@SAVED@@')).out || ''));
 
+  // the saved copy of OMK's settings follows every change made here (omk_saved.sh; skipped while OMK's folder looks wiped)
+  const SAVED_SH = '/data/adb/modules/omk_control/omk_saved.sh';
+  let snapTimer = null;
+  const snapshotSoon = () => { clearTimeout(snapTimer); snapTimer = setTimeout(() => { shBg('[ -f ' + q(SAVED_SH) + ' ] && sh ' + q(SAVED_SH) + ' snapshot; true'); }, 1500); };
   async function writeFile(path, text) {
     // OMK generates its secrets when it first creates these files; never create them from here.
     if ((path === CFG && !state.cfgOk) || (path === INJ && !state.injOk)) return { ok: false, out: '', err: t('err.waitFirstStart') };
@@ -203,7 +207,9 @@
       '[ -f ' + q(path) + ' ] && cp ' + q(path) + ' ' + q(BK + '/' + base + '.' + stamp()) + '; ' +
       "echo '" + b64(text) + "' | base64 -d > " + q(path + '.new') + ' && ' +
       'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + pruneCmd(base) + '; (exit $rc)');
-    return confirmed(r, base, () => fileIs(path, text));
+    const c = await confirmed(r, base, () => fileIs(path, text));
+    if (c.ok) snapshotSoon();
+    return c;
   }
 
   // Atomic replace in the same folder (temp name, then one rename), as OMK's FAQ recommends
@@ -216,6 +222,7 @@
       '( ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
       'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + '; chmod "$(stat -c %a "$D")" "$T"; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
       'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"' + pruneCmd(name) + '; (exit $rc)');
+    if (r.ok) snapshotSoon();
     if (!sameAs) return r;
     return confirmed(r, name, async () => /^@@SAME@@$/m.test((await sh('[ -s ' + q(sameAs) + ' ] && [ "$(sha256sum < ' + q(sameAs) + ')" = "$(sha256sum < ' + q(dest) + ')" ] && echo @@SAME@@')).out || ''));
   }
@@ -1996,7 +2003,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Refresh. Fixes only switch modules on or off with the manager's own toggle (never Oh My Keymint off, nothing deleted);
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
-  const HC_N = 12;
+  const HC_N = 13;
   const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
@@ -2104,7 +2111,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function hcButtons(r) {
     const b = [];
     const dis = (x) => { if (hcs.busy || teeUi.busy) x.disabled = true; return x; };
-    const actionable = r.state === 'bad' || r.state === 'warn' || ['rkp-install', 'pif', 'guard-restore', 'guard-forget'].includes(r.fix);
+    const actionable = r.state === 'bad' || r.state === 'warn' || ['rkp-install', 'pif', 'guard-restore', 'guard-forget', 'saved-forget'].includes(r.fix);
     if (!actionable || !r.fix) return b;
     switch (r.fix) {
       case 'omk-install': b.push(dis(confirmBtn(t('hc.fix.installOmk'), 'btn small primary', () => teeRun('replace', 'tee.done.replace').then(runHealth)))); break;
@@ -2122,6 +2129,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'guard-restore': b.push(dis(confirmBtn(t('hc.fix.guardRestore'), 'btn small primary', () => hcFix('guard-restore', 'hc.done.guardRestore', [12]))));
         // falls through: Forget too
       case 'guard-forget': b.push(dis(confirmBtn(t('hc.fix.guardForget'), 'btn small', () => hcFix('guard-forget', 'hc.done.guardForget', [12])))); break;
+      // OMK's folder was wiped (OMK uninstalled): the saved copy back, or the current files become the saved copy
+      case 'saved-restore':
+        b.push(dis(confirmBtn(t('hc.fix.savedRestore'), 'btn small primary', () => hcFix('saved-restore', 'hc.done.savedRestore', [2, 4, 5, 12, 13]))));
+        b.push(dis(confirmBtn(t('hc.fix.savedKeep'), 'btn small', () => hcFix('saved-keep', 'hc.done.savedKeep', [13]))));
+        break;
+      case 'saved-forget': b.push(dis(confirmBtn(t('hc.fix.guardForget'), 'btn small', () => hcFix('saved-forget', 'hc.done.savedForget', [13])))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }

@@ -17,6 +17,8 @@ P=$(cat "$ADB/omk_control/autotarget.pid" 2>/dev/null)
 if [ -n "$P" ] && tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q autotarget; then kill "$P" 2>/dev/null; fi
 
 # Backups of config and keyboxes (they can hold private keys) and the keybox library.
+# Not /data/adb/omk_saved (the saved copy of OMK's settings) nor /data/adb/omk_fork_settings: they are kept on purpose,
+# for when OMK is reinstalled; the Health card's Forget deletes them (see omk_saved.sh).
 rm -rf "$ADB/omk_control"
 
 # Temp files left behind by an interrupted write (only the names this module uses).

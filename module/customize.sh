@@ -279,6 +279,7 @@ else
   cp -f "$MODPATH/crosswebui.sh" "$LIVE_DIR/crosswebui.sh"
   cp -f "$MODPATH/diag.sh" "$LIVE_DIR/diag.sh"
   cp -f "$MODPATH/omk_guard.sh" "$LIVE_DIR/omk_guard.sh"
+  cp -f "$MODPATH/omk_saved.sh" "$LIVE_DIR/omk_saved.sh"
   # The Action button is in the zip only when built with it on; otherwise drop the old copy so the button goes away.
   if [ -f "$MODPATH/action.sh" ]; then cp -f "$MODPATH/action.sh" "$LIVE_DIR/action.sh"; else rm -f "$LIVE_DIR/action.sh"; fi
   # Our own HTTPS downloader (scripts use it for every GitHub download; stock Android has no curl or wget).
@@ -342,6 +343,16 @@ if [ -f "$MODPATH/omk_guard.sh" ]; then
     ui_print "  OhMyKeymint routes apps again. They are kept for going back to the fork."
   fi
   [ -n "$GB" ] && { ui_print "- Put back your fork's own settings in injector.toml:"; ui_print "  $GB"; }
+fi
+# A saved copy of OMK's settings (OMK's uninstall wipes its folder): refreshed now, or offered when the folder was wiped.
+if [ -f "$MODPATH/omk_saved.sh" ]; then
+  SR=$(sh "$MODPATH/omk_saved.sh" snapshot 2>/dev/null)
+  case "$SR" in *SAVED_RESULT=wiped*)
+    SC=$(sh "$MODPATH/omk_saved.sh" check 2>/dev/null)
+    ui_print "- OhMyKeymint's settings were wiped (it was uninstalled). A saved copy is there:"
+    ui_print "  $(printf '%s\n' "$SC" | sed -n 's/^SAVED_PARTS=//p') from $(printf '%s\n' "$SC" | sed -n 's/^SAVED_ON=//p')"
+    ui_print "  Restore it on the WebUI's Health tab (test 13)." ;;
+  esac
 fi
 
 # Apply the keystore injector choice

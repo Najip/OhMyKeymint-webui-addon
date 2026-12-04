@@ -19,6 +19,8 @@ HC_CHANGES=/data/adb/omk_control/health_changes
   # Only for the original OMK (backup first, the fork's settings kept); with a fork, settings kept from that same fork
   # go back in. See omk_guard.sh.
   [ -f "$MODDIR/omk_guard.sh" ] && sh "$MODDIR/omk_guard.sh" auto
+  # Refresh the saved copy of OMK's settings (kept for when OMK is uninstalled, which wipes its folder); see omk_saved.sh.
+  [ -f "$MODDIR/omk_saved.sh" ] && sh "$MODDIR/omk_saved.sh" snapshot >/dev/null 2>&1
   sleep 40
   sh "$MODDIR/status.sh"
   sleep 120

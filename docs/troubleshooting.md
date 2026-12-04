@@ -15,7 +15,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | [KBX-01 to KBX-06](#kbx-01) | Keyboxes |
 | [TGT-01](#tgt-01) | Closing changed apps (Targets tab) |
 | [DEV-01](#dev-01) | Developer option |
-| [HC-01 to HC-13](#hc-01) | Health card (Main tab, or the Action button when built with it) |
+| [HC-01 to HC-14](#hc-01) | Health card (Main tab, or the Action button when built with it) |
 
 ## Updates (UPD)
 
@@ -195,3 +195,10 @@ Press **Remove unknown settings** on the Health card. It backs up the file to `/
 The module also does this by itself at every boot and every install or update of this addon (only with the original OMK; forks are never touched, and config.toml is never changed). The log is `/data/adb/omk_control/guard.log`.
 
 **Going back to the fork later.** The removed settings are not lost: they are kept in `/data/adb/omk_fork_settings`. When the same fork runs again (same author and update source), they go back into injector.toml by themselves at the next boot, and its injector, Play Store and Play services are restarted. Only settings the file does not have are added; apps you added meanwhile stay. With a different fork, nothing happens by itself: the Health card shows **Restore** and **Forget**. Removing this addon keeps the folder while its settings are still owed (no keys in there: only app lists and switches), and puts them back first when that same fork is running.
+
+### HC-14
+**Oh My Keymint was uninstalled, and that wiped its folder.** Uninstalling OMK (the original or a fork) deletes `/data/misc/keystore/omk`: your app list, config.toml (its secret seeds and device settings) and the keyboxes. The next OMK starts from its defaults. To switch between OMK versions without losing anything, flash the other OMK zip on top instead of uninstalling first.
+
+This addon keeps a copy of those files for each OMK version, in `/data/adb/omk_saved`. The copy is refreshed at every boot and after every change in the WebUI, but never from a wiped folder. Press **Restore** to put it back (the current files are backed up first). OMK, Play Store and Play services then restart, with no reboot. If the copy is from another OMK version, the app list comes back without settings the original OMK rejects, and config.toml only when the new OMK knows every setting in it. Press **Keep current** if the new state is what you want.
+
+The copy holds private keys (keyboxes, seeds). It is root-only, and it stays when OMK or this addon is removed, so nothing is lost when they come back. **Forget**, on the same Health row, deletes it.
