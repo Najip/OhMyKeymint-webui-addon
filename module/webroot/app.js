@@ -1241,19 +1241,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function conflictCard() {
     const list = conflicts();
     if (!list.length) return null;
-    const rows = list.map((x) => {
-      const btn = x.kind === 'fork'
-        ? confirmBtn(teeUi.busy ? t('tee.working') : t('conflict.installOriginal'), 'btn small primary', () => teeRun('replace', 'tee.done.replace'))
-        : confirmBtn(teeUi.busy ? t('tee.working') : t('tee.disable', { name: x.name }), 'btn small primary', () => teeRun('disable ' + q(x.id), 'tee.done.disable'));
-      if (teeUi.busy) btn.disabled = true;
-      return h('div', { class: 'rec-row' },
-        h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, x.name), h('small', {}, t('conflict.kind.' + x.kind) + (x.version ? ' · ' + x.version : ''))),
-        btn);
-    });
+    // The fix lives in the Health check (switch off, with Undo and one Reboot for all). Only an OMK that is not the
+    // original has its own button here: the Health check does not install anything.
+    const rows = list.map((x) => h('div', { class: 'rec-row' },
+      h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, x.name), h('small', {}, t('conflict.kind.' + x.kind) + (x.version ? ' \u00B7 ' + x.version : ''))),
+      x.kind === 'fork' ? confirmBtn(teeUi.busy ? t('tee.working') : t('conflict.installOriginal'), 'btn small primary', () => teeRun('replace', 'tee.done.replace')) : null));
+    const toHealth = list.some((x) => x.kind !== 'fork') ? h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('health') }, t('conflict.toHealth'))) : null;
     return h('div', { class: 'card keep-active conflict-card', role: 'alert' },
       h('div', { class: 'card-title' }, t('conflict.cardTitle')),
       h('p', { class: 'note' }, t('conflict.desc')),
       ...rows,
+      toHealth,
       state.teeTA && list.some((x) => x.kind === 'engine') ? h('p', { class: 'note' }, t('tee.ta')) : null,
       h('p', { class: 'note warn' }, t('conflict.lockNote')));
   }
@@ -2983,7 +2981,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       else Array.from(content.children).forEach((ch) => { if (!ch.classList.contains('keep-active')) greyOut(ch); });
       if (active !== 'main' && lockedByConflict) {
         main.appendChild(h('div', { class: 'card lock-note conflict-lock' }, h('p', { class: 'note' }, t('lock.conflict')),
-          h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('main') }, t('conflict.toMain')))));
+          h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('health') }, t('conflict.toHealth')))));
       } else if (active !== 'main') {
         main.appendChild(h('div', { class: 'card lock-note' }, h('p', { class: 'note' }, t(state.omk.status === 'restart' ? 'lock.restart' : 'lock.missing')),
           state.omk.status === 'restart' ? h('div', { class: 'actions' }, confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); })) : null));

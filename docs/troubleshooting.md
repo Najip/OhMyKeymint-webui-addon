@@ -166,7 +166,7 @@ More: [Oh My Keymint FAQ: What makes a keybox valid?](https://github.com/qwq233/
 More: [Oh My Keymint FAQ: What makes a keybox valid?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid) · [Android Keystore, StrongBox](https://developer.android.com/privacy-and-security/keystore)
 
 ### HC-08
-**Another keystore injector is switched on** (Tricky Store, TEESimulator, ...). Two injectors fight each other: switch the other one off on the Main tab and reboot.
+**Another keystore injector or keybox module is switched on** (Tricky Store, TEESimulator, a keybox manager, ...). Two injectors fight each other, and a keybox module hands its keybox to another engine. Only the original Oh My Keymint should be on: switch the others off with the fix button in the Health check (Undo is there too) and reboot. Until then, editing OMK's settings stays locked and the Main tab shows a red card.
 
 More: [Oh My Keymint FAQ: Can I use OMK with other root or KeyStore modules?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#can-i-use-omk-with-other-root-or-keystore-modules)
 

@@ -197,14 +197,15 @@ PACE_NEXT=2.5   # the StrongBox line is long: more time to read it before the ne
 
 fi
 
-# 6. only one keystore injector
+# 6. only one keystore injector: no other engine and no keybox module switched on (the same list as the WebUI's startup
+#    check, which locks editing while any is on and sends you here to switch them off)
 if want 6; then
 SCAN=$(sh "$D/tee_setup.sh" scan 2>/dev/null)
-others=$(printf '%s\n' "$SCAN" | sed -n 's/^TEE_OTHER=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+others=$(printf '%s\n' "$SCAN" | sed -n -e 's/^TEE_OTHER=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' -e 's/^TEE_KB=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
 # id=name;id=name for the "Switch off" buttons
-oarg=$(printf '%s\n' "$SCAN" | sed -n 's/^TEE_OTHER=\([^|]*\)|\([^|]*\)|[^|]*|1$/\1 \2/p' | while read -r i n; do printf '%s=%s;' "$i" "$(clean "$n")"; done)
-if [ -n "$others" ]; then R inj.bad tee-off "${oarg%;}"; bad HC-08 "Another keystore injector is switched on: $others (switch it off on the Main tab)"
-else R inj.ok; ok "No other keystore injector is switched on"; fi
+oarg=$(printf '%s\n' "$SCAN" | sed -n -e 's/^TEE_OTHER=\([^|]*\)|\([^|]*\)|[^|]*|1$/\1 \2/p' -e 's/^TEE_KB=\([^|]*\)|\([^|]*\)|[^|]*|1$/\1 \2/p' | while read -r i n; do printf '%s=%s;' "$i" "$(clean "$n")"; done)
+if [ -n "$others" ]; then R inj.bad tee-off "${oarg%;}"; bad HC-08 "Another keystore injector or keybox module is switched on: $others (switch it off in the WebUI Health check)"
+else R inj.ok; ok "No other keystore injector or keybox module is switched on"; fi
 
 fi
 

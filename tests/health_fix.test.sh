@@ -28,7 +28,15 @@ chk "fix: keep must be an enabled provider" 'sh "$H" fix pif-keep oh_my_keymint 
 chk "changes listed" 'grep -qx "off tricky_store" "$T/adb/omk_control/health_changes" && grep -qx "off playintegrityfix" "$T/adb/omk_control/health_changes"'
 ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
 chk "after the fixes: injector and PIF rows pass" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|ok|-|inj.ok|" && printf "%s\n" "$ROWS" | grep -q "^@@ROW|ok|-|pif.ok|"'
-chk "undo switches them back on" 'sh "$H" fix undo | grep -q "^FIX_COUNT=2" && [ ! -e "$M/tricky_store/disable" ] && [ ! -e "$M/playintegrityfix/disable" ]'
+# keybox module: same row and fix as another injector (the WebUI's startup check sends you here)
+mod yuri_kb "Yuri Keybox Manager" someone
+ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
+chk "keybox module: injector row bad, tee-off offers it" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|bad|HC-08|inj.bad|tee-off|yuri_kb=Yuri Keybox Manager|"'
+chk "fix: switch the keybox module off" 'sh "$H" fix tee-off yuri_kb | grep -q "^FIX=ok" && [ -e "$M/yuri_kb/disable" ] && grep -qx "off yuri_kb" "$T/adb/omk_control/health_changes"'
+ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
+chk "after that: injector row passes again" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|ok|-|inj.ok|"'
+chk "undo switches them back on" 'sh "$H" fix undo | grep -q "^FIX_COUNT=3" && [ ! -e "$M/tricky_store/disable" ] && [ ! -e "$M/playintegrityfix/disable" ] && [ ! -e "$M/yuri_kb/disable" ]'
+rm -rf "$M/yuri_kb"
 chk "undo leaves no changes" '[ ! -s "$T/adb/omk_control/health_changes" ]'
 : > "$M/oh_my_keymint/disable"
 chk "OMK off: row says so with omk-on" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|bad|HC-02|run.disabled|omk-on|"'

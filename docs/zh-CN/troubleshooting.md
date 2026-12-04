@@ -166,7 +166,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 更多：[Oh My Keymint 常见问题：What makes a keybox valid?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid) · [Android 密钥库与 StrongBox](https://developer.android.com/privacy-and-security/keystore?hl=zh-cn)
 
 ### HC-08
-**另一个密钥库注入模块已开启**（Tricky Store、TEESimulator 等）。两个注入模块会互相冲突：请在主页关闭另一个并重启。
+**另一个密钥库注入模块或 keybox 模块已开启**（Tricky Store、TEESimulator、keybox 管理模块等）。两个注入模块会互相冲突，keybox 模块会把 keybox 交给其他引擎。应只开启原版 Oh My Keymint：请在健康检查中用修复按钮关闭其他模块（也可撤销）并重启。在此之前，OMK 设置的编辑保持锁定，主页会显示红色卡片。
 
 更多：[Oh My Keymint 常见问题：Can I use OMK with other root or KeyStore modules?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#can-i-use-omk-with-other-root-or-keystore-modules)
 
