@@ -20,7 +20,19 @@ sec() { printf '\n===== %s =====\n' "$1"; }
 prop() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1; }
 # a section of a TOML file, from its [header] to the line before the next one (sed only: no awk on some phones)
 section() { sed -n "/^\\[$1\\]/,/^\\[/p" "$2" 2>/dev/null | sed '1!{/^\[/d}'; }
-hash() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+# sha256: some shells (e.g. su from Termux) have no sha256sum on the PATH; try toybox and the managers' busybox too
+hash() {
+  for c in sha256sum "toybox sha256sum" "/data/adb/ksu/bin/busybox sha256sum" "/data/adb/ap/bin/busybox sha256sum" "/data/adb/magisk/busybox sha256sum"; do
+    h=$($c "$1" 2>/dev/null | cut -d' ' -f1)
+    [ -n "$h" ] && { echo "$h"; return; }
+  done
+  echo "?"
+}
+# what a keybox holds, without its contents: keys, certificates, line endings
+kbinfo() {
+  echo "    keys: $(grep -c '<Key ' "$1" 2>/dev/null), certificates: $(grep -c '<Certificate' "$1" 2>/dev/null), PEM blocks: $(grep -c 'BEGIN CERTIFICATE' "$1" 2>/dev/null)$(grep -q "$(printf '\r')" "$1" && echo ', CRLF line endings')"
+  grep -o 'algorithm="[^"]*"' "$1" 2>/dev/null | sort | uniq -c | sed 's/^/    /'
+}
 
 run() {
   sec "Phone"
@@ -50,6 +62,18 @@ run() {
   done
   [ -f "$ADB/modules/omk_control/tee_setup.sh" ] && sh "$ADB/modules/omk_control/tee_setup.sh" scan 2>/dev/null | grep -E '^TEE_(OTHER|KB)='
 
+  sec "Oh My Keymint module"
+  OM="$ADB/modules/oh_my_keymint"
+  for k in id name version versionCode author updateJson; do echo "$k=$(prop "$k" "$OM/module.prop")"; done
+  if [ -f "$OM/webroot/index.html" ] && [ ! -L "$OM/webroot" ]; then echo "webroot: its own WebUI (a fork?)"
+  elif [ -L "$OM/webroot" ]; then echo "webroot: link -> $(readlink "$OM/webroot")"; else echo "webroot: none (as in the original)"; fi
+  echo "files in /data/adb/omk:"; ls -la "$ADB/omk" 2>/dev/null | sed 's/^/  /'
+  echo "files in $CFGDIR:"; ls -la "$CFGDIR" 2>/dev/null | sed 's/^/  /'
+  for f in "$ADB"/omk/*.log "$CFGDIR"/*.log; do
+    [ -f "$f" ] || continue
+    echo "--- last 40 lines of $f"; tail -n 40 "$f" | grep -v -i -E 'seed|secret|nonce|private'
+  done
+
   sec "Running OMK processes"
   ps -A -o PID,NAME,ARGS 2>/dev/null | grep -i -E 'omk|keymint|injector|keystore' | grep -v -E 'grep|diag.sh'
   [ -f "$ADB/modules/omk_control/omk_check.sh" ] && sh "$ADB/modules/omk_control/omk_check.sh" 2>/dev/null | grep -E '^OMK_(STATE|STATUS|REASON|VERSION|RUNNING|CONFIG|DISABLED)='
@@ -78,9 +102,23 @@ run() {
     if grep -q "\"$p\"" "$INJ" 2>/dev/null; then echo "in scoop: $p"; else echo "NOT in scoop: $p"; fi
   done
 
-  sec "Keyboxes (hash and size only)"
+  sec "Keyboxes (hash, size and shape only, never the contents)"
   for f in "$CFGDIR/keybox.xml" "$CFGDIR/keybox_strongbox.xml" "$ADB/omk/keybox.xml" "$ADB/omk/keybox_strongbox.xml"; do
-    [ -f "$f" ] && echo "$f: $(wc -c < "$f") bytes, sha256 $(hash "$f")"
+    [ -f "$f" ] || continue
+    echo "$f: $(wc -c < "$f") bytes, changed $(date -r "$f" '+%Y-%m-%d %H:%M' 2>/dev/null), sha256 $(hash "$f")"
+    kbinfo "$f"
+  done
+  ACTIVE=$(hash "$CFGDIR/keybox.xml")
+  echo "keybox.xml backups (newest first; = marks the one that is active now):"
+  for b in $(ls -1t "$HOME_DIR/backup" 2>/dev/null | grep '^keybox\.xml\.' | head -n 8); do
+    h=$(hash "$HOME_DIR/backup/$b"); m=" "; [ "$h" = "$ACTIVE" ] && m="="
+    echo "  $m $b  $(wc -c < "$HOME_DIR/backup/$b") bytes  ${h%"${h#????????????}"}"
+  done
+  echo "keybox library (WebUI):"
+  for f in "$HOME_DIR"/keyboxes/*.xml "$HOME_DIR"/keyboxes_sb/*.xml; do
+    [ -f "$f" ] || continue
+    h=$(hash "$f"); m=" "; [ "$h" = "$ACTIVE" ] && m="="
+    echo "  $m ${f#"$HOME_DIR"/}  $(wc -c < "$f") bytes  ${h%"${h#????????????}"}"
   done
 
   sec "OMK addon state"
@@ -90,7 +128,7 @@ run() {
   echo "newest backups:"; ls -1t "$HOME_DIR/backup" 2>/dev/null | head -n 6 | sed 's/^/  /'
 
   sec "Log (omk / keymint / injector / keystore errors, last 60 lines)"
-  logcat -d 2>/dev/null | grep -i -E 'omk|keymint|injector|keystore2.*(error|fail)' | tail -n 60
+  logcat -d 2>/dev/null | grep -i -E 'omk|keymint|injector|keystore|attest' | grep -v -i -E 'TaskSnapshot|seed|secret' | tail -n 80
 }
 
 mkdir -p "$OUTDIR" 2>/dev/null
