@@ -405,9 +405,41 @@
     await loadSlow();
   }
 
-  async function restart(which) {
-    const r = await sh('resetprop persist.sys.omk.restart.' + which + ' 1 || touch /data/adb/omk/restart.' + which);
-    toast(r.ok ? t('toast.restartRequested', { which }) : t('toast.restartFailed', { err: r.err }), !r.ok);
+  // OMK restarts a daemon when /data/adb/omk/restart.<keymint|injector|all> appears (its README). The property is kept
+  // for older OMK versions only: it used to come first, and as setting a property never fails, the file was never made.
+  // Play Store and the Play Integrity process are restarted too, so the next check does not use an older answer.
+  const restartCmd = (which) => 'mkdir -p /data/adb/omk && touch /data/adb/omk/restart.' + which + '; rc=$?; ' +
+    'resetprop persist.sys.omk.restart.' + which + ' 1 >/dev/null 2>&1; am force-stop com.android.vending >/dev/null 2>&1; ' +
+    'killall com.google.android.gms.unstable >/dev/null 2>&1 || pkill -f com.google.android.gms.unstable >/dev/null 2>&1; (exit $rc)';
+  async function restart(which, quiet) {
+    const r = await sh(restartCmd(which));
+    if (!quiet || !r.ok) toast(r.ok ? t('toast.restartRequested', { which }) : t('toast.restartFailed', { err: errOf(r) }), !r.ok);
+    return r.ok;
+  }
+  // OMK's documented injector.toml (docs/CONFIGURATION.md): the original OMK rejects the whole file for any other setting,
+  // and then routes no app. The same list as omk_guard.sh.
+  const INJ_ALLOWED = {
+    '': ['version', 'scoop'], main: ['enabled', 'log_level'],
+    filter: ['enabled', 'deny_packages', 'block_android_package', 'allow_unknown_package'],
+    intercept: ['get_security_level', 'get_key_entry', 'update_subcomponent', 'list_entries', 'delete_key', 'grant', 'ungrant',
+      'get_number_of_entries', 'list_entries_batched', 'get_supplementary_attestation_info'],
+  };
+  function injUnknown(text) {
+    const out = [];
+    let sec = '', skip = false, depth = 0;
+    String(text).replace(/\r/g, '').split('\n').forEach((line) => {
+      const l = line.replace(/^\s+/, '');
+      if (depth > 0) { depth += (l.split('[').length - 1) - (l.split(']').length - 1); return; }
+      if (!l || l[0] === '#') return;
+      const hd = l.match(/^\[([^\]]*)\]/);
+      if (hd) { sec = hd[1].replace(/\s/g, ''); skip = !Object.prototype.hasOwnProperty.call(INJ_ALLOWED, sec) || sec === ''; if (skip) out.push('[' + sec + ']'); return; }
+      if (skip) return;
+      const key = l.replace(/\s*=.*$/, '').replace(/^"|"$/g, '');
+      if (!(INJ_ALLOWED[sec] || []).includes(key)) out.push((sec ? sec + '.' : '') + key);
+      const v = l.replace(/^[^=]*=\s*/, '').replace(/#.*$/, '');
+      if (v.startsWith('[')) depth = (v.split('[').length - 1) - (v.split(']').length - 1);
+    });
+    return out;
   }
 
   const restartKeymintBtn = () => h('button', { class: 'btn', onclick: () => restart('keymint') }, t('btn.restartKeymint'));
@@ -516,7 +548,9 @@
       const fresh = await shParts([['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)]]);
       if (fresh.cfg && fresh.cfg.ok && fresh.cfg.out.trim()) state.cfg = fresh.cfg.out;
       if (fresh.inj && fresh.inj.ok && fresh.inj.out.trim()) state.inj = fresh.inj.out;
-      let cfg = state.cfg, inj = state.inj, changed = 0, needReboot = false;
+      let cfg = state.cfg, inj = state.inj, changed = 0, needReboot = false, needKeymint = false;
+      // OMK applies these four config.toml settings at once; every other one only after a keymint restart
+      const HOT = ['security_patch', 'os_patchlevel', 'vendor_patchlevel', 'boot_patchlevel'];
       for (const c of ctrls) {
         let v = c.getVal();
         // Device identity: empty means "use the system property value". OMK needs these keys present, so write the value.
@@ -541,7 +575,7 @@
           lit = T.arrayLiteral(v, false);
         } else if (c.d.type === 'raw' || (c.d.type === 'pick' && c.d.numeric)) lit = /^-?\d+$|^(true|false)$/.test(v) ? v : T.quote(v);
         else lit = T.quote(v);
-        if (c.d.file === 'cfg') cfg = T.set(cfg, c.d.section, c.d.key, lit);
+        if (c.d.file === 'cfg') { cfg = T.set(cfg, c.d.section, c.d.key, lit); if (!HOT.includes(c.d.key)) needKeymint = true; }
         else inj = T.set(inj, c.d.section, c.d.key, lit);
         changed++;
       }
@@ -568,7 +602,9 @@
           if (w.ok) state.telUser = next; else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
         }
       }
-      toast(t(needReboot ? 'toast.savedReboot' : 'toast.saved', { n: changed }));
+      // without the restart, OMK keeps using the old values until the next reboot
+      if (needKeymint && !needReboot && await restart('keymint', true)) toast(t('toast.savedRestarted', { n: changed }));
+      else toast(t(needReboot ? 'toast.savedReboot' : 'toast.saved', { n: changed }));
       render();
     });
     box.appendChild(h('div', { class: 'actions' }, save, extraFooter || null));
@@ -1917,7 +1953,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Refresh. Fixes only switch modules on or off with the manager's own toggle (never Oh My Keymint off, nothing deleted);
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
-  const HC_N = 11;
+  const HC_N = 12;
   const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
@@ -2019,6 +2055,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'updates': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('settings', 'upd-card') }, t('hc.fix.updates'))); break;
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
       case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
+      case 'guard-fix': b.push(dis(confirmBtn(t('hc.fix.guard'), 'btn small primary', () => hcFix('guard-fix', 'hc.done.guard', [12])))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }
@@ -2064,7 +2101,59 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   function tabHealth() {
     const s = hcSummary();
-    return h('div', {}, h('div', { class: 'page-title' }, t('hc.page')), h('p', { class: 'note' }, t('hc.desc')), healthCard(s));
+    return h('div', {}, h('div', { class: 'page-title' }, t('hc.page')), h('p', { class: 'note' }, t('hc.desc')), healthCard(s), integrityCheckCard());
+  }
+
+  // "Check integrity": 1) open an installed checker app (the first found below), 2) none: Play Store at Play Integrity
+  // API Checker, 3) no Play Store: that page in the browser, 4) nothing opens: how to use Play Store's own check, with the
+  // link to copy. Optionally restarts Play Store and the Play Integrity process first, so the answer is a fresh one.
+  const CHECKERS = [
+    ['gr.nikolasspyr.integritycheck', 'Play Integrity API Checker'],
+    ['com.henrikherzig.playintegritychecker', 'Play Integrity Checker'],
+    ['krypton.tbsafetychecker', 'TB Checker'],
+    ['io.github.vvb2060.keyattestation', 'Key Attestation'],
+  ];
+  const CHECKER_STORE_ID = 'gr.nikolasspyr.integritycheck';
+  const CHECKER_WEB = 'https://play.google.com/store/apps/details?id=' + CHECKER_STORE_ID;
+  const ic = { fresh: true, busy: false, fallback: false };
+  function integrityCheckCard() {
+    const fresh = h('input', { type: 'checkbox' });
+    fresh.checked = ic.fresh;
+    fresh.addEventListener('change', () => { ic.fresh = fresh.checked; });
+    const go = h('button', { class: 'btn primary', disabled: ic.busy ? 'disabled' : null, onclick: () => runIntegrityCheck() }, ic.busy ? t('tee.working') : t('integ.btn'));
+    return h('div', { class: 'card keep-active', id: 'integ-card' },
+      h('div', { class: 'card-title' }, t('integ.title')),
+      h('p', { class: 'note' }, t('integ.desc')),
+      h('label', { class: 'sb-warn-ack' }, fresh, h('span', {}, t('integ.fresh'))),
+      h('div', { class: 'actions' }, go),
+      ic.fallback ? h('div', { class: 'note warn' }, h('p', {}, t('integ.none')),
+        h('div', { class: 'actions' }, h('button', { class: 'btn small', onclick: async () => toast(t(await copyText(CHECKER_WEB) ? 'integ.copied' : 'hc.copyFailed')) }, t('integ.copy')))) : null);
+  }
+  async function runIntegrityCheck() {
+    if (ic.busy) return;
+    ic.busy = true; ic.fallback = false; render();
+    try {
+      const pk = CHECKERS.map((c) => c[0]);
+      const r = await sh('for p in ' + pk.join(' ') + ' com.android.vending; do pm path "$p" >/dev/null 2>&1 && echo "HAS=$p"; done; true');
+      const has = (r.out.match(/^HAS=(.+)$/gm) || []).map((x) => x.slice(4).trim());
+      if (ic.fresh) await sh('am force-stop com.android.vending >/dev/null 2>&1; killall com.google.android.gms.unstable >/dev/null 2>&1 || pkill -f com.google.android.gms.unstable >/dev/null 2>&1; true');
+      const app = CHECKERS.find((c) => has.includes(c[0]));
+      if (app) {
+        // the app's launcher activity, or monkey as a fallback (both only start the app)
+        const o = await sh('A=$(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ' + q(app[0]) + ' 2>/dev/null | tail -n 1); ' +
+          'case "$A" in */*) am start -n "$A" >/dev/null 2>&1 && echo OPENED ;; esac; true');
+        let opened = /OPENED/.test(o.out || '');
+        if (!opened) opened = /Events injected: 1/.test((await sh('monkey -p ' + q(app[0]) + ' -c android.intent.category.LAUNCHER 1 2>&1')).out || '');
+        if (opened) { toast(t('integ.opening', { name: app[1] })); return; }
+      }
+      if (has.includes('com.android.vending')) {
+        const o = await sh('am start -a android.intent.action.VIEW -d ' + q('market://details?id=' + CHECKER_STORE_ID) + ' -p com.android.vending >/dev/null 2>&1 && echo OPENED; true');
+        if (/OPENED/.test(o.out || '')) { toast(t('integ.store')); return; }
+      }
+      const w = await sh('am start -a android.intent.action.VIEW -d ' + q(CHECKER_WEB) + ' >/dev/null 2>&1 && echo OPENED; true');
+      if (/OPENED/.test(w.out || '')) { toast(t('integ.web')); return; }
+      ic.fallback = true;
+    } finally { ic.busy = false; render(); }
   }
   function healthCard(s) {
     const rows = hcs.rows;
@@ -2821,9 +2910,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const save = confirmBtn(t('btn.saveFile'), 'btn primary', async () => {
       const k = sel.value, path = k === 'cfg' ? CFG : INJ;
       const text = ta.value.replace(/\r\n/g, '\n');
+      if (k === 'inj' && state.omk && state.omk.variant === 'ok') {
+        const bad = injUnknown(text);
+        if (bad.length) { toastErr('CFG-03', t('raw.injRejected', { v: bad.join(', ') })); return; }
+      }
       const r = await writeFile(path, text);
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
-      state[k] = text; toast(t('toast.saveFileDone'));
+      state[k] = text;
+      if (k === 'cfg' && await restart('keymint', true)) toast(t('toast.savedRestarted', { n: 1 }));
+      else toast(t('toast.saveFileDone'));
     });
     wrap.appendChild(sel); wrap.appendChild(h('div', { style: 'height:8px' })); wrap.appendChild(ta);
     wrap.appendChild(h('div', { class: 'actions' }, save));

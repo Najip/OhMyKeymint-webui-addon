@@ -278,6 +278,7 @@ else
   cp -f "$MODPATH/healthcheck.sh" "$LIVE_DIR/healthcheck.sh"
   cp -f "$MODPATH/crosswebui.sh" "$LIVE_DIR/crosswebui.sh"
   cp -f "$MODPATH/diag.sh" "$LIVE_DIR/diag.sh"
+  cp -f "$MODPATH/omk_guard.sh" "$LIVE_DIR/omk_guard.sh"
   # The Action button is in the zip only when built with it on; otherwise drop the old copy so the button goes away.
   if [ -f "$MODPATH/action.sh" ]; then cp -f "$MODPATH/action.sh" "$LIVE_DIR/action.sh"; else rm -f "$LIVE_DIR/action.sh"; fi
   # Our own HTTPS downloader (scripts use it for every GitHub download; stock Android has no curl or wget).
@@ -325,6 +326,17 @@ if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
     sh "$LIVE_DIR/link.sh" sync >/dev/null 2>&1
   else
     sh "$LIVE_DIR/link.sh" off >/dev/null 2>&1
+  fi
+fi
+
+# Settings the original OMK rejects in injector.toml (left by a fork): it then routes no app at all. Fixed here too,
+# not only at boot; only for the original OMK (a fork's file is never touched), with a backup in Tools > Backups.
+if [ -f "$MODPATH/omk_guard.sh" ]; then
+  GF=$(sh "$MODPATH/omk_guard.sh" fix 2>/dev/null | sed -n 's/^GUARD_FIXED=//p')
+  if [ -n "$GF" ]; then
+    ui_print "- Removed settings OhMyKeymint rejects from injector.toml (left by a fork?):"
+    ui_print "  $GF"
+    ui_print "  OhMyKeymint routes apps again (a backup is in Tools > Backups)."
   fi
 fi
 

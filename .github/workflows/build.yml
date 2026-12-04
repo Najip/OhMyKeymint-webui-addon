@@ -139,6 +139,7 @@ jobs:
           node tests/submit.test.js
           node tests/autotarget.test.js
           node tests/no_exit.test.js
+          node tests/inj_allowed.test.js
           sh tests/omk_check.test.sh
           sh tests/pif_check.test.sh
           sh tests/customize_pif.test.sh
@@ -154,6 +155,7 @@ jobs:
           sh tests/status.test.sh
           sh tests/crosswebui.test.sh
           sh tests/health_fix.test.sh
+          sh tests/omk_guard.test.sh
 
       - name: Build downloader (module/bin/dl.jar)
         run: |
