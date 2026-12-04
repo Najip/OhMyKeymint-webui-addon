@@ -133,21 +133,34 @@ jobs:
           cd external/OhMyKeymint
           OMK_REF="$(git rev-parse --short HEAD)"
           ZIP="$(ls target/OhMyKeymint-*.zip | head -1)"
-          OUT="$GITHUB_WORKSPACE/out"; mkdir -p "$OUT"
-          cp "$ZIP" "$OUT/omk-sbh-${OMK_REF}-module.zip"
-          rm -rf unz && unzip -o -q "$ZIP" -d unz
-          cp unz/libs/arm64-v8a/keymint "$OUT/keymint"
-          ( cd "$OUT" && sha256sum keymint | awk '{print $1}' > keymint.sha256 )
-          cp "$GITHUB_WORKSPACE/patches/mask_strongbox_feature.patch" "$OUT/"
-          cp "$GITHUB_WORKSPACE/docs/omk-sbh.md" "$OUT/README-omk-sbh.md"
+          # 1) Flashable module TREE. upload-artifact zips whatever it is given, so to get a
+          #    download that is itself a flashable module zip (module files at the root, not a
+          #    zip-inside-a-zip) we upload the UNPACKED tree, not the pre-made .zip.
+          MOD="$GITHUB_WORKSPACE/module_out"; rm -rf "$MOD"; mkdir -p "$MOD"
+          unzip -o -q "$ZIP" -d "$MOD"
+          # 2) Loose files for releases / the override slot: the patched keymint, its hash, the
+          #    patch and the source note, plus a ready-made flashable .zip as a single asset.
+          FILES="$GITHUB_WORKSPACE/files"; rm -rf "$FILES"; mkdir -p "$FILES"
+          cp "$ZIP" "$FILES/omk-sbh-${OMK_REF}.zip"
+          cp "$MOD/libs/arm64-v8a/keymint" "$FILES/keymint"
+          ( cd "$FILES" && sha256sum keymint | awk '{print $1}' > keymint.sha256 )
+          cp "$GITHUB_WORKSPACE/patches/mask_strongbox_feature.patch" "$FILES/"
+          cp "$GITHUB_WORKSPACE/docs/omk-sbh.md" "$FILES/README-omk-sbh.md"
           echo "omk_ref=${OMK_REF}" >> "$GITHUB_OUTPUT"
-          echo "---- out/ ----"; ls -la "$OUT"
+          echo "---- module_out ----"; ls -la "$MOD"; echo "---- files ----"; ls -la "$FILES"
 
-      - name: Upload artifact
+      - name: Upload flashable module (download = directly flashable zip)
         uses: actions/upload-artifact@v4
         with:
-          name: omk-sbh-${{ steps.collect.outputs.omk_ref }}
-          path: out/*
+          name: omk-sbh-${{ steps.collect.outputs.omk_ref }}-module
+          path: module_out
+          retention-days: 30
+
+      - name: Upload keymint + patch + source note
+        uses: actions/upload-artifact@v4
+        with:
+          name: omk-sbh-${{ steps.collect.outputs.omk_ref }}-files
+          path: files
           retention-days: 30
 
       - name: Publish release (optional)
@@ -155,7 +168,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "omk-sbh-${{ steps.collect.outputs.omk_ref }}" out/* \
+          # Release assets are served as-is (never re-zipped), so the .zip here is directly flashable.
+          gh release create "omk-sbh-${{ steps.collect.outputs.omk_ref }}" files/* \
             --title "omk-sbh ${{ steps.collect.outputs.omk_ref }}" \
             --notes "Patched OhMyKeymint build (StrongBox mask). Derivative of qwq233/OhMyKeymint; see README-omk-sbh.md and mask_strongbox_feature.patch." \
-            || gh release upload "omk-sbh-${{ steps.collect.outputs.omk_ref }}" out/* --clobber
+            || gh release upload "omk-sbh-${{ steps.collect.outputs.omk_ref }}" files/* --clobber
