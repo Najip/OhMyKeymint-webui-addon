@@ -109,22 +109,6 @@ install_override(){   # $1 = path to the patched (omk-sbh) keymint for this OMK 
   chcon --reference="$OMKMOD/libs/arm64-v8a/keymint" "$OVERRIDE" 2>/dev/null \
     || chcon u:object_r:system_file:s0 "$OVERRIDE" 2>/dev/null
 }
-# Checks 1-2 overlay, applied by us (not KernelSU's module mount, which does not cover these /vendor files on some
-# setups). From post-fs-data, before system_server reads them: bind each staged blank file over the real one, so the
-# StrongBox feature (check 1) and the VINTF HAL entry (check 2, system-wide) are gone. Only while Hide StrongBox is on.
-mount_overlay(){
-  [ "$(getc hide)" = 1 ] || return 0
-  [ "$(getc overlay)" != 0 ] || return 0
-  [ -d "$MODDIR/system" ] || return 0
-  _bb=
-  for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do [ -x "$_b" ] && _bb="$_b"; done
-  find "$MODDIR/system" -type f 2>/dev/null | while read -r _f; do
-    _t="/${_f#"$MODDIR"/system/}"
-    [ -f "$_t" ] || continue
-    mountpoint -q "$_t" 2>/dev/null && continue
-    mount -o bind "$_f" "$_t" 2>/dev/null || { [ -n "$_bb" ] && "$_bb" mount -o bind "$_f" "$_t" 2>/dev/null; }
-  done
-}
 remove_override(){ rm -f "$OVERRIDE"; }
 
 # ---- check 3: stop the StrongBox HAL (called from service.sh after boot) --------------------------
@@ -198,13 +182,12 @@ case "$1" in
   killhal)  # from service.sh after boot
     [ "$(getc hide)" = 1 ] && [ "$(getc killhal)" != 0 ] && stop_hal
     ;;
-  mount-overlay) mount_overlay ;;   # from post-fs-data, before system_server reads the files
   set) setc "$2" "$(printf '%s' "$3" | tr -cd '01')" ;;
   targets)    getc targets ;;
   settargets) setc targets "$(printf '%s' "$2" | tr -cd 'A-Za-z0-9._,')" ;;
   backup-config)  backup_config && echo "backed up" ;;
   restore-config) restore_config && echo "restored" || echo "no restore needed" ;;
   status) status ;;
-  *) echo "usage: sbhide.sh apply [keymint]|revert|reapply|killhal|mount-overlay|set K V|targets|settargets CSV|backup-config|restore-config|status"; exit 2 ;;
+  *) echo "usage: sbhide.sh apply [keymint]|revert|reapply|killhal|set K V|targets|settargets CSV|backup-config|restore-config|status"; exit 2 ;;
 esac
 exit 0
