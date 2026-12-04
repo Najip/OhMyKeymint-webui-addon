@@ -187,7 +187,12 @@
   let toastTimer, toastCode = '';
   // code: an error code (e.g. UPD-03). The toast then says "Tap for help" and a tap opens that section of the
   // troubleshooting page (docs/troubleshooting.md#upd-03, in Chinese when the WebUI is in Chinese).
+  // One toast only: the manager's own system toast (ksu.toast) when it has one. The page's toast is the fallback for
+  // managers without it; only that one can be tapped, so with the system toast the code is shown in the text instead.
   function toast(msg, bad, ms, code) {
+    if (typeof ksu !== 'undefined' && typeof ksu.toast === 'function') {
+      try { ksu.toast(msg + (code ? ' (' + code + ')' : '')); return; } catch (e) { /* fall back to the page's toast */ }
+    }
     const el = document.getElementById('toast');
     el.textContent = msg + (code ? ' · ' + t('err.tapHelp', { code }) : '');
     toastCode = code || '';
