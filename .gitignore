@@ -1,3 +1,8 @@
 *.zip
 .DS_Store
 module/bin/
+# NDK build output for the Zygisk payload (built fresh in CI, never committed)
+module/zygisk/
+jni/zygisk.hpp
+libs/
+obj/

@@ -28,7 +28,7 @@ FEAT=android.hardware.strongbox_keystore
 SB_SVC=android.hardware.security.keymint.IKeyMintDevice/strongbox
 
 mkdir -p "$D" "$ORIG"
-[ -f "$CONF" ] || printf 'hide=0\nkillhal=1\noverlay=1\n' > "$CONF"
+[ -f "$CONF" ] || printf 'hide=0\nkillhal=1\noverlay=1\ntargets=\n' > "$CONF"
 getc(){ sed -n "s/^$1=//p" "$CONF" 2>/dev/null | head -n1; }
 setc(){ _k=$1; _v=$2
   if grep -q "^$_k=" "$CONF" 2>/dev/null; then
@@ -122,6 +122,15 @@ status(){
     [ -f "$_f" ] && grep -qi strongbox "$_f" 2>/dev/null && _v=yes; done
   echo "CHECK_VINTF=$_v"
   _sc=$(service check "$SB_SVC" 2>/dev/null); case "$_sc" in *": found"*) echo "CHECK_SVC=yes";; *": not found"*) echo "CHECK_SVC=no";; *) echo "CHECK_SVC=?";; esac
+  # Check 2 (VINTF) is hidden per-app by the Zygisk payload, for the apps in targets=. Report whether the .so is
+  # present for this ABI, whether a Zygisk implementation is active, and the current target list.
+  _abi=$(getprop ro.product.cpu.abi)
+  [ -f "$MODDIR/zygisk/$_abi.so" ] && echo "SO=yes" || echo "SO=no"
+  _zy=no
+  for _m in zygisksu rezygisk neozygisk; do [ -d "/data/adb/modules/$_m" ] && [ ! -e "/data/adb/modules/$_m/disable" ] && _zy=yes; done
+  getprop 2>/dev/null | grep -qi zygisk && _zy=yes
+  echo "ZYGISK=$_zy"
+  echo "TARGETS=$(getc targets)"
   # Does this device have StrongBox hardware AT ALL (regardless of whether it is currently hidden)?
   # Live checks catch it when nothing is hidden; the captured originals catch it when it already is.
   # If both say no, the device has no StrongBox - the Hide feature is pointless and stock OMK is fine.
@@ -157,7 +166,9 @@ case "$1" in
     [ "$(getc hide)" = 1 ] && [ "$(getc killhal)" != 0 ] && stop_hal
     ;;
   set) setc "$2" "$(printf '%s' "$3" | tr -cd '01')" ;;
+  targets)    getc targets ;;
+  settargets) setc targets "$(printf '%s' "$2" | tr -cd 'A-Za-z0-9._,')" ;;
   status) status ;;
-  *) echo "usage: sbhide.sh apply [keymint]|revert|reapply|killhal|set K V|status"; exit 2 ;;
+  *) echo "usage: sbhide.sh apply [keymint]|revert|reapply|killhal|set K V|targets|settargets CSV|status"; exit 2 ;;
 esac
 exit 0

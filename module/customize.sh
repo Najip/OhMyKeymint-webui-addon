@@ -373,4 +373,11 @@ fi
 # it survives this update. The overlay mounts at the next reboot (Hide StrongBox always needs one).
 SBH_DIR="${LIVE_DIR:-$MODPATH}"; [ "$HOT_OK" = "1" ] || SBH_DIR="$MODPATH"
 [ -f "$SBH_DIR/sbhide.sh" ] && MODPATH="$SBH_DIR" sh "$SBH_DIR/sbhide.sh" reapply >/dev/null 2>&1
+# Hide StrongBox check 2 (per-app VINTF) is a Zygisk payload. Remind if Zygisk is off and the feature is on.
+if [ -f "$MODPATH/zygisk/$(getprop ro.product.cpu.abi).so" ] && [ "$(sed -n 's/^hide=//p' /data/adb/omk_control/sbhide/config 2>/dev/null | head -n1)" = "1" ]; then
+  _zyg=no
+  for _m in zygisksu rezygisk neozygisk; do [ -d "/data/adb/modules/$_m" ] && [ ! -e "/data/adb/modules/$_m/disable" ] && _zyg=yes; done
+  getprop 2>/dev/null | grep -qi zygisk && _zyg=yes
+  [ "$_zyg" = yes ] || ui_print "- 🟡 Hide StrongBox: enable Zygisk (Zygisk Next / ReZygisk) so the per-app VINTF check (check 2) works"
+fi
 true
