@@ -18,6 +18,10 @@
 # and the OMK card is Tricky Addon's again. The WebUI has a button to replace Tricky Addon's WebUI with this one afterwards,
 # which never removes Tricky Addon.
 # OMK's own files are never touched. Only the webroot entry and the description line in its module folder change.
+# A WebUI that the OMK module ships itself (a real webroot folder with an index.html, as some forks have, e.g. the
+# ITxiao6666 variant; the original has none) is never taken over: "on" refuses (LINK_RESULT=ownweb), and a WebUI that
+# was taken over before is given back ("sync", at boot or when our WebUI opens). The wish to link is kept, so after a
+# switch to the original OMK our WebUI goes on its card again.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 MODS="$ADB/modules"
 OMK="$MODS/oh_my_keymint"
@@ -100,6 +104,20 @@ desc() {
   fi
 }
 
+# The OMK module ships its own WebUI (a real folder, not a link from Tricky Addon or us).
+own_webui() { [ "$(kind)" = dir ] && [ -f "$W/index.html" ]; }
+# We are on the card, and what we put aside was such a WebUI: it has to go back.
+hidden_own() { [ "$(kind)" = ours ] && [ "$(cat "$ST/orig_kind" 2>/dev/null)" = dir ] && [ -f "$ST/orig_dir/index.html" ]; }
+# Give OMK's own WebUI its card back; ours returns to its own card. The wish to link (FLAG) stays as it is.
+giveback() {
+  desc_restore
+  rm -f "$W"
+  mv "$ST/orig_dir" "$W" || return 1
+  to_webroot
+  rm -rf "$ST"
+  return 0
+}
+
 # Our files live in webui while linked. A real webroot folder (fresh install or update) replaces the old webui.
 to_webui() {
   if [ -d "$WEBROOT" ] && [ ! -L "$WEBROOT" ]; then
@@ -123,6 +141,7 @@ on() {
   [ -f "$WEBROOT/index.html" ] || [ -f "$WEBUI/index.html" ] || { echo "LINK_RESULT=noweb"; return 1; }
   k=$(kind)
   [ "$k" = other ] && { echo "LINK_RESULT=blocked"; return 1; }
+  own_webui && { echo "LINK_RESULT=ownweb"; return 1; }
   mkdir -p "$ST" && chmod 700 "$HOME_DIR" "$ST"
   # remember what is on the card now (unless it is already ours)
   case "$k" in
@@ -167,7 +186,18 @@ sync() {
     rm -f "$HOME_DIR/link_after_omk"
     [ "$(cat "$FLAG" 2>/dev/null)" = 0 ] || on >/dev/null
   fi
+  # OMK's own WebUI was put aside by an older version (or before it shipped one): give it back
+  if hidden_own; then giveback; return 0; fi
+  # Installed while OMK brought its own WebUI (a fork) and nothing was chosen yet: the installer left this marker. Once the
+  # card is free (switched to the original OMK), link, as the installer does for a free card. A choice made since wins.
+  if [ -f "$HOME_DIR/link_when_free" ] && [ -d "$OMK" ] && [ "$(kind)" = none ]; then
+    rm -f "$HOME_DIR/link_when_free"
+    [ "$(cat "$FLAG" 2>/dev/null)" = 0 ] || on >/dev/null
+    return 0
+  fi
   [ "$(cat "$FLAG" 2>/dev/null)" = 1 ] || return 0
+  # OMK ships its own WebUI: leave its card alone, ours stays reachable on its own card
+  if own_webui; then to_webroot; return 0; fi
   # OMK is gone: our WebUI goes back on its own card so it stays reachable
   [ -d "$OMK" ] || { to_webroot; return 0; }
   [ "$(kind)" = ours ] && [ -f "$WEBUI/index.html" ] && [ ! -e "$WEBROOT" ] && [ "$(readlink "$W")" = "$WEBUI" ] || on
@@ -181,6 +211,8 @@ status() {
   if [ "$k" = ours ] || [ "$k" = tricky ] || [ "$k" = link ]; then echo "LINK_TARGET=$(readlink "$W")"; fi
   if [ "$(cat "$FLAG" 2>/dev/null)" = 1 ]; then echo "LINK_WANT=1"; else echo "LINK_WANT=0"; fi
   echo "LINK_ORIG=$(cat "$ST/orig_kind" 2>/dev/null || echo none)"
+  # OMK has a WebUI of its own (LINK_OWN=1), or it is still put aside and "sync" gives it back (LINK_OWN=hidden)
+  if own_webui; then echo "LINK_OWN=1"; elif hidden_own; then echo "LINK_OWN=hidden"; else echo "LINK_OWN=0"; fi
   if [ -f "$MODS/omk_control/remove" ]; then echo "SELF_STATE=removing"; else echo "SELF_STATE=installed"; fi
   if [ -d "$TA" ] || ta_present; then
     if [ -f "$TA/remove" ]; then s=removing; elif [ -f "$TA/disable" ]; then s=disabled; else s=installed; fi

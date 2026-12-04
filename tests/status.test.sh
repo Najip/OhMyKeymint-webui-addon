@@ -19,7 +19,11 @@ check() { # label pattern
 setup; run; check "no OMK" "[🔍 No OMK found"; check "short description" "] WebUI addon for OhMyKeymint."
 setup; omk; : > "$T/cfg/config.toml"; echo $$ > /dev/null; mkdir -p "$T/adb/omk"; echo $$ > "$T/adb/omk/keymint-daemon.pid"; run; check "active" "[✅ Active · OMK v1.2.3"
 check "mfr missing" "🟡 RKP-Mfr-Auto-Match not installed"
-mkdir -p "$T/adb/modules/rkp_mfr_auto"; echo "version=v0.4.0" > "$T/adb/modules/rkp_mfr_auto/module.prop"; run; check "mfr installed" "🟢 RKP-Mfr-Auto-Match]"
+R="$T/adb/modules/rkp_mfr_auto"; mkdir -p "$R"; printf 'version=v0.4.0\nupdateJson=https://raw.githubusercontent.com/Najip/RKP-Mfr-Auto-Match/main/update.json\n' > "$R/module.prop"
+: > "$R/post-fs-data.sh"; echo "Zygisk (ReZygisk): mfr=Google" > "$R/last.log"; export OMK_TEST_BTIME=1
+run; check "mfr installed" "🟢 RKP-Mfr-Auto-Match]"
+touch "$R/disable"; run; check "mfr switched off" "⏸️ RKP-Mfr-Auto-Match disabled]"
+rm -f "$R/disable" "$R/last.log"; run; check "mfr not working" "⚠️ RKP-Mfr-Auto-Match error]"
 run; run; n=$(desc | grep -o '^\[' | wc -l); [ "$n" = "1" ] && echo "ok   idempotent (one prefix)" || { echo "FAIL idempotent: $(desc)"; fail=1; }
 echo "⬆️ OMK-update: v1.3.0" > "$T/adb/omk_control/update.note"; run; check "update note" "⬆️ OMK-update: v1.3.0"
 rm "$T/adb/omk_control/update.note"; run; case "$(desc)" in *available*) echo "FAIL note not cleared"; fail=1;; *) echo "ok   note cleared";; esac

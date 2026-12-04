@@ -19,6 +19,9 @@ HC_CHANGES=/data/adb/omk_control/health_changes
   [ -f "$MODDIR/sbhide.sh" ] && sh "$MODDIR/sbhide.sh" killhal
   # Other modules (Tricky Addon) may link their own WebUI a little later; ours wins when it is chosen.
   [ -f "$MODDIR/link.sh" ] && sh "$MODDIR/link.sh" sync
+  # Settings the original OMK rejects (left by a fork, e.g. after switching back): without this, OMK routes no app.
+  # Only for the original OMK; a fork's file is never touched. Backup first; see omk_guard.sh.
+  [ -f "$MODDIR/omk_guard.sh" ] && sh "$MODDIR/omk_guard.sh" boot
   sleep 40
   sh "$MODDIR/status.sh"
   sleep 120

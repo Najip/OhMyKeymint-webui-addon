@@ -35,6 +35,12 @@
   // Apps the user switched off here: the new-app monitor does not switch them on again when they are reinstalled.
   const AUTO_SKIP = HOME + '/auto_skip.list';
   const SB_ACK = HOME + '/strongbox_ack';
+  // Canary and pre-release builds open with a red "experimental build" popup. Once it is confirmed (I understand plus a
+  // small sum) this file is written (it holds the version it was confirmed on) and the popup is not shown again.
+  const EXP_ACK = HOME + '/experimental_ack';
+  // Language, theme and update channel. Kept in the browser storage for a fast start, and in this file too: some managers
+  // do not keep a WebUI's browser storage between openings, and then the choice was lost. The file wins at start.
+  const PREFS = HOME + '/webui_prefs';
   const AUTO_SH = '/data/adb/modules/omk_control/autotarget.sh';
 
   const THEME_KEY = 'omk_control_theme';
@@ -58,6 +64,12 @@
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
 
   // ---------- shell bridge ----------
+  // Never end a command with "exit" (or call exit anywhere in it): the manager runs each command in a root shell that
+  // learns the command has finished from an end marker printed after it, together with its exit code. "exit" closes
+  // that shell before the marker, so the command is reported as failed, without any error text, although every step
+  // before it (the file write) was done: the old "Write failed (CFG-01), but the change is there after reopening". To
+  // hand back a code, end with "(exit $rc)" (a subshell sets $? and leaves the shell running), or with a test that is
+  // false. tests/no_exit.test.js checks this.
   function sh(cmd) {
     return new Promise((resolve) => {
       if (typeof ksu === 'undefined' || !ksu.exec) {
@@ -83,8 +95,8 @@
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const base = BG_DIR + '/' + id;
     // the folder first, on its own: "a && b && ( ... ) &" would put the mkdir in the background too
-    const st = await sh('mkdir -p ' + q(BG_DIR) + ' && chmod 700 ' + q(BG_DIR) + ' || exit 1; ( sh -c ' + q(cmd) + ' > ' + q(base + '.out') + ' 2> ' + q(base + '.err') +
-      '; echo $? > ' + q(base + '.rc') + ' ) </dev/null >/dev/null 2>&1 & echo $! > ' + q(base + '.pid'));
+    const st = await sh('if mkdir -p ' + q(BG_DIR) + ' && chmod 700 ' + q(BG_DIR) + '; then ( sh -c ' + q(cmd) + ' > ' + q(base + '.out') + ' 2> ' + q(base + '.err') +
+      '; echo $? > ' + q(base + '.rc') + ' ) </dev/null >/dev/null 2>&1 & echo $! > ' + q(base + '.pid') + '; else false; fi');
     if (!st.ok) return sh(cmd);   // could not start in the background: run it the plain way
     for (;;) {
       await new Promise((res) => setTimeout(res, 500));
@@ -113,26 +125,58 @@
     return r.ok ? { ok: true, text: r.out } : { ok: false, text: '', err: r.err };
   }
 
+  // ---- Saves are judged by the file, not by the exit code.
+  // On some phones and managers the bridge reports a failure (often with no error text) although the command finished
+  // and the file already holds the new content: the WebUI said "Write failed" (CFG-01), yet the change was there after
+  // closing it or rebooting. So when a write reports a failure, the file is read back: holding what was written, it
+  // counts as saved (and the false alarm goes into the saved log); otherwise it is a real failure, with the exit code
+  // as the reason when the shell gave no text.
+  // KernelSU trims the trailing newline of a command's output, so texts are compared without trailing newlines.
+  const sameText = (a, b) => String(a).replace(/\r/g, '').replace(/\n+$/, '') === String(b).replace(/\r/g, '').replace(/\n+$/, '');
+  async function confirmed(r, label, check) {
+    if (r.ok) return r;
+    let good = false;
+    // twice, a moment apart: the first read can race the end of the write on a slow phone
+    for (let i = 0; i < 2 && !good; i++) {
+      if (i) await new Promise((res) => setTimeout(res, 400));
+      try { good = !!(await check()); } catch (e) { good = false; }
+    }
+    if (good) {
+      noteErr(label + ': reported a failure (' + errOf(r) + ', out: ' + String(r.out || '').trim().slice(0, 120) + ') but the change is in place: counted as saved');
+      return { ok: true, code: 0, out: r.out || '', err: '', verified: true };
+    }
+    return Object.assign({}, r, { err: errOf(r, label) });
+  }
+  // true when the file holds exactly this text
+  const fileIs = async (path, text) => { const f = await readFile(path); return f.ok && sameText(f.text, text); };
+  // A small write (a flag, a settings file): checkCmd is a test that holds when the change is in place.
+  const shSaved = async (cmd, label, checkCmd) =>
+    confirmed(await sh(cmd), label, async () => /^@@SAVED@@$/m.test((await sh('{ ' + checkCmd + '; } && echo @@SAVED@@')).out || ''));
+
   async function writeFile(path, text) {
     // OMK generates its secrets when it first creates these files; never create them from here.
     if ((path === CFG && !state.cfgOk) || (path === INJ && !state.injOk)) return { ok: false, out: '', err: t('err.waitFirstStart') };
     const base = path.split('/').pop();
-    return sh(
+    const r = await sh(
       'mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
       '[ -f ' + q(path) + ' ] && cp ' + q(path) + ' ' + q(BK + '/' + base + '.' + stamp()) + '; ' +
       "echo '" + b64(text) + "' | base64 -d > " + q(path + '.new') + ' && ' +
-      'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + pruneCmd(base) + '; exit $rc');
+      'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + pruneCmd(base) + '; (exit $rc)');
+    return confirmed(r, base, () => fileIs(path, text));
   }
 
   // Atomic replace in the same folder (temp name, then one rename), as OMK's FAQ recommends
   // for keyboxes. Keeps owner/SELinux label of the old file and backs it up first.
-  function atomicReplace(dest, fillCmd) {
+  // sameAs: a file the result must equal (a restored backup); a reported failure then counts only when they differ.
+  async function atomicReplace(dest, fillCmd, sameAs) {
     const name = dest.split('/').pop();
-    return sh(
+    const r = await sh(
       'T=' + q(dest + '.incoming.tmp') + '; D=' + q(dest) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
       '( ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
       'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + '; chmod "$(stat -c %a "$D")" "$T"; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
-      'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"' + pruneCmd(name) + '; exit $rc');
+      'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"' + pruneCmd(name) + '; (exit $rc)');
+    if (!sameAs) return r;
+    return confirmed(r, name, async () => /^@@SAME@@$/m.test((await sh('[ -s ' + q(sameAs) + ' ] && [ "$(sha256sum < ' + q(sameAs) + ')" = "$(sha256sum < ' + q(dest) + ')" ] && echo @@SAME@@')).out || ''));
   }
 
   // ---------- tiny DOM helper ----------
@@ -154,7 +198,12 @@
   let toastTimer, toastCode = '';
   // code: an error code (e.g. UPD-03). The toast then says "Tap for help" and a tap opens that section of the
   // troubleshooting page (docs/troubleshooting.md#upd-03, in Chinese when the WebUI is in Chinese).
+  // One toast only: the manager's own system toast (ksu.toast) when it has one. The page's toast is the fallback for
+  // managers without it; only that one can be tapped, so with the system toast the code is shown in the text instead.
   function toast(msg, bad, ms, code) {
+    if (typeof ksu !== 'undefined' && typeof ksu.toast === 'function') {
+      try { ksu.toast(msg + (code ? ' (' + code + ')' : '')); return; } catch (e) { /* fall back to the page's toast */ }
+    }
     const el = document.getElementById('toast');
     el.textContent = msg + (code ? ' · ' + t('err.tapHelp', { code }) : '');
     toastCode = code || '';
@@ -167,7 +216,7 @@
   // ---- Error codes: every failure has one, and each points to its own section of docs/troubleshooting.md.
   const UPD_CODE = { badurl: 'UPD-01', nodownloader: 'UPD-02', nodownload: 'UPD-03', badhash: 'UPD-04', badzip: 'UPD-05', nomanager: 'UPD-06', failed: 'UPD-07' };
   const INS_CODE = { badurl: 'INS-01', nodownloader: 'INS-02', noapi: 'INS-03', noasset: 'INS-04', nodownload: 'INS-05', badzip: 'INS-06', nomanager: 'INS-07', failed: 'INS-08' };
-  const LNK_CODE = { noomk: 'LNK-01', noweb: 'LNK-02', blocked: 'LNK-03', failed: 'LNK-04' };
+  const LNK_CODE = { noomk: 'LNK-01', noweb: 'LNK-02', blocked: 'LNK-03', ownweb: 'LNK-03', failed: 'LNK-04' };
   // Where each code's help is: problems of Oh My Keymint itself open OMK's own FAQ (by qwq233); everything about this
   // WebUI opens our troubleshooting page (docs/troubleshooting.md, in Chinese when the WebUI is). Our page lists every
   // code too, with the same outside links.
@@ -282,12 +331,15 @@
     const p = await shParts([
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
-      ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'],
+      ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'], ['prefs', 'cat ' + q(PREFS) + ' 2>/dev/null; true'],
+      ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'],
       ['sbh', "H=$(sed -n 's/^hide=//p' /data/adb/omk_control/sbhide/config 2>/dev/null | head -n1); echo HIDE=${H:-0}; grep -qE '^[[:space:]]*mask_strongbox_feature[[:space:]]*=[[:space:]]*true' /data/misc/keystore/omk/config.toml 2>/dev/null && echo MASK=1 || echo MASK=0"],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]);
     const g = (k) => p[k] || { ok: false, out: '' };
     state.telUser = kvOf(g('tel').out);
+    state.prefs = kvOf(g('prefs').out);
+    state.expAck = String(g('exp').out || '').trim() === '1';
     {
       const u = String(g('upd').out || ''), i = u.indexOf('@@CACHE'), j = u.indexOf('@@LATER');
       state.autoCheck = u.slice(0, Math.max(0, i)).trim() === '1';
@@ -307,7 +359,7 @@
       const m = kvOf(o.out);
       state.omk = { status: m.OMK_STATUS || 'missing', reason: m.OMK_REASON || '', version: m.OMK_VERSION || '?', author: m.OMK_AUTHOR || '?',
         running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
-        mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0 };
+        variant: m.OMK_STATE || 'ok', mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', mfrErr: m.MFR_ERROR || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0 };
     }
     // Hide StrongBox state, for the Main card's variant row: hide = the toggle, mask = the keystore2 flag is live.
     { const s = kvOf(g('sbh').out); state.omk.hidden = s.HIDE === '1'; state.omk.masked = s.MASK === '1'; }
@@ -316,13 +368,18 @@
     if (lk.ok && /^LINK_OMK=/m.test(lk.out)) {
       const m = kvOf(lk.out);
       state.link = { omk: m.LINK_OMK === 'present', kind: m.LINK_KIND || 'none', want: m.LINK_WANT === '1',
-        ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' }, selfRemoving: m.SELF_STATE === 'removing' };
+        ta: { state: m.TA_STATE || 'absent', version: m.TA_VERSION || '' }, selfRemoving: m.SELF_STATE === 'removing',
+        own: m.LINK_OWN === '1', ownHidden: m.LINK_OWN === 'hidden' };
     }
   }
 
   // Other keystore injectors (Tricky Store, TEESimulator, ...) that would fight with OhMyKeymint
   async function loadTee() {
     const te = (await shParts([['tee', 'sh ' + q(TEE_SH) + ' scan']])).tee || { ok: false, out: '' };
+    state.kbMods = (te.ok ? te.out : '').split('\n').filter((l) => l.startsWith('TEE_KB=')).map((l) => {
+      const a = l.slice(7).split('|');
+      return { id: a[0], name: a[1] || a[0], version: a[2] || '', on: a[3] === '1' };
+    });
     state.teeTA = te.ok && /^TEE_TA=1$/m.test(te.out);
     state.tee = (te.ok ? te.out : '').split('\n').filter((l) => l.startsWith('TEE_OTHER=')).map((l) => {
       const a = l.slice(10).split('|');
@@ -353,9 +410,41 @@
     await loadSlow();
   }
 
-  async function restart(which) {
-    const r = await sh('resetprop persist.sys.omk.restart.' + which + ' 1 || touch /data/adb/omk/restart.' + which);
-    toast(r.ok ? t('toast.restartRequested', { which }) : t('toast.restartFailed', { err: r.err }), !r.ok);
+  // OMK restarts a daemon when /data/adb/omk/restart.<keymint|injector|all> appears (its README). The property is kept
+  // for older OMK versions only: it used to come first, and as setting a property never fails, the file was never made.
+  // Play Store and the Play Integrity process are restarted too, so the next check does not use an older answer.
+  const restartCmd = (which) => 'mkdir -p /data/adb/omk && touch /data/adb/omk/restart.' + which + '; rc=$?; ' +
+    'resetprop persist.sys.omk.restart.' + which + ' 1 >/dev/null 2>&1; am force-stop com.android.vending >/dev/null 2>&1; ' +
+    'killall com.google.android.gms.unstable >/dev/null 2>&1 || pkill -f com.google.android.gms.unstable >/dev/null 2>&1; (exit $rc)';
+  async function restart(which, quiet) {
+    const r = await sh(restartCmd(which));
+    if (!quiet || !r.ok) toast(r.ok ? t('toast.restartRequested', { which }) : t('toast.restartFailed', { err: errOf(r) }), !r.ok);
+    return r.ok;
+  }
+  // OMK's documented injector.toml (docs/CONFIGURATION.md): the original OMK rejects the whole file for any other setting,
+  // and then routes no app. The same list as omk_guard.sh.
+  const INJ_ALLOWED = {
+    '': ['version', 'scoop'], main: ['enabled', 'log_level'],
+    filter: ['enabled', 'deny_packages', 'block_android_package', 'allow_unknown_package'],
+    intercept: ['get_security_level', 'get_key_entry', 'update_subcomponent', 'list_entries', 'delete_key', 'grant', 'ungrant',
+      'get_number_of_entries', 'list_entries_batched', 'get_supplementary_attestation_info'],
+  };
+  function injUnknown(text) {
+    const out = [];
+    let sec = '', skip = false, depth = 0;
+    String(text).replace(/\r/g, '').split('\n').forEach((line) => {
+      const l = line.replace(/^\s+/, '');
+      if (depth > 0) { depth += (l.split('[').length - 1) - (l.split(']').length - 1); return; }
+      if (!l || l[0] === '#') return;
+      const hd = l.match(/^\[([^\]]*)\]/);
+      if (hd) { sec = hd[1].replace(/\s/g, ''); skip = !Object.prototype.hasOwnProperty.call(INJ_ALLOWED, sec) || sec === ''; if (skip) out.push('[' + sec + ']'); return; }
+      if (skip) return;
+      const key = l.replace(/\s*=.*$/, '').replace(/^"|"$/g, '');
+      if (!(INJ_ALLOWED[sec] || []).includes(key)) out.push((sec ? sec + '.' : '') + key);
+      const v = l.replace(/^[^=]*=\s*/, '').replace(/#.*$/, '');
+      if (v.startsWith('[')) depth = (v.split('[').length - 1) - (v.split(']').length - 1);
+    });
+    return out;
   }
 
   const restartKeymintBtn = () => h('button', { class: 'btn', onclick: () => restart('keymint') }, t('btn.restartKeymint'));
@@ -459,7 +548,14 @@
 
     const save = h('button', { class: 'btn primary' }, t('btn.save'));
     save.addEventListener('click', async () => {
-      let cfg = state.cfg, inj = state.inj, changed = 0, needReboot = false;
+      // Apply the changes onto the files as they are now, not onto the copy read when the WebUI opened: if OMK (or
+      // anything else) changed them since, those changes stay. Only the fields changed here are rewritten.
+      const fresh = await shParts([['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)]]);
+      if (fresh.cfg && fresh.cfg.ok && fresh.cfg.out.trim()) state.cfg = fresh.cfg.out;
+      if (fresh.inj && fresh.inj.ok && fresh.inj.out.trim()) state.inj = fresh.inj.out;
+      let cfg = state.cfg, inj = state.inj, changed = 0, needReboot = false, needKeymint = false;
+      // OMK applies these four config.toml settings at once; every other one only after a keymint restart
+      const HOT = ['security_patch', 'os_patchlevel', 'vendor_patchlevel', 'boot_patchlevel'];
       for (const c of ctrls) {
         let v = c.getVal();
         // Device identity: empty means "use the system property value". OMK needs these keys present, so write the value.
@@ -484,7 +580,7 @@
           lit = T.arrayLiteral(v, false);
         } else if (c.d.type === 'raw' || (c.d.type === 'pick' && c.d.numeric)) lit = /^-?\d+$|^(true|false)$/.test(v) ? v : T.quote(v);
         else lit = T.quote(v);
-        if (c.d.file === 'cfg') cfg = T.set(cfg, c.d.section, c.d.key, lit);
+        if (c.d.file === 'cfg') { cfg = T.set(cfg, c.d.section, c.d.key, lit); if (!HOT.includes(c.d.key)) needKeymint = true; }
         else inj = T.set(inj, c.d.section, c.d.key, lit);
         changed++;
       }
@@ -494,7 +590,7 @@
       if (inj !== state.inj) jobs.push(['inj', INJ, inj]);
       for (const j of jobs) {
         const r = await writeFile(j[1], j[2]);
-        if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
+        if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
         state[j[0]] = j[2];
       }
       if (needReboot) state.needReboot = true;
@@ -505,11 +601,15 @@
         tel.forEach((c) => { const v = String(c.getVal() || '').trim(); if (v) next[c.d.key] = v; else delete next[c.d.key]; });
         if (JSON.stringify(next) !== JSON.stringify(state.telUser || {})) {
           const lines = Object.keys(next).filter((k) => /^[a-z0-9]+$/.test(k) && /^[0-9A-Fa-f]{1,20}$/.test(next[k])).map((k) => k + '=' + next[k]);
-          await sh(lines.length ? "printf '%s\\n' " + lines.map(q).join(' ') + ' > ' + q(TEL_USER) + '; chmod 600 ' + q(TEL_USER) : 'rm -f ' + q(TEL_USER));
-          state.telUser = next;
+          const want = lines.join('\n');
+          const w = await confirmed(await sh(lines.length ? "printf '%s\\n' " + lines.map(q).join(' ') + ' > ' + q(TEL_USER) + '; chmod 600 ' + q(TEL_USER) : 'rm -f ' + q(TEL_USER)),
+            'telephony_user', async () => (lines.length ? fileIs(TEL_USER, want) : /^@@GONE@@$/m.test((await sh('[ ! -f ' + q(TEL_USER) + ' ] && echo @@GONE@@')).out || '')));
+          if (w.ok) state.telUser = next; else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
         }
       }
-      toast(t(needReboot ? 'toast.savedReboot' : 'toast.saved', { n: changed }));
+      // without the restart, OMK keeps using the old values until the next reboot
+      if (needKeymint && !needReboot && await restart('keymint', true)) toast(t('toast.savedRestarted', { n: changed }));
+      else toast(t(needReboot ? 'toast.savedReboot' : 'toast.saved', { n: changed }));
       render();
     });
     box.appendChild(h('div', { class: 'actions' }, save, extraFooter || null));
@@ -757,7 +857,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       }
       const next = T.set(base, '', 'scoop', T.arrayLiteral(list, true));
       const r = await writeFile(INJ, next);
-      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
+      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
       state.inj = next;
       before.concat(list).forEach((p) => {
         if (before.includes(p) !== list.includes(p) && T.PKG_RE.test(p) && !NO_CLOSE.includes(p) && !MANAGER_PKGS.includes(p)) pendingClose.add(p);
@@ -769,7 +869,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (off.length || on.length) {
         const cur = (await sh('cat ' + q(AUTO_SKIP) + ' 2>/dev/null')).out.split('\n').map((x) => x.trim()).filter((x) => T.PKG_RE.test(x));
         const skip = Array.from(new Set(cur.concat(off))).filter((p) => !on.includes(p));
-        await sh(skip.length ? "printf '%s\\n' " + skip.map(q).join(' ') + ' > ' + q(AUTO_SKIP) : 'rm -f ' + q(AUTO_SKIP));
+        // the new-app monitor reads this list: if it is not saved, it can put the apps switched off here back in
+        const want = skip.join('\n');
+        const w = await confirmed(await sh(skip.length ? "printf '%s\\n' " + skip.map(q).join(' ') + ' > ' + q(AUTO_SKIP) : 'rm -f ' + q(AUTO_SKIP)),
+          'auto_skip', async () => (skip.length ? fileIs(AUTO_SKIP, want) : /^@@GONE@@$/m.test((await sh('[ ! -f ' + q(AUTO_SKIP) + ' ] && echo @@GONE@@')).out || '')));
+        if (!w.ok) toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
       }
       baseline = JSON.stringify(list);
       refreshDirty();
@@ -809,7 +913,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     autoCb.addEventListener('change', async () => {
       autoCb.disabled = true;
       const on = autoCb.checked;
-      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + (on ? '1' : '0') + ' > ' + q(AUTO_FLAG) + (on ? '; sh ' + q(AUTO_SH) + ' start' : ''));
+      const r = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + (on ? '1' : '0') + ' > ' + q(AUTO_FLAG) + (on ? '; sh ' + q(AUTO_SH) + ' start' : ''),
+        'auto_target', '[ "$(cat ' + q(AUTO_FLAG) + ' 2>/dev/null)" = ' + (on ? '1' : '0') + ' ]');
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); autoCb.checked = !on; }
       else toast(t(on ? 'targets.auto.onToast' : 'targets.auto.offToast'));
       await loadAuto();
@@ -935,7 +1040,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const rows = [[t('omk.row.module'), 'OhMyKeymint', false]];
     if (present) {
       rows.push([t('omk.row.version'), o.version, false]);
-      rows.push([t('omk.row.author'), o.author, st === 'error' && (o.reason === 'fork')]);
+      rows.push([t('omk.row.author'), o.author, false]);
       rows.push([t('omk.row.daemon'), st === 'restart' ? t('omk.pending') : yes(o.running), st !== 'restart' && !o.running]);
       rows.push([t('omk.row.config'), st === 'restart' ? t('omk.pending') : yes(state.cfgOk), st !== 'restart' && !state.cfgOk]);
       if (o.hidden) rows.push([t('omk.row.sbh'), o.masked ? t('omk.sbhHidden') : t('omk.sbhReboot'), false]);
@@ -945,7 +1050,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       ...rows.map((r) => h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, r[0]), h('span', { class: 'info-v' + (r[2] ? ' bad' : '') }, r[1]))));
 
     const actions = h('div', { class: 'actions' });
-    if (st === 'missing' || (st === 'error' && (o.reason === 'fork' || o.reason === 'unverified'))) {
+    if (st === 'missing') {
       actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(OMK_RELEASES) }, t('omk.install')));
     }
     if (st === 'restart') actions.appendChild(confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); }));
@@ -960,7 +1065,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (omkBusyKind && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
     if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
-    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, actions);
+    // a fork (or an OMK that cannot be verified) is a variant of OMK, not an error: a quiet note says so
+    const variantNote = present && (o.variant === 'fork' || o.variant === 'unverified')
+      ? h('p', { class: 'note' }, t(o.variant === 'fork' ? 'omk.forkNote' : 'omk.unverifiedNote', { author: o.author || '?' })) : null;
+    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, variantNote, actions);
   }
 
   // Rewrites the description shown in the module manager (module/status.sh).
@@ -1105,22 +1213,40 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     else toast(sl.newer ? t('omk.update.newer', { tag: sl.tag }) : sl.comparable ? t('upd.current.' + updChannel()) : t('omk.update.unknown', { tag: sl.tag }));
   }
 
-  // Recommended pair: RKP-Mfr-Auto-Match, green when installed, yellow when not.
+  // Recommended pair: RKP-Mfr-Auto-Match (omk_check.sh). Five states:
+  //   installed  switched on and it ran at this boot  -> "Connected" (green)
+  //   disabled   switched off in the module manager   -> "Installed, switched off" (grey), with how to switch it on
+  //   pending    just installed, starts after a reboot
+  //   error      switched on but not working (mfrErr: fork | files | notrun | zygisk) -> red, with the reason; a module
+  //              that is not the original or misses files can be installed again from here
+  //   missing    not installed -> a quiet grey "optional" pill, what the pair adds, and a plain (not highlighted)
+  //              Install button: it is a suggestion, OMK works without it
   function recommendedCard() {
     const o = state.omk;
-    const have = o.mfr === 'installed' || o.mfr === 'pending';
-    // installed: "Connected" (the two work together); either way, what the pair adds, and that it stays optional
-    const label = o.mfr === 'installed' ? t('rec.connected', { version: o.mfrVersion || '?' }) : o.mfr === 'pending' ? t('rec.pending') : t('rec.missing');
+    const st = o.mfr, ver = o.mfrVersion || '?';
+    const have = st === 'installed' || st === 'pending';
+    const err = st === 'error' ? (o.mfrErr || 'notrun') : '';
+    const pill = {
+      installed: ['ok', '\uD83D\uDD17 ' + t('rec.connected', { version: ver })],
+      pending: ['ok', '\uD83D\uDFE2 ' + t('rec.pending')],
+      disabled: ['info', '\u23F8\uFE0F ' + t('rec.disabled', { version: ver })],
+      error: ['bad', '\u26A0\uFE0F ' + t('rec.error', { version: ver })],
+    }[st] || ['info', t('rec.missing')];
+    const canInstall = st === 'missing' || err === 'fork' || err === 'files';
+    const installBtn = canInstall ? h('div', { class: 'actions' }, h('button', { class: 'btn', disabled: teeUi.busy ? 'disabled' : null, onclick: () => teeRun('rkp', 'rec.done') },
+      teeUi.busy ? t('tee.working') : t(st === 'missing' ? 'rec.install' : 'rec.reinstall'))) : null;
     return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('rec.title')),
       h('div', { class: 'rec-row' },
         h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, 'RKP-Mfr-Auto-Match'), h('small', {}, t('rec.mfr.desc'))),
-        h('span', { class: 'pill ' + (have ? 'ok' : 'warn') }, (o.mfr === 'installed' ? '\uD83D\uDD17 ' : have ? '\uD83D\uDFE2 ' : '\uD83D\uDFE1 ') + label)),
-      h('div', { class: 'rec-pair' }, h('small', { class: 'rec-pair-title' }, t(have ? 'rec.pairOn' : 'rec.pairOff')),
+        h('span', { class: 'pill ' + pill[0] }, pill[1])),
+      st === 'disabled' ? h('p', { class: 'note' }, t('rec.disabledNote')) : null,
+      err ? h('p', { class: 'note warn' }, t('rec.err.' + err)) : null,
+      h('div', { class: 'rec-pair' }, h('small', { class: 'rec-pair-title' }, t(st === 'installed' ? 'rec.pairOn' : 'rec.pairOff')),
         h('ul', {}, h('li', {}, t('rec.pair.1')), h('li', {}, t('rec.pair.2')), h('li', {}, t('rec.pair.3')))),
       h('p', { class: 'note' }, t('rec.optional')),
-      have ? null : h('div', { class: 'actions' }, h('button', { class: 'btn primary', disabled: teeUi.busy ? 'disabled' : null, onclick: () => teeRun('rkp', 'rec.done') }, teeUi.busy ? t('tee.working') : t('rec.install'))),
-      have ? null : h('p', { class: 'note' }, t('rec.note')));
+      installBtn,
+      canInstall ? h('p', { class: 'dim small-label' }, t('rec.note')) : null);
   }
 
   // Play Integrity provider health: which module, whether it is on, whether a restart is still needed, Zygisk.
@@ -1184,7 +1310,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const o = state.omk, others = (state.tee || []).filter((x) => x.on);
     const noOmk = o.status === 'missing';
     if (!noOmk && !others.length) return null;                                   // nothing to decide
-    if (!noOmk && (o.reason === 'fork' || o.reason === 'unverified')) return null;  // not the original: not our call
     if (!noOmk && o.reason === 'disabled') return null;                            // the user runs the other one on purpose
     const rows = [];
     (state.tee || []).forEach((x) => rows.push(h('div', { class: 'rec-row' },
@@ -1209,16 +1334,115 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('p', { class: 'note' }, t('tee.note')));
   }
 
+  // ---- Startup check: Oh My Keymint must be the only keystore engine. Another engine (Tricky Store, TEESimulator, an OMK
+  // copy under another id) or a keybox module counts as a conflict. A fork of OMK in OMK's own place (the ITxiao6666
+  // variant, ...) is OMK and never a conflict.
+  // While there is one, the WebUI still opens, but everything that edits OMK is locked (like before OMK's first start);
+  // the Main tab shows a red card with what to switch off. Not while OMK is missing: the injector card offers to install
+  // it then (switching the other one off alone would leave none).
+  function conflicts() {
+    if (state.loading.tee || !state.omk || state.omk.status === 'missing') return [];
+    const out = [];
+    (state.tee || []).filter((x) => x.on).forEach((x) => out.push(Object.assign({ kind: 'engine' }, x)));
+    (state.kbMods || []).filter((x) => x.on).forEach((x) => out.push(Object.assign({ kind: 'keybox' }, x)));
+    return out;
+  }
+  const conflictLocked = () => conflicts().length > 0;
+  function conflictCard() {
+    const list = conflicts();
+    if (!list.length) return null;
+    // The fix lives in the Health check (switch off, with Undo and one Reboot for all).
+    const rows = list.map((x) => h('div', { class: 'rec-row' },
+      h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, x.name), h('small', {}, t('conflict.kind.' + x.kind) + (x.version ? ' \u00B7 ' + x.version : '')))));
+    const toHealth = h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('health') }, t('conflict.toHealth')));
+    return h('div', { class: 'card keep-active conflict-card', role: 'alert' },
+      h('div', { class: 'card-title' }, t('conflict.cardTitle')),
+      h('p', { class: 'note' }, t('conflict.desc')),
+      ...rows,
+      toHealth,
+      state.teeTA && list.some((x) => x.kind === 'engine') ? h('p', { class: 'note' }, t('tee.ta')) : null,
+      h('p', { class: 'note warn' }, t('conflict.lockNote')));
+  }
+
+  // ---- Experimental build warning: canary and pre-release builds (a version with a "-": vX.Y.Z-canary-<sha>,
+  // vX.Y.Z-pre.N). A red popup over the whole page, like the update window, says the build is still experimental. It
+  // closes after "I understand" and a small × or ÷ question; that choice is saved (EXP_ACK), so it is not shown again.
+  const isTestBuild = () => /-/.test(String(state.selfVersion || ''));
+  let expShown = false;   // closed in this session (even if saving that failed)
+  const expWin = (() => {
+    const box = h('div', { class: 'upd-win exp-win', role: 'alertdialog', 'aria-modal': 'true' });
+    const wrap = h('div', { class: 'upd-overlay', style: 'display:none' }, box);
+    document.body.appendChild(wrap);
+    return { wrap, box };
+  })();
+  function expWinOpen(on) {
+    expWin.wrap.style.display = on ? '' : 'none';
+    document.querySelectorAll('body > .top, body > .container').forEach((el) => {
+      el.classList.toggle('upd-dim', on);
+      if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+    });
+  }
+  function maybeExpPopup() {
+    if (!isTestBuild() || state.expAck || expShown) return;
+    if (expWin.wrap.style.display !== 'none' || updWin.wrap.style.display !== 'none') return;
+    // Easy sums (school grade 1-2): a × b with one-digit factors (now and then 10), so the answer is 100 at most;
+    // or a ÷ b where every number is 10 at most and the answer is whole (8 ÷ 2, 9 ÷ 3, 10 ÷ 5, ...).
+    const pick = () => (Math.random() < 0.1 ? 10 : 2 + Math.floor(Math.random() * 8));
+    const DIVS = [[4, 2], [6, 2], [8, 2], [10, 2], [6, 3], [9, 3], [8, 4], [10, 5]];
+    const div = Math.random() < 0.5;
+    const [a, b] = div ? DIVS[Math.floor(Math.random() * DIVS.length)] : [pick(), pick()];
+    const op = div ? '\u00F7' : '\u00D7', want = div ? a / b : a * b;
+    const cb = h('input', { type: 'checkbox', id: 'expAck' });
+    const ans = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', class: 'exp-math-in', 'aria-label': t('exp.math', { a, op, b }) });
+    const go = h('button', { class: 'btn primary exp-go', disabled: 'disabled' }, t('exp.continue'));
+    const sync = () => { go.disabled = !(cb.checked && parseInt(ans.value.trim(), 10) === want); };
+    cb.addEventListener('change', sync); ans.addEventListener('input', sync);
+    go.addEventListener('click', async () => {
+      if (go.disabled) return;
+      go.disabled = true;
+      expShown = true;
+      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && echo ' + q(state.selfVersion) + ' > ' + q(EXP_ACK),
+        'experimental_ack', '[ -f ' + q(EXP_ACK) + ' ]');
+      if (w.ok) state.expAck = true; else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
+      expWinOpen(false);
+      render();
+    });
+    const chan = /-canary-/.test(state.selfVersion) ? 'Canary' : 'Pre-release';
+    expWin.box.textContent = '';
+    expWin.box.append(
+      h('div', { class: 'card-title exp-title' }, '⚠️ ' + t('exp.title', { chan })),
+      h('p', { class: 'note' }, t('exp.desc', { version: state.selfVersion })),
+      h('ul', { class: 'exp-list' }, h('li', {}, t('exp.li1')), h('li', {}, t('exp.li2')), h('li', {}, t('exp.li3'))),
+      h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('exp.ack'))),
+      h('label', { class: 'exp-math' }, h('span', {}, t('exp.math', { a, op, b })), ans),
+      h('div', { class: 'actions' }, go),
+      h('p', { class: 'dim small-label' }, t('exp.once')));
+    expWinOpen(true);
+  }
+
   // Which WebUI opens from the OhMyKeymint card. Ours can be linked there (link.sh), which also puts Tricky Addon's link
   // (or whatever was there) back when it is switched off or this module is uninstalled.
+  let ownGiveback = false;
   function linkCard() {
     const l = state.link;
     if (!l || !l.omk) return null;
+    // OMK's own WebUI was put aside by an older version: give it back now (once per session), then redraw
+    if (l.ownHidden && !ownGiveback) {
+      ownGiveback = true;
+      bg(sh('sh ' + q(LINK_SH) + ' sync').then(() => loadAll()).then(() => { render(); toast(t('link.ownBack')); }));
+    }
+    // This OMK ships its own WebUI (some forks do): its card keeps it, this WebUI stays on its own card. No switch.
+    if (l.own || l.ownHidden) {
+      return h('div', { class: 'card keep-active' },
+        h('div', { class: 'card-title' }, t('link.title')),
+        h('p', { class: 'note' }, t('link.ownNote')));
+    }
     const ours = l.kind === 'ours';
     const run = async (cmd, okMsg) => {
       const r = await sh('sh ' + q(LINK_SH) + ' ' + cmd);
       const res = (r.out.match(/^LINK_RESULT=(.*)$/m) || [])[1];
-      if (!r.ok || res !== 'ok') { toastErr(LNK_CODE[res] || 'LNK-04', t('link.failed', { why: res || r.err || '?' })); render(); return; }
+      // link.sh says how it went (LINK_RESULT): that counts, not the shell's exit code (which can be misreported)
+      if (res !== 'ok') { toastErr(LNK_CODE[res] || 'LNK-04', t('link.failed', { why: res || errOf(r) })); await loadAll(); render(); return; }
       toast(okMsg);
       await loadAll(); render();
     };
@@ -1693,7 +1917,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const sel = h('select', { 'aria-label': t('upd.channel') }, ...UPD_CHANNELS.map((c) => h('option', { value: c }, label(c))));
     sel.value = ch;
     sel.addEventListener('change', async () => {
-      try { localStorage.setItem(UPD_KEY, sel.value); } catch (e) { /* ignore */ }
+      lsSet(UPD_KEY, sel.value);
+      bg(savePrefs());
       await writeSelfNote();
       render();
     });
@@ -1727,7 +1952,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     autoCb.checked = !!state.autoCheck;
     autoCb.addEventListener('change', async () => {
       const on = autoCb.checked;
-      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ' + (on ? 'echo 1 > ' + q(AUTO_CHECK) : 'rm -f ' + q(AUTO_CHECK)));
+      const r = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ' + (on ? 'echo 1 > ' + q(AUTO_CHECK) : 'rm -f ' + q(AUTO_CHECK)),
+        'update_autocheck', (on ? '' : '! ') + '[ -f ' + q(AUTO_CHECK) + ' ]');
       if (!r.ok) { autoCb.checked = !on; toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
       state.autoCheck = on;
       toast(t(on ? 'upd.auto.onToast' : 'upd.auto.offToast'));
@@ -1766,7 +1992,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Refresh. Fixes only switch modules on or off with the manager's own toggle (never Oh My Keymint off, nothing deleted);
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
-  const HC_N = 11;
+  const HC_N = 12;
   const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
@@ -1868,6 +2094,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'updates': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('settings', 'upd-card') }, t('hc.fix.updates'))); break;
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
       case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
+      case 'guard-fix': b.push(dis(confirmBtn(t('hc.fix.guard'), 'btn small primary', () => hcFix('guard-fix', 'hc.done.guard', [12])))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }
@@ -1913,7 +2140,59 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   function tabHealth() {
     const s = hcSummary();
-    return h('div', {}, h('div', { class: 'page-title' }, t('hc.page')), h('p', { class: 'note' }, t('hc.desc')), healthCard(s));
+    return h('div', {}, h('div', { class: 'page-title' }, t('hc.page')), h('p', { class: 'note' }, t('hc.desc')), healthCard(s), integrityCheckCard());
+  }
+
+  // "Check integrity": 1) open an installed checker app (the first found below), 2) none: Play Store at Play Integrity
+  // API Checker, 3) no Play Store: that page in the browser, 4) nothing opens: how to use Play Store's own check, with the
+  // link to copy. Optionally restarts Play Store and the Play Integrity process first, so the answer is a fresh one.
+  const CHECKERS = [
+    ['gr.nikolasspyr.integritycheck', 'Play Integrity API Checker'],
+    ['com.henrikherzig.playintegritychecker', 'Play Integrity Checker'],
+    ['krypton.tbsafetychecker', 'TB Checker'],
+    ['io.github.vvb2060.keyattestation', 'Key Attestation'],
+  ];
+  const CHECKER_STORE_ID = 'gr.nikolasspyr.integritycheck';
+  const CHECKER_WEB = 'https://play.google.com/store/apps/details?id=' + CHECKER_STORE_ID;
+  const ic = { fresh: true, busy: false, fallback: false };
+  function integrityCheckCard() {
+    const fresh = h('input', { type: 'checkbox' });
+    fresh.checked = ic.fresh;
+    fresh.addEventListener('change', () => { ic.fresh = fresh.checked; });
+    const go = h('button', { class: 'btn primary', disabled: ic.busy ? 'disabled' : null, onclick: () => runIntegrityCheck() }, ic.busy ? t('tee.working') : t('integ.btn'));
+    return h('div', { class: 'card keep-active', id: 'integ-card' },
+      h('div', { class: 'card-title' }, t('integ.title')),
+      h('p', { class: 'note' }, t('integ.desc')),
+      h('label', { class: 'sb-warn-ack' }, fresh, h('span', {}, t('integ.fresh'))),
+      h('div', { class: 'actions' }, go),
+      ic.fallback ? h('div', { class: 'note warn' }, h('p', {}, t('integ.none')),
+        h('div', { class: 'actions' }, h('button', { class: 'btn small', onclick: async () => toast(t(await copyText(CHECKER_WEB) ? 'integ.copied' : 'hc.copyFailed')) }, t('integ.copy')))) : null);
+  }
+  async function runIntegrityCheck() {
+    if (ic.busy) return;
+    ic.busy = true; ic.fallback = false; render();
+    try {
+      const pk = CHECKERS.map((c) => c[0]);
+      const r = await sh('for p in ' + pk.join(' ') + ' com.android.vending; do pm path "$p" >/dev/null 2>&1 && echo "HAS=$p"; done; true');
+      const has = (r.out.match(/^HAS=(.+)$/gm) || []).map((x) => x.slice(4).trim());
+      if (ic.fresh) await sh('am force-stop com.android.vending >/dev/null 2>&1; killall com.google.android.gms.unstable >/dev/null 2>&1 || pkill -f com.google.android.gms.unstable >/dev/null 2>&1; true');
+      const app = CHECKERS.find((c) => has.includes(c[0]));
+      if (app) {
+        // the app's launcher activity, or monkey as a fallback (both only start the app)
+        const o = await sh('A=$(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ' + q(app[0]) + ' 2>/dev/null | tail -n 1); ' +
+          'case "$A" in */*) am start -n "$A" >/dev/null 2>&1 && echo OPENED ;; esac; true');
+        let opened = /OPENED/.test(o.out || '');
+        if (!opened) opened = /Events injected: 1/.test((await sh('monkey -p ' + q(app[0]) + ' -c android.intent.category.LAUNCHER 1 2>&1')).out || '');
+        if (opened) { toast(t('integ.opening', { name: app[1] })); return; }
+      }
+      if (has.includes('com.android.vending')) {
+        const o = await sh('am start -a android.intent.action.VIEW -d ' + q('market://details?id=' + CHECKER_STORE_ID) + ' -p com.android.vending >/dev/null 2>&1 && echo OPENED; true');
+        if (/OPENED/.test(o.out || '')) { toast(t('integ.store')); return; }
+      }
+      const w = await sh('am start -a android.intent.action.VIEW -d ' + q(CHECKER_WEB) + ' >/dev/null 2>&1 && echo OPENED; true');
+      if (/OPENED/.test(w.out || '')) { toast(t('integ.web')); return; }
+      ic.fallback = true;
+    } finally { ic.busy = false; render(); }
   }
   function healthCard(s) {
     const rows = hcs.rows;
@@ -1959,7 +2238,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // "Later": the update is not shown on Main again until a newer one comes (the Settings card still offers it).
   async function putOff(key) {
     state.later = (state.later || []).filter((x) => x.split('|').slice(0, -1).join('|') !== key.split('|').slice(0, -1).join('|')).concat(key);
-    await sh('mkdir -p ' + q(HOME) + "; printf '%s\\n' " + state.later.map(q).join(' ') + ' > ' + q(UPD_LATER));
+    const want = state.later.join('\n');
+    const w = await confirmed(await sh('mkdir -p ' + q(HOME) + "; printf '%s\\n' " + state.later.map(q).join(' ') + ' > ' + q(UPD_LATER)),
+      'update_later', () => fileIs(UPD_LATER, want));
+    if (!w.ok) toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
     render();
   }
   // Update prompts at the top of Main: this WebUI (when the check found one for your channel) and Oh My Keymint.
@@ -1999,7 +2281,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return out;
   }
   function tabMain() {
-    return h('div', {}, ...updatePrompts(), healthLine(), omkCard(), teeCard(), pifCard(), linkCard(), recommendedCard(),
+    return h('div', {}, ...updatePrompts(), conflictCard(), healthLine(), omkCard(), conflictLocked() ? null : teeCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {
@@ -2163,8 +2445,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         cb.checked = ticked;
         const btn = acked ? null : h('button', { class: 'btn', id: 'sbwDismiss', onclick: async () => {
           if (!cb.checked) return;
-          const w = await sh('mkdir -p ' + q(HOME) + ' && touch ' + q(SB_ACK));
-          if (w.ok) draw(true); else toastErr('CFG-01', w.err || t('err.noBridge'));
+          const w = await shSaved('mkdir -p ' + q(HOME) + ' && touch ' + q(SB_ACK), 'strongbox_ack', '[ -f ' + q(SB_ACK) + ' ]');
+          if (w.ok) draw(true); else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
         } }, t('sbw.dismiss'));
         if (btn) btn.disabled = !ticked;
         cb.addEventListener('change', () => { ticked = cb.checked; if (btn) btn.disabled = !ticked; onGate(ticked); });
@@ -2223,19 +2505,23 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     // ---- clean-up: runs when this tab loads (there is no background job). Never touches the keybox in use or the one just added.
     // 1) removes keyboxes not applied for more than 30 days, 2) then removes the oldest ones beyond the limit.
+    // Only keyboxes downloaded from the repo ("repo-..."): a keybox you imported or saved yourself (your own RKP keybox) is
+    // never removed automatically, only with Delete. Earlier versions also removed those: a working keybox that was
+    // replaced once could disappear from the library (it is then still in Tools > Backups, for a while).
     async function tidy() {
       if (!kset.auto) return false;
       const now = Date.now();
       const inUse = (it) => (it.hash && (it.hash === lib.teeHash || it.hash === lib.sbHash)) || (fresh && fresh.slot === it.slot && fresh.name === it.name);
+      const fromRepo = (it) => /^repo-/.test(it.name);
       const doomed = [];
       ['tee', 'sb'].forEach((slot) => {
         // a clock that is off (before 2023 or in the future) must not wipe the library: such files are skipped for the age rule
         const old = (it) => it.mtime > 1700000000000 && it.mtime <= now + KB_DAY && now - it.mtime > KB_MAX_AGE_DAYS * KB_DAY;
-        let keep = lib[slot].filter((it) => { if (!inUse(it) && old(it)) { doomed.push(it); return false; } return true; });
-        if (keep.length > kset.limit) {
+        let keep = lib[slot].filter((it) => { if (!inUse(it) && fromRepo(it) && old(it)) { doomed.push(it); return false; } return true; });
+        if (keep.filter(fromRepo).length > kset.limit) {
           // a file with an unreadable date counts as new, so it is the last to go
           const when = (it) => (it.mtime > 1700000000000 && it.mtime <= now + KB_DAY ? it.mtime : now);
-          const evict = keep.filter((it) => !inUse(it)).sort((a, b) => when(a) - when(b)).slice(0, keep.length - kset.limit);
+          const evict = keep.filter((it) => !inUse(it) && fromRepo(it)).sort((a, b) => when(a) - when(b)).slice(0, keep.filter(fromRepo).length - kset.limit);
           evict.forEach((it) => doomed.push(it));
         }
       });
@@ -2247,7 +2533,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return true;
     }
     async function saveSettings() {
-      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(JSON.stringify({ auto: kset.auto, limit: kset.limit }))) + ' | base64 -d > ' + q(KB_SET));
+      const json = JSON.stringify({ auto: kset.auto, limit: kset.limit });
+      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(json)) + ' | base64 -d > ' + q(KB_SET)),
+        'keybox settings', () => fileIs(KB_SET, json));
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); }
       await loadLib();
     }
@@ -2295,8 +2583,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     async function storeKeybox(slot, name, xml) {
       const dest = DIR[slot] + '/' + name;
-      return sh('mkdir -p ' + q(DIR[slot]) + ' && chmod 700 ' + q(HOME) + ' ' + q(DIR[slot]) + '; echo ' + q(b64(xml)) + ' | base64 -d > ' + q(dest + '.tmp') +
+      const r = await sh('mkdir -p ' + q(DIR[slot]) + ' && chmod 700 ' + q(HOME) + ' ' + q(DIR[slot]) + '; echo ' + q(b64(xml)) + ' | base64 -d > ' + q(dest + '.tmp') +
         ' && chmod 600 ' + q(dest + '.tmp') + ' && mv -f ' + q(dest + '.tmp') + ' ' + q(dest));
+      return confirmed(r, 'keybox library', () => fileIs(dest, xml));
     }
     // Decode, validate and keep a copy in that slot's library. The same name replaces the older copy (so a new download
     // from the same place does not pile up), and a keybox that is already in the library under another name is not stored twice.
@@ -2374,8 +2663,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         }
         if (slot.id === 'sb' && hash) {
           line.appendChild(confirmBtn(t('keybox.remove'), 'btn small', async () => {
-            const r = await sh('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; [ -f ' + q(KB_SB) + ' ] || exit 3; cp ' + q(KB_SB) + ' ' + q(BK + '/keybox_strongbox.xml.' + stamp()) + ' && rm -f ' + q(KB_SB));
-            if (!r.ok) { toastErr('KBX-04', t('keybox.removeFailed')); return; }
+            const r = await shSaved('mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; if [ -f ' + q(KB_SB) + ' ]; then cp ' + q(KB_SB) + ' ' + q(BK + '/keybox_strongbox.xml.' + stamp()) + ' && rm -f ' + q(KB_SB) + '; fi',
+              'keybox_strongbox.xml', '[ ! -f ' + q(KB_SB) + ' ]');
+            if (!r.ok) { toastErr('KBX-04', t('keybox.removeFailed') + ' (' + r.err + ')'); return; }
             toast(t('keybox.removed'));
             loadLib();
             afterKeyboxChange();
@@ -2419,8 +2709,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (!nn) { toast(t('keybox.nameInvalid'), true); return; }
           if (nn === it.name) { renameRow.style.display = 'none'; return; }
           if (items.some((x) => x.name === nn)) { toast(t('keybox.nameExists'), true); return; }
-          const r = await sh('mv ' + q(DIR[slotId] + '/' + it.name) + ' ' + q(DIR[slotId] + '/' + nn));
-          if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) })); return; }
+          const r = await shSaved('mv ' + q(DIR[slotId] + '/' + it.name) + ' ' + q(DIR[slotId] + '/' + nn), 'keybox rename',
+            '[ -f ' + q(DIR[slotId] + '/' + nn) + ' ] && [ ! -f ' + q(DIR[slotId] + '/' + it.name) + ' ]');
+          if (!r.ok) { toastErr('KBX-04', t('keybox.renameFailed', { err: r.err })); return; }
           loadLib();
         } }, t('btn.save')));
         box.appendChild(h('div', { class: 'kb-item' },
@@ -2431,8 +2722,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
             h('button', { class: 'btn small', onclick: () => { detail.textContent = ''; if (!detail.dataset.open) { detail.appendChild(inspectBody(it.info)); detail.dataset.open = '1'; } else delete detail.dataset.open; } }, t('keybox.inspect')),
             h('button', { class: 'btn small', onclick: () => { renameRow.style.display = renameRow.style.display === 'none' ? '' : 'none'; } }, t('keybox.rename')),
             confirmBtn(t('keybox.delete'), 'btn small', async () => {
-              const r = await sh('rm -f ' + q(DIR[slotId] + '/' + it.name));
-              if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) })); return; }
+              const r = await shSaved('rm -f ' + q(DIR[slotId] + '/' + it.name), 'keybox delete', '[ ! -f ' + q(DIR[slotId] + '/' + it.name) + ' ]');
+              if (!r.ok) { toastErr('KBX-04', t('keybox.deleteFailed', { err: r.err })); return; }
               loadLib();
             })),
           renameRow, detail));
@@ -2464,8 +2755,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       drawSources();
     }
     async function saveSources() {
-      const r = await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(JSON.stringify(customSrc))) + ' | base64 -d > ' + q(KB_SRC_FILE + '.tmp') +
-        ' && chmod 600 ' + q(KB_SRC_FILE + '.tmp') + ' && mv -f ' + q(KB_SRC_FILE + '.tmp') + ' ' + q(KB_SRC_FILE));
+      const json = JSON.stringify(customSrc);
+      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(json)) + ' | base64 -d > ' + q(KB_SRC_FILE + '.tmp') +
+        ' && chmod 600 ' + q(KB_SRC_FILE + '.tmp') + ' && mv -f ' + q(KB_SRC_FILE + '.tmp') + ' ' + q(KB_SRC_FILE)), 'keybox sources', () => fileIs(KB_SRC_FILE, json));
       if (!r.ok) toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) }));
       return r.ok;
     }
@@ -2647,13 +2939,26 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(h('p', { class: 'note warn' }, t('raw.warn')));
     const sel = h('select', {}, h('option', { value: 'cfg' }, 'config.toml'), h('option', { value: 'inj' }, 'injector.toml'));
     const ta = h('textarea', { rows: '18', class: 'mono', spellcheck: 'false', autocapitalize: 'off' });
-    const load = () => { ta.value = sel.value === 'cfg' ? state.cfg : state.inj; };
+    // the file as it is now (OMK or another tab may have changed it since the WebUI opened)
+    const load = async () => {
+      const k = sel.value;
+      ta.value = state[k];
+      const f = await readFile(k === 'cfg' ? CFG : INJ);
+      if (f.ok && f.text.trim() && sel.value === k) { state[k] = f.text; ta.value = f.text; }
+    };
     sel.addEventListener('change', load); load();
     const save = confirmBtn(t('btn.saveFile'), 'btn primary', async () => {
       const k = sel.value, path = k === 'cfg' ? CFG : INJ;
-      const r = await writeFile(path, ta.value.replace(/\r\n/g, '\n'));
-      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); return; }
-      state[k] = ta.value; toast(t('toast.saveFileDone'));
+      const text = ta.value.replace(/\r\n/g, '\n');
+      if (k === 'inj' && state.omk && state.omk.variant === 'ok') {
+        const bad = injUnknown(text);
+        if (bad.length) { toastErr('CFG-03', t('raw.injRejected', { v: bad.join(', ') })); return; }
+      }
+      const r = await writeFile(path, text);
+      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
+      state[k] = text;
+      if (k === 'cfg' && await restart('keymint', true)) toast(t('toast.savedRestarted', { n: 1 }));
+      else toast(t('toast.saveFileDone'));
     });
     wrap.appendChild(sel); wrap.appendChild(h('div', { style: 'height:8px' })); wrap.appendChild(ta);
     wrap.appendChild(h('div', { class: 'actions' }, save));
@@ -2694,8 +2999,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const row = h('div', { class: 'brow' }, info);
         if (kind && +size > 0) row.appendChild(confirmBtn(t('btn.restore'), 'btn small', async () => {
           const src = q(BK + '/' + f);
-          const rr = await atomicReplace(kind[1], '[ -s ' + src + ' ] && cat ' + src);
-          if (!rr.ok) { toastErr('CFG-02', t('toast.restoreFailed', { err: rr.err || '?' })); return; }
+          const rr = await atomicReplace(kind[1], '[ -s ' + src + ' ] && cat ' + src, BK + '/' + f);
+          if (!rr.ok) { toastErr('CFG-02', t('toast.restoreFailed', { err: errOf(rr) })); return; }
           await loadAll();
           toast(t(kind[0] === 'injector.toml' ? 'toast.restoredLive' : 'toast.restoredRestart', { name: t(kind[2]) }), false, 9000);
           if (/^keybox/.test(kind[0])) afterKeyboxChange();
@@ -2716,6 +3021,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     document.documentElement.setAttribute('data-theme', chosen);
     try { localStorage.setItem(THEME_KEY, chosen); } catch (e) { /* ignore */ }
     return chosen;
+  }
+
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage can be unavailable */ } };
+  // Write all three choices to PREFS (checked by reading it back); a failure only costs the choice on the next opening.
+  async function savePrefs() {
+    const p = { lang: I.getMode(), theme: document.documentElement.getAttribute('data-theme') || 'system', channel: updChannel() };
+    state.prefs = p;
+    const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel;
+    const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + "; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(PREFS)),
+      'webui_prefs', () => fileIs(PREFS, body));
+    if (!r.ok) noteErr('webui_prefs: not saved (' + r.err + '): the choice may be lost when the WebUI is opened again');
+  }
+  // At start, after the first data: the file wins over the browser storage (which may have been wiped). A file that does
+  // not exist yet is written from what the browser storage holds, so nothing chosen before is lost.
+  function syncPrefs() {
+    const f = state.prefs || {};
+    if (!f.lang && !f.theme && !f.channel) { bg(savePrefs()); return; }
+    let changed = false;
+    if (f.lang && f.lang !== I.getMode()) { I.setMode(f.lang); changed = true; }
+    if (f.theme && f.theme !== (document.documentElement.getAttribute('data-theme') || 'system')) applyTheme(f.theme);
+    if (f.channel && UPD_CHANNELS.includes(f.channel) && f.channel !== updChannel()) lsSet(UPD_KEY, f.channel);
+    if (changed) applyStaticI18n();
   }
 
   function applyStaticI18n() {
@@ -2881,6 +3209,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         applyStaticI18n();
         render();
         toast(t('toast.langUpdated'));
+        bg(savePrefs());
       });
       langGrid.appendChild(b);
     });
@@ -2897,6 +3226,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         themeGrid.querySelectorAll('.theme-opt').forEach((x) => x.classList.remove('active'));
         b.classList.add('active');
         toast(t('toast.themeUpdated'));
+        bg(savePrefs());
       });
       themeGrid.appendChild(b);
     });
@@ -3016,15 +3346,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const content = TABS.find((x) => x[0] === active)[1]();
     // Locked until OMK has started once (just installed, reboot pending) or while it is not installed:
     // everything that edits OMK is greyed out and inert. The status cards and Settings stay usable.
-    if (isLocked() && active !== 'settings' && active !== 'integrity' && active !== 'health') {
+    const lockedByConflict = !isLocked() && conflictLocked();
+    if ((isLocked() || lockedByConflict) && active !== 'settings' && active !== 'integrity' && active !== 'health') {
       if (content.classList.contains('card')) greyOut(content);
       else Array.from(content.children).forEach((ch) => { if (!ch.classList.contains('keep-active')) greyOut(ch); });
-      if (active !== 'main') {
+      if (active !== 'main' && lockedByConflict) {
+        main.appendChild(h('div', { class: 'card lock-note conflict-lock' }, h('p', { class: 'note' }, t('lock.conflict')),
+          h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('health') }, t('conflict.toHealth')))));
+      } else if (active !== 'main') {
         main.appendChild(h('div', { class: 'card lock-note' }, h('p', { class: 'note' }, t(state.omk.status === 'restart' ? 'lock.restart' : 'lock.missing')),
           state.omk.status === 'restart' ? h('div', { class: 'actions' }, confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); })) : null));
       }
     }
     main.appendChild(content);
+    maybeExpPopup();
     const on = nav.querySelector('.on');
     if (on && on.scrollIntoView) { try { on.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* ignore */ } }
   }
@@ -3041,6 +3376,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const boot = document.getElementById('boot');
       if (boot && boot.parentNode) boot.parentNode.removeChild(boot);
     }
+    syncPrefs();
     render();
     perfMark('first screen drawn', performance.now());
     // The rest loads while the page is already open (spinner at the bottom right), then the page is redrawn once.

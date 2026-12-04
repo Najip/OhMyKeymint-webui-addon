@@ -76,7 +76,7 @@ chk "started from the WebUI -> never asked, nothing changed" 'echo "$OUT" | grep
 
 reset; inj tricky_store "Tricky Store"
 OUT=$(run fork 0 "up")
-chk "a fork of OMK is installed -> no automatic replace question" '! echo "$OUT" | grep -q "Replace it" && echo "$OUT" | grep -q "TEE_ACT=none"'
+chk "a fork of OMK is installed -> treated as OMK: asked to switch the other off, never to replace" '! echo "$OUT" | grep -q "Replace it" && echo "$OUT" | grep -q "Switch the other one off" && echo "$OUT" | grep -q "TEE_ACT=disable"'
 
 # --- OMK is installed right after: no "where" question, no unlink; the link comes from tee_setup.sh afterwards
 reset; rm -f "$T/adb/omk_control/link_omk"; rm -rf "$M/oh_my_keymint"

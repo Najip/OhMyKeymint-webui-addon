@@ -16,9 +16,15 @@ mod playintegrityfix "Play Integrity Fix [INJECT]" KOWX712
 mod playintegrityfork "Play Integrity Fork" osm0sis
 mod tricky_store "Tricky Store" 5ec1cff
 ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
-chk "11 rows" '[ "$(printf "%s\n" "$ROWS" | wc -l)" -eq 11 ]'
+chk "12 rows" '[ "$(printf "%s\n" "$ROWS" | wc -l)" -eq 12 ]'
 chk "injector row: bad, HC-08, tee-off with id=name" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|bad|HC-08|inj.bad|tee-off|tricky_store=Tricky Store|"'
 chk "PIF row: bad, HC-11, pif-pick with both" 'printf "%s\n" "$ROWS" | grep "^@@ROW|bad|HC-11|pif.multi|pif-pick|" | grep -q "playintegrityfix=" '
+chk "config row: an empty injector.toml is accepted" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|ok|-|guard.ok|"'
+printf 'version = 1\nscoop = []\n[main]\nenabled = true\nattestation_generation_delay_ms = 0\n' > "$T/cfg/injector.toml"
+G12=$(HC_ROWS=1 HC_ONLY=12 sh "$H" 2>/dev/null | grep '^@@ROW|')
+chk "config row: a fork leftover -> bad, HC-13, guard-fix naming it" 'printf "%s\n" "$G12" | grep -q "^@@ROW|bad|HC-13|guard.bad|guard-fix|main.attestation_generation_delay_ms|"'
+chk "fix guard-fix: removed, then the row passes" 'sh "$H" fix guard-fix | grep -q "^FIX=ok" && ! grep -q delay_ms "$T/cfg/injector.toml" && HC_ROWS=1 HC_ONLY=12 sh "$H" 2>/dev/null | grep -q "|guard.ok|"'
+: > "$T/cfg/injector.toml"
 chk "rows only with HC_ROWS" '! sh "$H" 2>/dev/null | grep -q "^@@ROW"'
 chk "fix: OMK is never switched off" 'sh "$H" fix tee-off oh_my_keymint | grep -q "^FIX=bad id" && [ ! -e "$M/oh_my_keymint/disable" ]'
 chk "fix: no paths as ids" 'sh "$H" fix tee-off "../x" | grep -q "^FIX=bad id"'
@@ -28,7 +34,15 @@ chk "fix: keep must be an enabled provider" 'sh "$H" fix pif-keep oh_my_keymint 
 chk "changes listed" 'grep -qx "off tricky_store" "$T/adb/omk_control/health_changes" && grep -qx "off playintegrityfix" "$T/adb/omk_control/health_changes"'
 ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
 chk "after the fixes: injector and PIF rows pass" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|ok|-|inj.ok|" && printf "%s\n" "$ROWS" | grep -q "^@@ROW|ok|-|pif.ok|"'
-chk "undo switches them back on" 'sh "$H" fix undo | grep -q "^FIX_COUNT=2" && [ ! -e "$M/tricky_store/disable" ] && [ ! -e "$M/playintegrityfix/disable" ]'
+# keybox module: same row and fix as another injector (the WebUI's startup check sends you here)
+mod yuri_kb "Yuri Keybox Manager" someone
+ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
+chk "keybox module: injector row bad, tee-off offers it" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|bad|HC-08|inj.bad|tee-off|yuri_kb=Yuri Keybox Manager|"'
+chk "fix: switch the keybox module off" 'sh "$H" fix tee-off yuri_kb | grep -q "^FIX=ok" && [ -e "$M/yuri_kb/disable" ] && grep -qx "off yuri_kb" "$T/adb/omk_control/health_changes"'
+ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
+chk "after that: injector row passes again" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|ok|-|inj.ok|"'
+chk "undo switches them back on" 'sh "$H" fix undo | grep -q "^FIX_COUNT=3" && [ ! -e "$M/tricky_store/disable" ] && [ ! -e "$M/playintegrityfix/disable" ] && [ ! -e "$M/yuri_kb/disable" ]'
+rm -rf "$M/yuri_kb"
 chk "undo leaves no changes" '[ ! -s "$T/adb/omk_control/health_changes" ]'
 : > "$M/oh_my_keymint/disable"
 chk "OMK off: row says so with omk-on" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|bad|HC-02|run.disabled|omk-on|"'
@@ -49,6 +63,6 @@ printf '#!/bin/sh\necho ZYGISK_BACKEND=ReZygisk\necho KEYBOX_PATH=/x\necho IS_RK
 chk "RKP asks for a reboot itself: pending row" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|info|-|rkp.pending|reboot|"'
 chk "HC_ONLY: just that row" '[ "$(HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 1 ] && HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -q "|pif\."'
 rm -rf "$M/oh_my_keymint"
-chk "OMK missing: still 11 rows (service row says not installed)" '[ "$(HC_ROWS=1 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 11 ] && HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "|run.na|"'
+chk "OMK missing: still 12 rows (service row says not installed)" '[ "$(HC_ROWS=1 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 12 ] && HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "|run.na|"'
 rm -rf "$T"
 [ $fail = 0 ] && echo "health fixes ok" || { echo "health fixes FAILED"; exit 1; }

@@ -1,9 +1,9 @@
 #!/system/bin/sh
 # Health check of the Oh My Keymint setup (not a Play Integrity check): the Health check button on the Main tab of the
 # WebUI runs it (and the Action button on the module card, in builds that have it: extras/action.sh).
-# Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 11 tests.
+# Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 12 tests.
 # HC_CANCEL=<file>: stop before the next test once that file exists.
-# HC_ONLY=<n>: only test n (1-11).
+# HC_ONLY=<n>: only test n (1-12).
 # HC_ROWS=1: also print one machine line per test for the Health card on the Main tab:
 #   @@ROW|<ok|warn|bad|info>|<code or ->|<key>|<fix or ->|<arg>|<text>
 #   key: which result (the WebUI shows its own translated text for it), fix: what its button does, arg: names/ids for it.
@@ -14,6 +14,8 @@
 #   fix pif-keep ID      keep this Play Integrity provider on, switch off the other enabled ones
 #   fix rkp-apply        RKP-Mfr-Auto-Match's Hot Apply: it reads the keybox again and applies its manufacturer
 #   fix rkp-sync         the same, after every keybox change in the WebUI (FIX=skip when RKP is not there or off)
+#   fix guard-fix        remove the settings the original OMK rejects from injector.toml (omk_guard.sh; backup first,
+#                        then OMK's injector, Play Store and Play services restart)
 #   fix undo             switch back on what these fixes switched off (until the reboot; then they are in effect)
 # "Switch off" is the module manager's own toggle (an empty "disable" file). What a fix changed is listed in
 # CHANGES ("off <id>" / "on <id>" lines) for Undo and for the "changes need a reboot" bar; service.sh empties it at boot.
@@ -80,6 +82,10 @@ if [ "$1" = fix ]; then
       r=$(rkp_run --hot-apply 2>&1); rc=$?
       echo "FIX_MSG=$(printf '%s' "$r" | tail -n 1)"
       if [ "$rc" = 0 ]; then echo "FIX=ok"; else echo "FIX=failed: $(printf '%s' "$r" | tail -n 1)"; exit 1; fi ;;
+    guard-fix)
+      r=$(sh "$D/omk_guard.sh" fix 2>&1)
+      case "$r" in *GUARD_RESULT=ok*) echo "FIX_MSG=$(printf '%s\n' "$r" | sed -n 's/^GUARD_FIXED=//p')"; echo "FIX=ok" ;;
+        *) echo "FIX=failed: $(printf '%s\n' "$r" | sed -n 's/^GUARD_RESULT=//p')"; exit 1 ;; esac ;;
     rkp-sync)
       rkp_on || { echo "FIX=skip"; exit 0; }
       r=$(rkp_run --hot-apply 2>&1) && { echo "FIX_MSG=$(printf '%s' "$r" | tail -n 1)"; echo "FIX=ok"; } || { echo "FIX=failed"; exit 1; } ;;
@@ -145,8 +151,9 @@ st=$(kv OMK_STATE "$OMK"); status=$(kv OMK_STATUS "$OMK"); reason=$(kv OMK_REASO
 if want 1; then
 case "$st" in
   ok)         R omk.ok - "$(clean "$ver")"; ok "OhMyKeymint $ver is installed (original by qwq233)" ;;
-  unverified) R omk.unverified - "$(clean "$ver")"; wrn "OhMyKeymint $ver is installed, but it has no update link to check it is the original" ;;
-  fork)       R omk.fork - "$(clean "$ver")"; wrn "An OhMyKeymint fork is installed ($ver); this addon is made for the original" ;;
+  # a fork (or an unverifiable OMK) is a variant of OMK, not a problem: information only
+  unverified) R omk.unverified - "$(clean "$ver")"; info "OhMyKeymint $ver is installed, but it has no update link to check it is the original" ;;
+  fork)       R omk.fork - "$(clean "$ver")"; info "An OhMyKeymint fork is installed ($ver): fine to use; this addon is made for the original" ;;
   *)          R omk.missing omk-install; bad HC-01 "OhMyKeymint is not installed (install it from the Main tab)" ;;
 esac
 
@@ -197,14 +204,15 @@ PACE_NEXT=2.5   # the StrongBox line is long: more time to read it before the ne
 
 fi
 
-# 6. only one keystore injector
+# 6. only one keystore injector: no other engine and no keybox module switched on (the same list as the WebUI's startup
+#    check, which locks editing while any is on and sends you here to switch them off)
 if want 6; then
 SCAN=$(sh "$D/tee_setup.sh" scan 2>/dev/null)
-others=$(printf '%s\n' "$SCAN" | sed -n 's/^TEE_OTHER=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+others=$(printf '%s\n' "$SCAN" | sed -n -e 's/^TEE_OTHER=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' -e 's/^TEE_KB=[^|]*|\([^|]*\)|[^|]*|1$/\1/p' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
 # id=name;id=name for the "Switch off" buttons
-oarg=$(printf '%s\n' "$SCAN" | sed -n 's/^TEE_OTHER=\([^|]*\)|\([^|]*\)|[^|]*|1$/\1 \2/p' | while read -r i n; do printf '%s=%s;' "$i" "$(clean "$n")"; done)
-if [ -n "$others" ]; then R inj.bad tee-off "${oarg%;}"; bad HC-08 "Another keystore injector is switched on: $others (switch it off on the Main tab)"
-else R inj.ok; ok "No other keystore injector is switched on"; fi
+oarg=$(printf '%s\n' "$SCAN" | sed -n -e 's/^TEE_OTHER=\([^|]*\)|\([^|]*\)|[^|]*|1$/\1 \2/p' -e 's/^TEE_KB=\([^|]*\)|\([^|]*\)|[^|]*|1$/\1 \2/p' | while read -r i n; do printf '%s=%s;' "$i" "$(clean "$n")"; done)
+if [ -n "$others" ]; then R inj.bad tee-off "${oarg%;}"; bad HC-08 "Another keystore injector or keybox module is switched on: $others (switch it off in the WebUI Health check)"
+else R inj.ok; ok "No other keystore injector or keybox module is switched on"; fi
 
 fi
 
@@ -246,7 +254,7 @@ if want 10; then
 # WebUI button); either one counts.
 web=webroot; [ -f "$D/webroot/index.html" ] || { [ -f "$D/webui/index.html" ] && web=webui; }
 missing=""
-for f in $web/index.html $web/app.js omk_check.sh link.sh status.sh tee_setup.sh selfupdate.sh; do [ -e "$D/$f" ] || missing="$missing $f"; done
+for f in $web/index.html $web/app.js omk_check.sh omk_guard.sh link.sh status.sh tee_setup.sh selfupdate.sh; do [ -e "$D/$f" ] || missing="$missing $f"; done
 if [ -z "$missing" ]; then R files.ok; ok "Module files are complete"; else R files.bad updates "$(clean "$missing")"; bad HC-10 "Module files missing:$missing (flash the zip again)"; fi
 
 fi
@@ -254,7 +262,7 @@ fi
 # 11. recommended pair: RKP-Mfr-Auto-Match, and when it is there, what it reports (its own --status)
 if want 11; then
 case "$(kv MFR_STATE "$OMK")" in
-  installed)
+  installed|disabled|error)
     mv=$(kv MFR_VERSION "$OMK")
     RS=""; rkp_on && RS=$(rkp_run --status 2>/dev/null)
     applied=$(head -n 1 "$RKP_APPLIED" 2>/dev/null); mism=$(kv PROP_MISMATCH "$RS")
@@ -278,6 +286,20 @@ case "$(kv MFR_STATE "$OMK")" in
   *)         R rkp.missing rkp-install; info "RKP-Mfr-Auto-Match is not installed (optional, recommended): it makes the manufacturer the apps see match your keybox" ;;
 esac
 
+fi
+
+# 12. OMK accepts its injector.toml: one setting the original OMK does not document makes it reject the whole file, and
+#     then no app goes through OMK (real attestation: detectors see an unlocked bootloader, Play Integrity BASIC only)
+if want 12; then
+G=$(sh "$D/omk_guard.sh" check 2>/dev/null)
+case "$(kv GUARD_STATE "$G")" in
+  ok)       R guard.ok; ok "OhMyKeymint accepts injector.toml (only settings it documents)" ;;
+  fixable)  u=$(kv GUARD_UNKNOWN "$G")
+            R guard.bad guard-fix "$(clean "$u")"; bad HC-13 "OhMyKeymint rejects injector.toml, so no app goes through it: unknown setting(s) $u (left by a fork?)" ;;
+  fork)     R guard.fork; info "An OhMyKeymint fork: its own injector.toml settings are not checked" ;;
+  noconfig) R guard.na; info "No injector.toml yet (OhMyKeymint creates it on its first start)" ;;
+  *)        R guard.na; info "Not checked: OhMyKeymint is not installed" ;;
+esac
 fi
 
 pace

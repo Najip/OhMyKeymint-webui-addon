@@ -41,7 +41,7 @@ echo "<Keybox>" > "$T/cfg/keybox.xml"; : > "$M/oh_my_keymint/disable"; rm -f "$M
 OUT=$(PATH=/usr/bin:/bin sh "$M/omk_control/action.sh" 2>&1)
 chk "broken: OMK switched off" 'echo "$OUT" | grep -q "^❌ OhMyKeymint is switched off in the module manager \[HC-02\]"'
 chk "broken: incomplete keybox" 'echo "$OUT" | grep -q "^❌ TEE keybox file looks incomplete"'
-chk "broken: other injector named" 'echo "$OUT" | grep -q "^❌ Another keystore injector is switched on: Tricky Store"'
+chk "broken: other injector named" 'echo "$OUT" | grep -q "^❌ Another keystore injector or keybox module is switched on: Tricky Store"'
 chk "broken: counts failures" 'echo "$OUT" | grep -qE "[1-9] failed" && echo "$OUT" | grep -q "HC-02: https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-happens-if-i-disable-or-uninstall-omk"'
 chk "no OMK at all" 'rm -rf "$M/oh_my_keymint"; sh "$M/omk_control/action.sh" 2>&1 | grep -q "^❌ OhMyKeymint is not installed"'
 # the WebUI's Health check button runs healthcheck.sh directly

@@ -36,8 +36,6 @@ case "$(omk STATUS)" in
   error)
     case "$(omk REASON)" in
       noconfig) ui_print "- ⚠️ Error: OhMyKeymint is running but its config.toml cannot be read" ;;
-      fork)       ui_print "- ⚠️ Error: a fork of OhMyKeymint is installed (author: $(omk AUTHOR)); only the original by James Clef (qwq233) is supported" ;;
-      unverified) ui_print "- ⚠️ Error: could not verify the installed OhMyKeymint is the original (no update link in its module.prop)" ;;
     esac ;;
   *)        ui_print "- 🔍 No OMK found" ;;
 esac
@@ -48,8 +46,10 @@ case "$(omk STATE)" in
   ok) : ;;
   missing)
     ui_print "- The original OhMyKeymint (James Clef, qwq233) is not installed. This WebUI is installed anyway and stays greyed out until it is." ;;
+  fork)
+    ui_print "- ℹ️ A fork of OhMyKeymint is installed (author: $(omk AUTHOR)). Fine to use: this WebUI is made for the original, so settings only the fork has are not shown. A WebUI the fork brings itself stays on its card." ;;
   *)
-    ui_print "- Only the original OhMyKeymint (James Clef, qwq233) is supported. This WebUI is installed anyway but will not edit that module." ;;
+    ui_print "- ℹ️ The installed OhMyKeymint has no update link, so it cannot be checked to be the original. It is treated like OMK." ;;
 esac
 [ "$(omk STATUS)" = "restart" ] && ui_print "- The WebUI is ready now and can save once OMK has created its config"
 
@@ -83,6 +83,8 @@ fi
 # Recommended pair (information only, never blocks the install).
 case "$(mfr STATE)" in
   installed|pending) ui_print "- 🟢 RKP-Mfr-Auto-Match $(mfr VERSION) is installed (recommended)" ;;
+  disabled)          ui_print "- ⏸️ RKP-Mfr-Auto-Match $(mfr VERSION) is installed but switched off (switch it on in your module manager to connect them)" ;;
+  error)             ui_print "- ⚠️ RKP-Mfr-Auto-Match $(mfr VERSION) is installed but not working ($(mfr ERROR)); see the WebUI's Main tab" ;;
   *)                 ui_print "- 🟡 Recommended: RKP-Mfr-Auto-Match is not installed: https://github.com/Najip/RKP-Mfr-Auto-Match/releases/latest" ;;
 esac
 
@@ -138,7 +140,8 @@ if [ -f "$OMK_TMP/tee_setup.sh" ]; then
     [ "$(printf '%s\n' "$TEE_INFO" | sed -n 's/^TEE_TA=//p')" = 1 ] && ui_print " Tricky Addon needs Tricky Store, so it is switched off with it (not removed)."
     if [ "$AUTO" = 1 ]; then
       ui_print " Started from the WebUI: nothing is changed here."
-    elif [ "$(omk STATE)" = "ok" ] && [ "$(omk DISABLED)" = 0 ]; then
+    elif [ "$(omk STATE)" != "missing" ] && [ "$(omk DISABLED)" = 0 ]; then
+      # the original or a fork of it: either way OMK is the engine to keep
       ui_print " OhMyKeymint is installed. Switch the other one off?"
       ui_print " (disabled only, not removed)"
       ui_print " "
@@ -193,6 +196,13 @@ CARD_FREE=0
 if [ ! -e "$OMK_W" ] && [ ! -L "$OMK_W" ]; then
   CARD_FREE=1
 fi
+# OhMyKeymint brings its own WebUI (a real webroot folder with index.html, as some forks do), or an older version of this
+# module put it aside: its card keeps it, this WebUI stays on its own card (link.sh never takes it over)
+OMK_OWN=0
+if { [ -d "$OMK_W" ] && [ ! -L "$OMK_W" ] && [ -f "$OMK_W/index.html" ]; } || \
+   { [ "$(cat "$HOME_DIR/link/orig_kind" 2>/dev/null)" = dir ] && [ -f "$HOME_DIR/link/orig_dir/index.html" ]; }; then
+  OMK_OWN=1
+fi
 ui_print " "
 ui_print "*********************************************************"
 if [ "$TEE_ACT" = replace ] && [ "$LINK_WANT" != 0 ]; then
@@ -203,6 +213,10 @@ if [ "$TEE_ACT" = replace ] && [ "$LINK_WANT" != 0 ]; then
   ui_print " OhMyKeymint itself is installed as released (nothing in it"
   ui_print " is modified) and keeps updating from qwq233."
   ui_print " (change it on the Main tab)"
+elif [ "$OMK_OWN" = 1 ]; then
+  LINK_ACT=own
+  ui_print " WebUI: OhMyKeymint brings its own WebUI, so its card"
+  ui_print " keeps it. This one stays on this module's own card."
 elif [ "$LINK_WANT" = 1 ]; then
   LINK_ACT=link
   ui_print " WebUI: staying linked on the OhMyKeymint card"
@@ -264,6 +278,8 @@ else
   cp -f "$MODPATH/healthcheck.sh" "$LIVE_DIR/healthcheck.sh"
   cp -f "$MODPATH/crosswebui.sh" "$LIVE_DIR/crosswebui.sh"
   cp -f "$MODPATH/sbhide.sh" "$LIVE_DIR/sbhide.sh" && chmod 0755 "$LIVE_DIR/sbhide.sh"
+  cp -f "$MODPATH/diag.sh" "$LIVE_DIR/diag.sh"
+  cp -f "$MODPATH/omk_guard.sh" "$LIVE_DIR/omk_guard.sh"
   # The Action button is in the zip only when built with it on; otherwise drop the old copy so the button goes away.
   if [ -f "$MODPATH/action.sh" ]; then cp -f "$MODPATH/action.sh" "$LIVE_DIR/action.sh"; else rm -f "$LIVE_DIR/action.sh"; fi
   # Our own HTTPS downloader (scripts use it for every GitHub download; stock Android has no curl or wget).
@@ -304,8 +320,24 @@ if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
     esac
   elif [ "$LINK_ACT" = later ]; then
     :  # tee_setup.sh links it right after OhMyKeymint is installed
+  elif [ "$LINK_ACT" = own ]; then
+    # gives OMK's own WebUI back if it was put aside; the earlier wish to link is kept. Nothing chosen yet: link once the
+    # card is free (after a switch to the original OMK, which has no WebUI of its own)
+    [ -n "$LINK_WANT" ] || { mkdir -p "$HOME_DIR" && : > "$HOME_DIR/link_when_free"; }
+    sh "$LIVE_DIR/link.sh" sync >/dev/null 2>&1
   else
     sh "$LIVE_DIR/link.sh" off >/dev/null 2>&1
+  fi
+fi
+
+# Settings the original OMK rejects in injector.toml (left by a fork): it then routes no app at all. Fixed here too,
+# not only at boot; only for the original OMK (a fork's file is never touched), with a backup in Tools > Backups.
+if [ -f "$MODPATH/omk_guard.sh" ]; then
+  GF=$(sh "$MODPATH/omk_guard.sh" fix 2>/dev/null | sed -n 's/^GUARD_FIXED=//p')
+  if [ -n "$GF" ]; then
+    ui_print "- Removed settings OhMyKeymint rejects from injector.toml (left by a fork?):"
+    ui_print "  $GF"
+    ui_print "  OhMyKeymint routes apps again (a backup is in Tools > Backups)."
   fi
 fi
 

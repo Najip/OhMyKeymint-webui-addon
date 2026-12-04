@@ -131,5 +131,17 @@ rel "https://github.com/qwq233/OhMyKeymint/releases/download/v9/a.zip"
 chk "rkp: another repository's url is refused" '[ "$(W "$T/rkp.zip" 0 rkp)" = badurl ]'
 chk "omk fetch still refuses the RKP zip" '[ "$(W "$T/rkp.zip" 0 fetch)" = badzip ]'
 
+# --- keybox modules: listed as TEE_KB (not injectors), switched off only when named
+KX="$T/kx"; mkdir -p "$KX/modules"
+kmod() { mkdir -p "$KX/modules/$1"; printf 'id=%s\nname=%s\nversion=v1\n' "$1" "$2" > "$KX/modules/$1/module.prop"; }
+kmod yuri_kb "Yuri Keybox Manager"; kmod keybox_x "Something"; kmod rkp_mfr_auto "RKP-Mfr-Auto-Match keybox matcher"; kmod omk_control "OMK WebUI keybox"; kmod plain "Plain Module"
+KR=$(OMK_TEST_ADB="$KX" sh module/tee_setup.sh scan)
+chk "keybox modules by name or id are TEE_KB" 'printf "%s\n" "$KR" | grep -q "^TEE_KB=yuri_kb|Yuri Keybox Manager|v1|1$" && printf "%s\n" "$KR" | grep -q "^TEE_KB=keybox_x|"'
+chk "... never TEE_OTHER, never RKP-Mfr-Auto-Match, this module or unrelated ones" '! printf "%s\n" "$KR" | grep -q "^TEE_OTHER=" && ! printf "%s\n" "$KR" | grep -q "rkp_mfr_auto\|omk_control\|plain"'
+OMK_TEST_ADB="$KX" sh module/tee_setup.sh disable >/dev/null
+chk "disable without ids leaves keybox modules on" '[ ! -f "$KX/modules/yuri_kb/disable" ]'
+OMK_TEST_ADB="$KX" sh module/tee_setup.sh disable yuri_kb >/dev/null
+chk "a named keybox module is switched off, files stay" '[ -f "$KX/modules/yuri_kb/disable" ] && [ -f "$KX/modules/yuri_kb/module.prop" ]'
+
 rm -rf "$T"
 exit $fail

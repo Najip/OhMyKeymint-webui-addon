@@ -11,11 +11,11 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | [UPD-01 to UPD-09](#upd-01) | Updating this module (Settings > Updates) |
 | [INS-01 to INS-08](#ins-01) | Installing Oh My Keymint or RKP-Mfr-Auto-Match from the Main tab |
 | [LNK-01 to LNK-04](#lnk-01) | This WebUI on the Oh My Keymint card |
-| [CFG-01, CFG-02](#cfg-01) | Saving or restoring OMK's settings |
+| [CFG-01 to CFG-03](#cfg-01) | Saving or restoring OMK's settings |
 | [KBX-01 to KBX-06](#kbx-01) | Keyboxes |
 | [TGT-01](#tgt-01) | Closing changed apps (Targets tab) |
 | [DEV-01](#dev-01) | Developer option |
-| [HC-01 to HC-12](#hc-01) | Health card (Main tab, or the Action button when built with it) |
+| [HC-01 to HC-13](#hc-01) | Health card (Main tab, or the Action button when built with it) |
 
 ## Updates (UPD)
 
@@ -83,6 +83,8 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 ### LNK-03
 **Another WebUI is on the Oh My Keymint card and could not be moved aside.** Usually Tricky Addon's. Switch the link off and on again; if it stays, reboot and try again.
 
+When the Oh My Keymint module brings its own WebUI (some forks do, e.g. the ITxiao6666 variant), that WebUI is never moved aside: its card keeps it and this WebUI stays on its own card. That is on purpose, not an error. An older version of this addon that had taken it over gives it back when this WebUI opens or at the next boot.
+
 ### LNK-04
 **Linking failed.** Something refused to change the card (often a manager that was installing at the same time). Reboot and try again.
 
@@ -93,6 +95,9 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 
 ### CFG-02
 **A backup could not be restored.** The backup may have been removed. Open the Raw tab to check the current file, or save your settings again.
+
+### CFG-03
+**The Raw tab did not save injector.toml, because Oh My Keymint would reject it.** The original OMK accepts only the settings its [configuration guide](https://github.com/qwq233/OhMyKeymint/blob/master/docs/CONFIGURATION.md) lists. With any other setting it refuses the whole file and sends no app through it, so Play Integrity and attestation checks fail. The message names the settings to remove. Forks are not checked, because they may have settings of their own. See also [HC-13](#hc-13).
 
 ## Keyboxes (KBX)
 
@@ -166,7 +171,7 @@ More: [Oh My Keymint FAQ: What makes a keybox valid?](https://github.com/qwq233/
 More: [Oh My Keymint FAQ: What makes a keybox valid?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid) · [Android Keystore, StrongBox](https://developer.android.com/privacy-and-security/keystore)
 
 ### HC-08
-**Another keystore injector is switched on** (Tricky Store, TEESimulator, ...). Two injectors fight each other: switch the other one off on the Main tab and reboot.
+**Another keystore injector or keybox module is switched on** (Tricky Store, TEESimulator, a keybox manager, ...). Two injectors fight each other, and a keybox module hands its keybox to another engine. Only the original Oh My Keymint should be on: switch the others off with the fix button in the Health check (Undo is there too) and reboot. Until then, editing OMK's settings stays locked and the Main tab shows a red card.
 
 More: [Oh My Keymint FAQ: Can I use OMK with other root or KeyStore modules?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#can-i-use-omk-with-other-root-or-keystore-modules)
 
@@ -181,3 +186,10 @@ More: [Oh My Keymint FAQ: Can I use OMK with other root or KeyStore modules?](ht
 
 ### HC-12
 **A fix on the Health card did not work.** The message says why (for example, the module is gone, or it is one the card never switches off: Oh My Keymint, this addon, RKP-Mfr-Auto-Match). Switch it in your module manager instead, then press **Refresh**.
+
+### HC-13
+**Oh My Keymint rejects its injector.toml, so it sends no app through itself.** Play Integrity drops to BASIC and apps like Duck Detector see an unlocked bootloader. Usually this happens after switching from an OMK fork: the fork wrote settings that the original OMK does not know, and the original refuses the whole file. Rebooting does not help.
+
+Press **Remove unknown settings** on the Health card. It backs up the file to `/data/adb/omk_control/backup`, keeps only the settings OMK documents (your app list and switches stay), then restarts OMK's injector, Play Store and Play services. No reboot is needed. Then press **Check integrity**.
+
+The module also does this by itself at every boot and every install or update of this addon (only with the original OMK; forks are never touched, and config.toml is never changed). The log is `/data/adb/omk_control/guard.log`.
