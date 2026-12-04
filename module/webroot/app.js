@@ -38,6 +38,9 @@
   // Canary and pre-release builds open with a red "experimental build" popup. Once it is confirmed (I understand plus a
   // small sum) this file is written (it holds the version it was confirmed on) and the popup is not shown again.
   const EXP_ACK = HOME + '/experimental_ack';
+  // Language, theme and update channel. Kept in the browser storage for a fast start, and in this file too: some managers
+  // do not keep a WebUI's browser storage between openings, and then the choice was lost. The file wins at start.
+  const PREFS = HOME + '/webui_prefs';
   const AUTO_SH = '/data/adb/modules/omk_control/autotarget.sh';
 
   const THEME_KEY = 'omk_control_theme';
@@ -326,12 +329,13 @@
     const p = await shParts([
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
-      ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'],
+      ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'], ['prefs', 'cat ' + q(PREFS) + ' 2>/dev/null; true'],
       ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]);
     const g = (k) => p[k] || { ok: false, out: '' };
     state.telUser = kvOf(g('tel').out);
+    state.prefs = kvOf(g('prefs').out);
     state.expAck = String(g('exp').out || '').trim() === '1';
     {
       const u = String(g('upd').out || ''), i = u.indexOf('@@CACHE'), j = u.indexOf('@@LATER');
@@ -558,8 +562,10 @@
         tel.forEach((c) => { const v = String(c.getVal() || '').trim(); if (v) next[c.d.key] = v; else delete next[c.d.key]; });
         if (JSON.stringify(next) !== JSON.stringify(state.telUser || {})) {
           const lines = Object.keys(next).filter((k) => /^[a-z0-9]+$/.test(k) && /^[0-9A-Fa-f]{1,20}$/.test(next[k])).map((k) => k + '=' + next[k]);
-          await sh(lines.length ? "printf '%s\\n' " + lines.map(q).join(' ') + ' > ' + q(TEL_USER) + '; chmod 600 ' + q(TEL_USER) : 'rm -f ' + q(TEL_USER));
-          state.telUser = next;
+          const want = lines.join('\n');
+          const w = await confirmed(await sh(lines.length ? "printf '%s\\n' " + lines.map(q).join(' ') + ' > ' + q(TEL_USER) + '; chmod 600 ' + q(TEL_USER) : 'rm -f ' + q(TEL_USER)),
+            'telephony_user', async () => (lines.length ? fileIs(TEL_USER, want) : /^@@GONE@@$/m.test((await sh('[ ! -f ' + q(TEL_USER) + ' ] && echo @@GONE@@')).out || '')));
+          if (w.ok) state.telUser = next; else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
         }
       }
       toast(t(needReboot ? 'toast.savedReboot' : 'toast.saved', { n: changed }));
@@ -822,7 +828,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (off.length || on.length) {
         const cur = (await sh('cat ' + q(AUTO_SKIP) + ' 2>/dev/null')).out.split('\n').map((x) => x.trim()).filter((x) => T.PKG_RE.test(x));
         const skip = Array.from(new Set(cur.concat(off))).filter((p) => !on.includes(p));
-        await sh(skip.length ? "printf '%s\\n' " + skip.map(q).join(' ') + ' > ' + q(AUTO_SKIP) : 'rm -f ' + q(AUTO_SKIP));
+        // the new-app monitor reads this list: if it is not saved, it can put the apps switched off here back in
+        const want = skip.join('\n');
+        const w = await confirmed(await sh(skip.length ? "printf '%s\\n' " + skip.map(q).join(' ') + ' > ' + q(AUTO_SKIP) : 'rm -f ' + q(AUTO_SKIP)),
+          'auto_skip', async () => (skip.length ? fileIs(AUTO_SKIP, want) : /^@@GONE@@$/m.test((await sh('[ ! -f ' + q(AUTO_SKIP) + ' ] && echo @@GONE@@')).out || '')));
+        if (!w.ok) toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
       }
       baseline = JSON.stringify(list);
       refreshDirty();
@@ -1358,7 +1368,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const run = async (cmd, okMsg) => {
       const r = await sh('sh ' + q(LINK_SH) + ' ' + cmd);
       const res = (r.out.match(/^LINK_RESULT=(.*)$/m) || [])[1];
-      if (!r.ok || res !== 'ok') { toastErr(LNK_CODE[res] || 'LNK-04', t('link.failed', { why: res || r.err || '?' })); render(); return; }
+      // link.sh says how it went (LINK_RESULT): that counts, not the shell's exit code (which can be misreported)
+      if (res !== 'ok') { toastErr(LNK_CODE[res] || 'LNK-04', t('link.failed', { why: res || errOf(r) })); await loadAll(); render(); return; }
       toast(okMsg);
       await loadAll(); render();
     };
@@ -1831,7 +1842,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const sel = h('select', { 'aria-label': t('upd.channel') }, ...UPD_CHANNELS.map((c) => h('option', { value: c }, label(c))));
     sel.value = ch;
     sel.addEventListener('change', async () => {
-      try { localStorage.setItem(UPD_KEY, sel.value); } catch (e) { /* ignore */ }
+      lsSet(UPD_KEY, sel.value);
+      bg(savePrefs());
       await writeSelfNote();
       render();
     });
@@ -2098,7 +2110,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // "Later": the update is not shown on Main again until a newer one comes (the Settings card still offers it).
   async function putOff(key) {
     state.later = (state.later || []).filter((x) => x.split('|').slice(0, -1).join('|') !== key.split('|').slice(0, -1).join('|')).concat(key);
-    await sh('mkdir -p ' + q(HOME) + "; printf '%s\\n' " + state.later.map(q).join(' ') + ' > ' + q(UPD_LATER));
+    const want = state.later.join('\n');
+    const w = await confirmed(await sh('mkdir -p ' + q(HOME) + "; printf '%s\\n' " + state.later.map(q).join(' ') + ' > ' + q(UPD_LATER)),
+      'update_later', () => fileIs(UPD_LATER, want));
+    if (!w.ok) toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
     render();
   }
   // Update prompts at the top of Main: this WebUI (when the check found one for your channel) and Oh My Keymint.
@@ -2561,8 +2576,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (!nn) { toast(t('keybox.nameInvalid'), true); return; }
           if (nn === it.name) { renameRow.style.display = 'none'; return; }
           if (items.some((x) => x.name === nn)) { toast(t('keybox.nameExists'), true); return; }
-          const r = await sh('mv ' + q(DIR[slotId] + '/' + it.name) + ' ' + q(DIR[slotId] + '/' + nn));
-          if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) })); return; }
+          const r = await shSaved('mv ' + q(DIR[slotId] + '/' + it.name) + ' ' + q(DIR[slotId] + '/' + nn), 'keybox rename',
+            '[ -f ' + q(DIR[slotId] + '/' + nn) + ' ] && [ ! -f ' + q(DIR[slotId] + '/' + it.name) + ' ]');
+          if (!r.ok) { toastErr('KBX-04', t('keybox.renameFailed', { err: r.err })); return; }
           loadLib();
         } }, t('btn.save')));
         box.appendChild(h('div', { class: 'kb-item' },
@@ -2573,8 +2589,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
             h('button', { class: 'btn small', onclick: () => { detail.textContent = ''; if (!detail.dataset.open) { detail.appendChild(inspectBody(it.info)); detail.dataset.open = '1'; } else delete detail.dataset.open; } }, t('keybox.inspect')),
             h('button', { class: 'btn small', onclick: () => { renameRow.style.display = renameRow.style.display === 'none' ? '' : 'none'; } }, t('keybox.rename')),
             confirmBtn(t('keybox.delete'), 'btn small', async () => {
-              const r = await sh('rm -f ' + q(DIR[slotId] + '/' + it.name));
-              if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) })); return; }
+              const r = await shSaved('rm -f ' + q(DIR[slotId] + '/' + it.name), 'keybox delete', '[ ! -f ' + q(DIR[slotId] + '/' + it.name) + ' ]');
+              if (!r.ok) { toastErr('KBX-04', t('keybox.deleteFailed', { err: r.err })); return; }
               loadLib();
             })),
           renameRow, detail));
@@ -2790,13 +2806,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(h('p', { class: 'note warn' }, t('raw.warn')));
     const sel = h('select', {}, h('option', { value: 'cfg' }, 'config.toml'), h('option', { value: 'inj' }, 'injector.toml'));
     const ta = h('textarea', { rows: '18', class: 'mono', spellcheck: 'false', autocapitalize: 'off' });
-    const load = () => { ta.value = sel.value === 'cfg' ? state.cfg : state.inj; };
+    // the file as it is now (OMK or another tab may have changed it since the WebUI opened)
+    const load = async () => {
+      const k = sel.value;
+      ta.value = state[k];
+      const f = await readFile(k === 'cfg' ? CFG : INJ);
+      if (f.ok && f.text.trim() && sel.value === k) { state[k] = f.text; ta.value = f.text; }
+    };
     sel.addEventListener('change', load); load();
     const save = confirmBtn(t('btn.saveFile'), 'btn primary', async () => {
       const k = sel.value, path = k === 'cfg' ? CFG : INJ;
-      const r = await writeFile(path, ta.value.replace(/\r\n/g, '\n'));
+      const text = ta.value.replace(/\r\n/g, '\n');
+      const r = await writeFile(path, text);
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
-      state[k] = ta.value; toast(t('toast.saveFileDone'));
+      state[k] = text; toast(t('toast.saveFileDone'));
     });
     wrap.appendChild(sel); wrap.appendChild(h('div', { style: 'height:8px' })); wrap.appendChild(ta);
     wrap.appendChild(h('div', { class: 'actions' }, save));
@@ -2861,6 +2884,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return chosen;
   }
 
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage can be unavailable */ } };
+  // Write all three choices to PREFS (checked by reading it back); a failure only costs the choice on the next opening.
+  async function savePrefs() {
+    const p = { lang: I.getMode(), theme: document.documentElement.getAttribute('data-theme') || 'system', channel: updChannel() };
+    state.prefs = p;
+    const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel;
+    const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + "; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(PREFS)),
+      'webui_prefs', () => fileIs(PREFS, body));
+    if (!r.ok) noteErr('webui_prefs: not saved (' + r.err + '): the choice may be lost when the WebUI is opened again');
+  }
+  // At start, after the first data: the file wins over the browser storage (which may have been wiped). A file that does
+  // not exist yet is written from what the browser storage holds, so nothing chosen before is lost.
+  function syncPrefs() {
+    const f = state.prefs || {};
+    if (!f.lang && !f.theme && !f.channel) { bg(savePrefs()); return; }
+    let changed = false;
+    if (f.lang && f.lang !== I.getMode()) { I.setMode(f.lang); changed = true; }
+    if (f.theme && f.theme !== (document.documentElement.getAttribute('data-theme') || 'system')) applyTheme(f.theme);
+    if (f.channel && UPD_CHANNELS.includes(f.channel) && f.channel !== updChannel()) lsSet(UPD_KEY, f.channel);
+    if (changed) applyStaticI18n();
+  }
+
   function applyStaticI18n() {
     document.title = t('app.title');
     document.querySelectorAll('[data-i18n]').forEach((n) => { n.textContent = t(n.getAttribute('data-i18n')); });
@@ -2879,6 +2925,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         applyStaticI18n();
         render();
         toast(t('toast.langUpdated'));
+        bg(savePrefs());
       });
       langGrid.appendChild(b);
     });
@@ -2895,6 +2942,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         themeGrid.querySelectorAll('.theme-opt').forEach((x) => x.classList.remove('active'));
         b.classList.add('active');
         toast(t('toast.themeUpdated'));
+        bg(savePrefs());
       });
       themeGrid.appendChild(b);
     });
@@ -3043,6 +3091,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const boot = document.getElementById('boot');
       if (boot && boot.parentNode) boot.parentNode.removeChild(boot);
     }
+    syncPrefs();
     render();
     perfMark('first screen drawn', performance.now());
     // The rest loads while the page is already open (spinner at the bottom right), then the page is redrawn once.
