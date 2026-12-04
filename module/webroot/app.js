@@ -1279,12 +1279,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function maybeExpPopup() {
     if (!isTestBuild() || state.expAck || expShown) return;
     if (expWin.wrap.style.display !== 'none' || updWin.wrap.style.display !== 'none') return;
-    // multiplication or division with small numbers (mostly 2-9, now and then 10), results 1 to 100, always whole:
-    // a × b, or (a × b) ÷ b (72 ÷ 8, 30 ÷ 5, ...)
+    // Easy sums (school grade 1-2): a × b with one-digit factors (now and then 10), so the answer is 100 at most;
+    // or a ÷ b where every number is 10 at most and the answer is whole (8 ÷ 2, 9 ÷ 3, 10 ÷ 5, ...).
     const pick = () => (Math.random() < 0.1 ? 10 : 2 + Math.floor(Math.random() * 8));
-    const x = pick(), y = pick();
+    const DIVS = [[4, 2], [6, 2], [8, 2], [10, 2], [6, 3], [9, 3], [8, 4], [10, 5]];
     const div = Math.random() < 0.5;
-    const a = div ? x * y : x, b = y, op = div ? '÷' : '×', want = div ? x : x * y;
+    const [a, b] = div ? DIVS[Math.floor(Math.random() * DIVS.length)] : [pick(), pick()];
+    const op = div ? '\u00F7' : '\u00D7', want = div ? a / b : a * b;
     const cb = h('input', { type: 'checkbox', id: 'expAck' });
     const ans = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', class: 'exp-math-in', 'aria-label': t('exp.math', { a, op, b }) });
     const go = h('button', { class: 'btn primary exp-go', disabled: 'disabled' }, t('exp.continue'));
