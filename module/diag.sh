@@ -71,9 +71,15 @@ run() {
   elif [ -L "$OM/webroot" ]; then echo "webroot: link -> $(readlink "$OM/webroot")"; else echo "webroot: none (as in the original)"; fi
   echo "files in /data/adb/omk:"; ls -la "$ADB/omk" 2>/dev/null | sed 's/^/  /'
   echo "files in $CFGDIR:"; ls -la "$CFGDIR" 2>/dev/null | sed 's/^/  /'
-  for f in "$ADB"/omk/*.log "$CFGDIR"/*.log; do
+  echo "crash_count: $(cat "$CFGDIR/crash_count" 2>/dev/null | tr '\n' ' ')"
+  # OMK writes its own log files (not to logcat): the newest ones in its logs folder
+  echo "OMK log folder:"; ls -lt "$CFGDIR/logs" 2>/dev/null | head -n 8 | sed 's/^/  /'
+  for f in $(ls -1t "$CFGDIR"/logs/* "$ADB"/omk/*.log "$CFGDIR"/*.log 2>/dev/null | head -n 2); do
     [ -f "$f" ] || continue
-    echo "--- last 40 lines of $f"; tail -n 40 "$f" | grep -v -i -E 'seed|secret|nonce|private'
+    echo "--- warnings and errors in $f (last 40)"
+    grep -i -E 'warn|error|fail|revok|invalid|keybox|attest|reject|denied|panic' "$f" 2>/dev/null | grep -v -i -E 'seed|secret|nonce|private' | tail -n 40
+    echo "--- last 40 lines of $f"
+    tail -n 40 "$f" | grep -v -i -E 'seed|secret|nonce|private'
   done
 
   sec "Running OMK processes"
