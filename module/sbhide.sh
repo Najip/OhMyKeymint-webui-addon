@@ -51,30 +51,47 @@ capture_originals(){
     done
   done
 }
+# Build the check-1 overlay ONLY: blank the StrongBox FEATURE line in permission/sysconfig files. The VINTF HAL
+# manifest (check 2) is NEVER touched here - masking it system-wide breaks early-boot VINTF and bootloops; check 2
+# is handled per-app by the Zygisk payload. We mount the files ourselves (mount_overlay) with the right SELinux
+# label, so skip_mount STAYS in place - we never rely on the manager's own module mount.
 stage_overlay(){
   capture_originals
+  rm -rf "$MODDIR/system"
   _made=0
   for _f in $(find "$ORIG" -type f -name '*.xml' 2>/dev/null); do
     _rel=${_f#"$ORIG"/}
-    if grep -q "$FEAT" "$_f" 2>/dev/null; then
-      mkdir -p "$MODDIR/system/${_rel%/*}"; grep -v "$FEAT" "$_f" > "$MODDIR/system/$_rel"; _made=$((_made+1))
-    elif grep -qi strongbox "$_f" 2>/dev/null; then
-      grep -i '<fqname>' "$_f" | grep -qvi strongbox && continue   # keep mixed keymint fragments
-      mkdir -p "$MODDIR/system/${_rel%/*}"; printf '<manifest version="1.0" type="device" />\n' > "$MODDIR/system/$_rel"; _made=$((_made+1))
-    fi
+    case "$_rel" in */etc/permissions/*|*/etc/sysconfig/*) ;; *) continue ;; esac   # check 1 files only, never vintf
+    grep -q "$FEAT" "$_f" 2>/dev/null || continue
+    mkdir -p "$MODDIR/system/${_rel%/*}"; grep -v "$FEAT" "$_f" > "$MODDIR/system/$_rel"; _made=$((_made+1))
   done
   if [ -d "$MODDIR/system" ]; then
-    find "$MODDIR/system" -type d -exec chmod 0755 {} + 2>/dev/null
     find "$MODDIR/system" -type f -exec chmod 0644 {} + 2>/dev/null
     chown -R 0:0 "$MODDIR/system" 2>/dev/null
   fi
-  rm -f "$MODDIR/skip_mount"      # the module must mount so the overlay is app-visible
   echo "$_made" > "$D/staged"
 }
 unstage_overlay(){
   rm -rf "$MODDIR/system"
-  : > "$MODDIR/skip_mount"        # back to a no-mount WebUI addon
   echo 0 > "$D/staged"
+}
+# Apply the check-1 overlay: bind each blanked permission file over the real one, with the ORIGINAL's SELinux label
+# and owner, before system_server reads them. Only the feature permission files (never vintf). From post-fs-data, so
+# system_server never sees the StrongBox feature. No-op unless Hide StrongBox and the overlay toggle are on.
+mount_overlay(){
+  [ "$(getc hide)" = 1 ] || return 0
+  [ "$(getc overlay)" != 0 ] || return 0
+  [ -d "$MODDIR/system" ] || return 0
+  _bb=
+  for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do [ -x "$_b" ] && _bb="$_b"; done
+  find "$MODDIR/system" -type f 2>/dev/null | while read -r _f; do
+    _t="/${_f#"$MODDIR"/system/}"
+    [ -f "$_t" ] || continue
+    mountpoint -q "$_t" 2>/dev/null && continue
+    chcon --reference="$_t" "$_f" 2>/dev/null
+    chown 0:0 "$_f" 2>/dev/null; chmod 0644 "$_f" 2>/dev/null
+    mount -o bind "$_f" "$_t" 2>/dev/null || { [ -n "$_bb" ] && "$_bb" mount -o bind "$_f" "$_t" 2>/dev/null; }
+  done
 }
 
 # ---- check 4: OMK mask flag + patched keymint in the override slot --------------------------------
@@ -182,12 +199,13 @@ case "$1" in
   killhal)  # from service.sh after boot
     [ "$(getc hide)" = 1 ] && [ "$(getc killhal)" != 0 ] && stop_hal
     ;;
+  mount-overlay) mount_overlay ;;   # from post-fs-data, before system_server reads the feature files (check 1)
   set) setc "$2" "$(printf '%s' "$3" | tr -cd '01')" ;;
   targets)    getc targets ;;
   settargets) setc targets "$(printf '%s' "$2" | tr -cd 'A-Za-z0-9._,')" ;;
   backup-config)  backup_config && echo "backed up" ;;
   restore-config) restore_config && echo "restored" || echo "no restore needed" ;;
   status) status ;;
-  *) echo "usage: sbhide.sh apply [keymint]|revert|reapply|killhal|set K V|targets|settargets CSV|backup-config|restore-config|status"; exit 2 ;;
+  *) echo "usage: sbhide.sh apply [keymint]|revert|reapply|killhal|mount-overlay|set K V|targets|settargets CSV|backup-config|restore-config|status"; exit 2 ;;
 esac
 exit 0
