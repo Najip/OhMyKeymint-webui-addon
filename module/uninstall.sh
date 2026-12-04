@@ -8,6 +8,10 @@ CFG="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 case "$0" in */*) SELF="${0%/*}" ;; *) SELF="." ;; esac
 [ -f "$SELF/link.sh" ] && sh "$SELF/link.sh" off >/dev/null 2>&1
 
+# A fork running again: its settings removed for the original OMK go back now (only when saved from that same fork).
+# Settings still owed then stay in /data/adb/omk_fork_settings, for this addon to offer when it is installed again.
+[ -f "$SELF/omk_guard.sh" ] && sh "$SELF/omk_guard.sh" uninstall >/dev/null 2>&1
+
 # Stop the new-app monitor first (its pid file lives in the folder removed below).
 P=$(cat "$ADB/omk_control/autotarget.pid" 2>/dev/null)
 if [ -n "$P" ] && tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q autotarget; then kill "$P" 2>/dev/null; fi

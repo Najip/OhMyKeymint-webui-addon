@@ -23,7 +23,8 @@ chk "config row: an empty injector.toml is accepted" 'printf "%s\n" "$ROWS" | gr
 printf 'version = 1\nscoop = []\n[main]\nenabled = true\nattestation_generation_delay_ms = 0\n' > "$T/cfg/injector.toml"
 G12=$(HC_ROWS=1 HC_ONLY=12 sh "$H" 2>/dev/null | grep '^@@ROW|')
 chk "config row: a fork leftover -> bad, HC-13, guard-fix naming it" 'printf "%s\n" "$G12" | grep -q "^@@ROW|bad|HC-13|guard.bad|guard-fix|main.attestation_generation_delay_ms|"'
-chk "fix guard-fix: removed, then the row passes" 'sh "$H" fix guard-fix | grep -q "^FIX=ok" && ! grep -q delay_ms "$T/cfg/injector.toml" && HC_ROWS=1 HC_ONLY=12 sh "$H" 2>/dev/null | grep -q "|guard.ok|"'
+chk "fix guard-fix: removed, then the row passes (fork settings kept, Forget offered)" 'sh "$H" fix guard-fix | grep -q "^FIX=ok" && ! grep -q delay_ms "$T/cfg/injector.toml" && HC_ROWS=1 HC_ONLY=12 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|guard.okKept|guard-forget|"'
+chk "fix guard-forget: deleted, plain ok row" 'sh "$H" fix guard-forget | grep -q "^FIX=ok" && HC_ROWS=1 HC_ONLY=12 sh "$H" 2>/dev/null | grep -q "|guard.ok|-|"'
 : > "$T/cfg/injector.toml"
 chk "rows only with HC_ROWS" '! sh "$H" 2>/dev/null | grep -q "^@@ROW"'
 chk "fix: OMK is never switched off" 'sh "$H" fix tee-off oh_my_keymint | grep -q "^FIX=bad id" && [ ! -e "$M/oh_my_keymint/disable" ]'

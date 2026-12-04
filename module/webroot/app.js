@@ -2042,7 +2042,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function hcButtons(r) {
     const b = [];
     const dis = (x) => { if (hcs.busy || teeUi.busy) x.disabled = true; return x; };
-    const actionable = r.state === 'bad' || r.state === 'warn' || ['rkp-install', 'pif'].includes(r.fix);
+    const actionable = r.state === 'bad' || r.state === 'warn' || ['rkp-install', 'pif', 'guard-restore', 'guard-forget'].includes(r.fix);
     if (!actionable || !r.fix) return b;
     switch (r.fix) {
       case 'omk-install': b.push(dis(confirmBtn(t('hc.fix.installOmk'), 'btn small primary', () => teeRun('replace', 'tee.done.replace').then(runHealth)))); break;
@@ -2056,6 +2056,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
       case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
       case 'guard-fix': b.push(dis(confirmBtn(t('hc.fix.guard'), 'btn small primary', () => hcFix('guard-fix', 'hc.done.guard', [12])))); break;
+      // a fork's own settings, kept when the original OMK removed them: back in (a fork running again), or deleted
+      case 'guard-restore': b.push(dis(confirmBtn(t('hc.fix.guardRestore'), 'btn small primary', () => hcFix('guard-restore', 'hc.done.guardRestore', [12]))));
+        // falls through: Forget too
+      case 'guard-forget': b.push(dis(confirmBtn(t('hc.fix.guardForget'), 'btn small', () => hcFix('guard-forget', 'hc.done.guardForget', [12])))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }

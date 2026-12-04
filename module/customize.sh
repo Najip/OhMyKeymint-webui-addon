@@ -330,14 +330,18 @@ if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
 fi
 
 # Settings the original OMK rejects in injector.toml (left by a fork): it then routes no app at all. Fixed here too,
-# not only at boot; only for the original OMK (a fork's file is never touched), with a backup in Tools > Backups.
+# not only at boot; only for the original OMK, with a backup in Tools > Backups, and the fork's settings kept for going
+# back. With a fork running, settings kept from that same fork go back in. See omk_guard.sh.
 if [ -f "$MODPATH/omk_guard.sh" ]; then
-  GF=$(sh "$MODPATH/omk_guard.sh" fix 2>/dev/null | sed -n 's/^GUARD_FIXED=//p')
+  GR=$(sh "$MODPATH/omk_guard.sh" auto 2>/dev/null)
+  GF=$(printf '%s\n' "$GR" | sed -n 's/^GUARD_FIXED=//p')
+  GB=$(printf '%s\n' "$GR" | sed -n 's/^GUARD_RESTORED=//p')
   if [ -n "$GF" ]; then
     ui_print "- Removed settings OhMyKeymint rejects from injector.toml (left by a fork?):"
     ui_print "  $GF"
-    ui_print "  OhMyKeymint routes apps again (a backup is in Tools > Backups)."
+    ui_print "  OhMyKeymint routes apps again. They are kept for going back to the fork."
   fi
+  [ -n "$GB" ] && { ui_print "- Put back your fork's own settings in injector.toml:"; ui_print "  $GB"; }
 fi
 
 # Apply the keystore injector choice

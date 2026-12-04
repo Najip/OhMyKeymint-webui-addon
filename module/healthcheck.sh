@@ -86,6 +86,10 @@ if [ "$1" = fix ]; then
       r=$(sh "$D/omk_guard.sh" fix 2>&1)
       case "$r" in *GUARD_RESULT=ok*) echo "FIX_MSG=$(printf '%s\n' "$r" | sed -n 's/^GUARD_FIXED=//p')"; echo "FIX=ok" ;;
         *) echo "FIX=failed: $(printf '%s\n' "$r" | sed -n 's/^GUARD_RESULT=//p')"; exit 1 ;; esac ;;
+    guard-restore)
+      r=$(sh "$D/omk_guard.sh" restore 2>&1)
+      case "$r" in *GUARD_RESULT=ok*) echo "FIX=ok" ;; *) echo "FIX=failed: $(printf '%s\n' "$r" | sed -n 's/^GUARD_RESULT=//p')"; exit 1 ;; esac ;;
+    guard-forget) sh "$D/omk_guard.sh" forget >/dev/null 2>&1; echo "FIX=ok" ;;
     rkp-sync)
       rkp_on || { echo "FIX=skip"; exit 0; }
       r=$(rkp_run --hot-apply 2>&1) && { echo "FIX_MSG=$(printf '%s' "$r" | tail -n 1)"; echo "FIX=ok"; } || { echo "FIX=failed"; exit 1; } ;;
@@ -292,11 +296,16 @@ fi
 #     then no app goes through OMK (real attestation: detectors see an unlocked bootloader, Play Integrity BASIC only)
 if want 12; then
 G=$(sh "$D/omk_guard.sh" check 2>/dev/null)
+# settings of a fork, kept since the original OMK removed them (omk_guard.sh), and from which fork
+owed=0; [ "$(kv GUARD_PENDING "$G")" = 1 ] && [ "$(kv GUARD_SAVED "$G")" -gt 0 ] 2>/dev/null && owed=1
+from=$(kv GUARD_SAVED_FROM "$G"); [ -n "$from" ] || from="a fork"
 case "$(kv GUARD_STATE "$G")" in
-  ok)       R guard.ok; ok "OhMyKeymint accepts injector.toml (only settings it documents)" ;;
+  ok)       if [ $owed = 1 ]; then R guard.okKept guard-forget "$(clean "$from")"; ok "OhMyKeymint accepts injector.toml; the settings of $from are kept for going back to it"
+            else R guard.ok; ok "OhMyKeymint accepts injector.toml (only settings it documents)"; fi ;;
   fixable)  u=$(kv GUARD_UNKNOWN "$G")
             R guard.bad guard-fix "$(clean "$u")"; bad HC-13 "OhMyKeymint rejects injector.toml, so no app goes through it: unknown setting(s) $u (left by a fork?)" ;;
-  fork)     R guard.fork; info "An OhMyKeymint fork: its own injector.toml settings are not checked" ;;
+  fork)     if [ $owed = 1 ]; then R guard.owed guard-restore "$(clean "$from")"; info "Settings kept from $from (removed for the original OMK) are not back in injector.toml: Restore, or Forget"
+            else R guard.fork; info "An OhMyKeymint fork: its own injector.toml settings are not checked"; fi ;;
   noconfig) R guard.na; info "No injector.toml yet (OhMyKeymint creates it on its first start)" ;;
   *)        R guard.na; info "Not checked: OhMyKeymint is not installed" ;;
 esac
