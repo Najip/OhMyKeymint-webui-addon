@@ -425,3 +425,8 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .sb-pickitem .text { min-width: 0; }
 .sb-pickitem .app-pkg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-pickitem small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .7; }
+
+/* Hide StrongBox — while the card scans the config: grey + lock the toggles, spinner in the title */
+.card-title .sb-scan { margin-left: 8px; vertical-align: middle; display: inline-block; }
+.sb-scanning .switch { opacity: .45; pointer-events: none; }
+.sb-scanning .sb-c2 .btn, .sb-scanning .sb-chip-x { opacity: .5; pointer-events: none; }

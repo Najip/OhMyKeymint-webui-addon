@@ -3057,6 +3057,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function strongboxCard() {
     const sw = h('input', { type: 'checkbox' });
     const applyBtn = h('button', { class: 'btn primary', disabled: 'disabled' }, t('sb.apply'));
+    const scanSpin = h('span', { class: 'mini-spin sb-scan', style: 'display:none', 'aria-hidden': 'true' });
     const gateHost = h('div');
     const reboot = confirmBtn(t('btn.rebootNow'), 'btn primary', () => sh('reboot'));
     const rebootRow = h('div', { class: 'note warn', style: 'display:none' },
@@ -3127,6 +3128,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     };
 
     const load = async () => {
+      // While scanning the config, grey and lock the toggles so an accidental tap cannot race the refresh.
+      card.classList.add('sb-scanning'); scanSpin.style.display = '';
+      sw.disabled = true; ovSw.disabled = true; halSw.disabled = true; applyBtn.disabled = true;
       const r = await sh('sh ' + q(SBH_SH) + ' status');
       const st = {}; (r.out || '').split('\n').forEach((l) => { const m = /^([A-Z_]+)=(.*)$/.exec(l.trim()); if (m) st[m[1]] = m[2]; });
       const noSb = st.HAS_STRONGBOX === 'no';
@@ -3149,6 +3153,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       checks.appendChild(row('sb.check.ks2', st.MASKFLAG === 'yes', st.MASKFLAG !== 'yes'));
       renderTargets(st);
       applyBtn.disabled = locked;
+      ovSw.disabled = false; halSw.disabled = false;
+      scanSpin.style.display = 'none'; card.classList.remove('sb-scanning');
     };
     sw.addEventListener('change', () => { applyBtn.disabled = false; gateHost.textContent = ''; });
     // Enable  -> download + install the patched (omk-sbh) OMK for the installed version, then stage checks 1-3.
@@ -3229,9 +3235,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     ovSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set overlay ' + (ovSw.checked ? 1 : 0)); toast(t('sb.saved')); });
     halSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set killhal ' + (halSw.checked ? 1 : 0)); toast(t('sb.saved')); });
 
-    load();
-    return h('div', { class: 'card keep-active' },
-      h('div', { class: 'card-title' }, t('sb.title')),
+    const card = h('div', { class: 'card keep-active' },
+      h('div', { class: 'card-title' }, t('sb.title'), scanSpin),
       h('div', { class: 'setting-desc' }, t('sb.desc')),
       noSbNote,
       devNote,
@@ -3246,6 +3251,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       gateHost,
       rebootRow,
       adv);
+    load();
+    return card;
   }
 
   function tabSettings() {
