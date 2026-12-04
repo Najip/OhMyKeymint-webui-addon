@@ -188,6 +188,13 @@ sync() {
   fi
   # OMK's own WebUI was put aside by an older version (or before it shipped one): give it back
   if hidden_own; then giveback; return 0; fi
+  # Installed while OMK brought its own WebUI (a fork) and nothing was chosen yet: the installer left this marker. Once the
+  # card is free (switched to the original OMK), link, as the installer does for a free card. A choice made since wins.
+  if [ -f "$HOME_DIR/link_when_free" ] && [ -d "$OMK" ] && [ "$(kind)" = none ]; then
+    rm -f "$HOME_DIR/link_when_free"
+    [ "$(cat "$FLAG" 2>/dev/null)" = 0 ] || on >/dev/null
+    return 0
+  fi
   [ "$(cat "$FLAG" 2>/dev/null)" = 1 ] || return 0
   # OMK ships its own WebUI: leave its card alone, ours stays reachable on its own card
   if own_webui; then to_webroot; return 0; fi

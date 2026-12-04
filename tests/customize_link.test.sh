@@ -51,9 +51,10 @@ chk "a Tricky Addon the manager is removing is left as it is" '[ ! -L "$M/oh_my_
 reset; mkdir -p "$M/oh_my_keymint/webroot"; : > "$M/oh_my_keymint/webroot/index.html"
 OUT=$(run "up")
 chk "OMK brings its own WebUI -> not asked, left alone" '! echo "$OUT" | grep -q "Volume UP" && echo "$OUT" | grep -q "brings its own WebUI" && [ "$(st LINK_KIND)" = dir ] && [ ! -e "$T/adb/omk_control/link/orig_dir" ]'
+chk "... nothing chosen yet -> marker to link once the card is free" '[ -f "$T/adb/omk_control/link_when_free" ]'
 reset; echo 1 > "$T/adb/omk_control/link_omk"; mkdir -p "$M/oh_my_keymint/webroot"; : > "$M/oh_my_keymint/webroot/index.html"
 OUT=$(run "up")
-chk "... even with the wish to link, which is kept" '[ "$(st LINK_KIND)" = dir ] && [ "$(cat "$T/adb/omk_control/link_omk")" = 1 ]'
+chk "... even with the wish to link, which is kept" '[ "$(st LINK_KIND)" = dir ] && [ "$(cat "$T/adb/omk_control/link_omk")" = 1 ] && [ ! -f "$T/adb/omk_control/link_when_free" ]'
 
 # --- update while linked: stays linked, no question
 reset; echo 1 > "$T/adb/omk_control/link_omk"; sh "$M/omk_control/link.sh" on >/dev/null

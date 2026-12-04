@@ -77,6 +77,14 @@ chk "sync gives its WebUI back, ours back on our card, wish kept" '[ -d "$OMK/we
 rm -rf "$OMK/webroot"; L sync >/dev/null
 chk "back to an OMK without a WebUI: the wish links ours again" '[ -L "$OMK/webroot" ] && grep -q ours "$OMK/webroot/index.html"'
 L off >/dev/null; rm -rf "$OMK/webroot"
+# installed while a fork had its own WebUI, nothing chosen (installer marker), then switched to the original
+rm -f "$T/adb/omk_control/link_omk"; mkdir -p "$OMK/webroot"; echo "<html>omk</html>" > "$OMK/webroot/index.html"; : > "$T/adb/omk_control/link_when_free"
+L sync >/dev/null
+chk "marker + fork WebUI still there -> left alone, marker kept" '[ ! -L "$OMK/webroot" ] && [ -f "$T/adb/omk_control/link_when_free" ]'
+rm -rf "$OMK/webroot"; L sync >/dev/null
+chk "marker + free card -> linked, marker gone" '[ -L "$OMK/webroot" ] && grep -q ours "$OMK/webroot/index.html" && [ ! -f "$T/adb/omk_control/link_when_free" ]'
+L off >/dev/null; rm -rf "$OMK/webroot"; : > "$T/adb/omk_control/link_when_free"; L sync >/dev/null
+chk "marker but a saved no (off) -> not linked" '[ ! -e "$OMK/webroot" ] && [ "$(cat "$T/adb/omk_control/link_omk")" = 0 ] && [ ! -f "$T/adb/omk_control/link_when_free" ]'
 # a real folder without index.html is not a WebUI: it can still be put aside and comes back with off
 mkdir -p "$OMK/webroot"; echo x > "$OMK/webroot/readme"
 L on >/dev/null

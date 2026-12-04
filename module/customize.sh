@@ -318,7 +318,9 @@ if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
   elif [ "$LINK_ACT" = later ]; then
     :  # tee_setup.sh links it right after OhMyKeymint is installed
   elif [ "$LINK_ACT" = own ]; then
-    # gives OMK's own WebUI back if it was put aside; the earlier wish to link is kept
+    # gives OMK's own WebUI back if it was put aside; the earlier wish to link is kept. Nothing chosen yet: link once the
+    # card is free (after a switch to the original OMK, which has no WebUI of its own)
+    [ -n "$LINK_WANT" ] || { mkdir -p "$HOME_DIR" && : > "$HOME_DIR/link_when_free"; }
     sh "$LIVE_DIR/link.sh" sync >/dev/null 2>&1
   else
     sh "$LIVE_DIR/link.sh" off >/dev/null 2>&1
