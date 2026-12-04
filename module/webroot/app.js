@@ -1027,6 +1027,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (!r.ok) throw new Error('http ' + r.status);
     return r.json();
   }
+  // Newest omk-sbh build tag (the "-<sha>" part), used only when the session dev flag is set and there is no
+  // installed module version to derive it from. The GitHub releases API returns newest first.
+  async function latestSbhRef() {
+    try {
+      const rels = await ghJson('https://api.github.com/repos/Najip/OhMyKeymint-webui-addon/releases?per_page=30');
+      const tg = (rels || []).map((r) => String(r.tag_name || '')).find((x) => /^omk-sbh-[0-9a-f]+$/i.test(x));
+      return tg ? tg.replace(/^omk-sbh-/i, '') : '';
+    } catch (e) { return ''; }
+  }
   async function writeSelfNote() {
     const sl = state.selfLatest && state.selfLatest[updChannel()];
     // "WebUI-update" plus the chosen channel, so it is not mistaken for an OhMyKeymint update ("OMK-update").
@@ -2696,6 +2705,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const rebootRow = h('div', { class: 'note warn', style: 'display:none' },
       h('div', {}, t('sb.rebootHint')), h('div', { class: 'actions' }, reboot));
     const noSbNote = h('p', { class: 'note', style: 'display:none' }, t('sb.noStrongbox'));
+    const devNote = h('p', { class: 'note warn', style: 'display:none' }, t('sb.devBypass'));
     const checks = h('div');
     const ovSw = h('input', { type: 'checkbox' });
     const halSw = h('input', { type: 'checkbox' });
@@ -2719,10 +2729,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const r = await sh('sh ' + q(SBH_SH) + ' status');
       const st = {}; (r.out || '').split('\n').forEach((l) => { const m = /^([A-Z_]+)=(.*)$/.exec(l.trim()); if (m) st[m[1]] = m[2]; });
       const noSb = st.HAS_STRONGBOX === 'no';
+      const locked = noSb && !devUnlocked;   // session dev flag also ungates this card's controls
       noSbNote.style.display = noSb ? '' : 'none';
-      checks.style.display = noSb ? 'none' : '';
+      devNote.style.display = (noSb && devUnlocked) ? '' : 'none';
+      checks.style.display = locked ? 'none' : '';
       sw.checked = st.HIDE === '1';
-      sw.disabled = noSb;
+      sw.disabled = locked;
       ovSw.checked = st.OVERLAY_CFG !== '0';
       halSw.checked = st.KILLHAL !== '0';
       checks.innerHTML = '';
@@ -2730,7 +2742,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       checks.appendChild(row('sb.check.vintf', st.CHECK_VINTF === 'no'));
       checks.appendChild(row('sb.check.svc', st.CHECK_SVC === 'no', st.CHECK_SVC !== 'no' && st.CHECK_SVC !== 'yes'));
       checks.appendChild(row('sb.check.ks2', st.MASKFLAG === 'yes', st.MASKFLAG !== 'yes'));
-      applyBtn.disabled = noSb;
+      applyBtn.disabled = locked;
     };
     sw.addEventListener('change', () => { applyBtn.disabled = false; gateHost.textContent = ''; });
     // Enable  -> download + install the patched (omk-sbh) OMK for the installed version, then stage checks 1-3.
@@ -2742,9 +2754,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       try {
         const vr = await sh('sed -n "s/^version=//p" /data/adb/modules/oh_my_keymint/module.prop 2>/dev/null');
         const ver = (vr.out || '').trim();
-        if (!ver) { toast(t('sb.swap.noOmk'), true); return; }
-        const ref = ver.includes('-') ? ver.slice(ver.lastIndexOf('-') + 1) : ver;
+        let ref = ver ? (ver.includes('-') ? ver.slice(ver.lastIndexOf('-') + 1) : ver) : '';
         if (hide) {
+          if (!ref && devUnlocked) ref = await latestSbhRef();   // no OMK installed to read a version from: newest build
+          if (!ref) { toast(t('sb.swap.noOmk'), true); return; }
           const base = REPO_URL + '/releases/download/omk-sbh-' + ref + '/';
           const url = base + 'omk-sbh-' + ref + '.zip';
           let sha = '';
@@ -2802,7 +2815,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'actions' }, go, cancel)));
     };
     applyBtn.addEventListener('click', async () => {
-      if (sw.checked) showGate(); else { gateHost.textContent = ''; await doApply(false); }
+      // session dev flag: apply via the direct path
+      if (sw.checked) { if (devUnlocked) { gateHost.textContent = ''; await doApply(true); } else showGate(); }
+      else { gateHost.textContent = ''; await doApply(false); }
     });
     ovSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set overlay ' + (ovSw.checked ? 1 : 0)); toast(t('sb.saved')); });
     halSw.addEventListener('change', async () => { await sh('sh ' + q(SBH_SH) + ' set killhal ' + (halSw.checked ? 1 : 0)); toast(t('sb.saved')); });
@@ -2812,6 +2827,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'card-title' }, t('sb.title')),
       h('div', { class: 'setting-desc' }, t('sb.desc')),
       noSbNote,
+      devNote,
       checks,
       h('p', { class: 'note' }, t('sb.confirmNote')),
       h('div', { class: 'setting-row' },
