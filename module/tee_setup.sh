@@ -44,6 +44,8 @@ use_rkp() {
 # Read one key from a module.prop with shell built-ins only (no sed/head/tr processes: this runs while the WebUI opens).
 _CR=$(printf '\r')
 prop() { { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${_l#*=}; printf '%s\n' "${_l%"$_CR"}"; return 0 ;; esac; done < "$2"; } 2>/dev/null; return 0; }
+# The same into $PV, without the $(...) subshell: scan looks at every installed module each time the WebUI opens.
+propv() { PV=""; { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${_l#*=}; PV=${_l%"$_CR"}; return 0 ;; esac; done < "$2"; } 2>/dev/null; return 0; }
 
 # Which keystore injector a module directory is (same families as RKP-Mfr-Auto-Match), or nothing.
 #   TrickyStore, TrickyStoreOSS and TEESimulatorRS share the id tricky_store; TEESimulator (JingMatrix) is teesim.
@@ -51,8 +53,17 @@ prop() { { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${
 # bare "*OSS*" match (HMA-OSS Zygisk and friends are not keystore modules). Never OhMyKeymint itself, this module or
 # Tricky Addon.
 family() {  # dir id name
-  d="$1"; id="$2"; nm=$(printf '%s' "$3" | tr 'A-Z' 'a-z')
+  d="$1"; id="$2"
   case "$id" in oh_my_keymint|omk_control|TA_utl) return 1 ;; esac
+  # The name is compared in lower case below. Lower-casing starts a process (tr), and scan would do that for every
+  # installed module, so first a look that needs none: every name the patterns below can match has "tricky", "tee" or
+  # "keymint" in it (in any case), and the id tricky_store always goes on. Any other module skips the lower-casing.
+  case "$id" in tricky_store) nm=$(printf '%s' "$3" | tr 'A-Z' 'a-z') ;; *)
+    case "$3" in
+      *[Tt][Rr][Ii][Cc][Kk][Yy]*|*[Tt][Ee][Ee]*|*[Kk][Ee][Yy][Mm][Ii][Nn][Tt]*) nm=$(printf '%s' "$3" | tr 'A-Z' 'a-z') ;;
+      *) nm="" ;;
+    esac ;;
+  esac
   case "$id" in
     teesim) echo TEESimulator; return 0 ;;
     tricky_store)
@@ -83,7 +94,7 @@ family() {  # dir id name
 # RKP-Mfr-Auto-Match (it only reads OMK's keybox) or Tricky Addon (it goes with Tricky Store).
 kbmod() {  # id name
   case "$1" in oh_my_keymint|omk_control|TA_utl|rkp_mfr_auto) return 1 ;; esac
-  case "$(printf '%s %s' "$1" "$2" | tr 'A-Z' 'a-z')" in *keybox*) return 0 ;; esac
+  case "$1 $2" in *[Kk][Ee][Yy][Bb][Oo][Xx]*) return 0 ;; esac   # each letter in both cases: no tr for every module
   return 1
 }
 
@@ -101,8 +112,8 @@ scan() {
   for d in "$MODS"/*/; do
     d="${d%/}"; [ -f "$d/module.prop" ] || continue
     [ -f "$d/remove" ] && continue
-    id=$(prop id "$d/module.prop"); [ -n "$id" ] || id="${d##*/}"
-    name=$(prop name "$d/module.prop")
+    propv id "$d/module.prop"; id=$PV; [ -n "$id" ] || id="${d##*/}"
+    propv name "$d/module.prop"; name=$PV
     en=1; [ -f "$d/disable" ] && en=0
     if ! fam=$(family "$d" "$id" "$name"); then
       kbmod "$id" "$name" && printf 'TEE_KB=%s|%s|%s|%s\n' "$id" "${name:-$id}" "$(prop version "$d/module.prop")" "$en"
