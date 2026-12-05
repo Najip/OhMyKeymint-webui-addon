@@ -17,7 +17,7 @@ The same state is shown in three places: while flashing, in the big card at the 
 ### Inactive vs error
 
 - **Inactive** is a state you can explain and fix by yourself: it is the genuine OMK, it is just off. Enable it in the manager and reboot, or restart the daemon.
-- **Error** means the result cannot be trusted or the check itself failed: a fork is installed, OMK cannot be verified as the original, OMK is running but `config.toml` cannot be read, or the status check could not run. The card says which one.
+- **Error** means the result cannot be trusted or the check itself failed: OMK is running but `config.toml` cannot be read, or the status check could not run. The card says which one.
 
 ## Module manager
 

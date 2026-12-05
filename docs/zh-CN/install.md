@@ -4,7 +4,9 @@
 
 ## 要求
 
-本 WebUI 编辑的是原版 [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint)（GitHub 用户 qwq233，模块作者 James Clef）。**WebUI 无论如何都会安装**；安装程序会显示检测到的状态（见[状态](status.md)）。原版缺失（或已被标记为移除）、安装的是分支版本、或无法确认为原版（其 `module.prop` 中没有更新链接）时，WebUI 保持灰色。你可以在主页标签（见下文）或用管理器安装原版。
+本 WebUI 编辑的是原版 [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint)（GitHub 用户 qwq233，模块作者 James Clef）。**WebUI 无论如何都会安装**；安装程序会显示检测到的状态（见[状态](status.md)）。OMK 缺失（或已被标记为移除）时，WebUI 保持灰色。你可以在主页标签（见下文）或用管理器安装原版。
+
+保留 OMK 模块 id 的分支版本，或无法确认为原版的 OMK（其 `module.prop` 中没有更新链接），都可以正常使用：WebUI 可用，并会说明检测到的是哪一种。本 WebUI 针对原版制作，因此分支独有的设置不会显示，对 `injector.toml` 的自动修复也从不改动分支的文件。
 
 ### 为什么没有 OMK 也能安装
 

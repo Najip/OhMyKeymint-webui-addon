@@ -4,7 +4,9 @@
 
 ## Requirement
 
-This WebUI edits the original [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) module (GitHub user qwq233, module author James Clef). **The WebUI is installed anyway**; the installer prints the detected state (see [Status](status.md)), and while the original is missing (or scheduled for removal), a fork is installed, or it cannot be verified as the original (no update link in its `module.prop`) the WebUI stays greyed out. You can install the original from the Main tab (see below) or with the manager.
+This WebUI edits the original [qwq233/OhMyKeymint](https://github.com/qwq233/OhMyKeymint) module (GitHub user qwq233, module author James Clef). **The WebUI is installed anyway**; the installer prints the detected state (see [Status](status.md)), and while OMK is missing (or scheduled for removal) the WebUI stays greyed out. You can install the original from the Main tab (see below) or with the manager.
+
+A fork that keeps OMK's module id, or an OMK that cannot be verified as the original (no update link in its `module.prop`), is fine to use: the WebUI works and says which one it found. It is made for the original, so settings only a fork has are not shown, and the automatic repair of `injector.toml` never touches a fork's file.
 
 ### Why it installs without OMK
 
