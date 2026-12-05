@@ -1,42 +1,72 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Writes a short release note to stdout.
-#
-#   gen_changelog.sh <mode: pre|release> <curr_tag> [target_ref]
-#
-# The commit messages in this repo are deliberately generic, so listing them one by one says nothing and only bloats
-# the note. Instead: one line, and a "Full changelog" compare link to GitHub, which shows the commits to anyone who
-# wants them. The person can still pass their own notes to the workflow (changelog_notes), which replace this.
+# Usage: gen_changelog.sh <mode: pre|release> <curr_tag> [target_ref] [max_commits]
 MODE="${1:-pre}"
 CURR_TAG="${2:-HEAD}"
 TARGET_REF="${3:-HEAD}"
+MAX_COMMITS="${4:-20}"
 
 REPO="${GITHUB_REPOSITORY:-Najip/OhMyKeymint-webui-addon}"
 TARGET_SHA="$(git rev-parse "${TARGET_REF}")"
 
-# The previous tag to compare against:
-# - pre: the most recent tag of any kind before this commit
-# - release: the most recent full release (vX.Y.Z, no "-") before this commit
+# Find previous tag:
+# - pre: most recent tag (pre-release or full release) before this commit
+# - release: most recent full release tag (v* without '-') before this commit
 PREV_TAG=""
 while IFS= read -r t; do
-  [[ -z "$t" || "$t" == "$CURR_TAG" ]] && continue
+  [[ -z "$t" ]] && continue
+  [[ "$t" == "$CURR_TAG" ]] && continue
   [[ "$t" == v* ]] || continue
-  [[ "$t" == *-canary-* ]] && continue   # canary tags are deleted by CI, so a compare link to one would break
-  [[ "$MODE" == "release" && "$t" == *-* ]] && continue
-  [[ "$(git rev-parse "${t}^{commit}" 2>/dev/null || true)" == "$TARGET_SHA" ]] && continue
+  if [[ "$MODE" == "release" && "$t" == *-* ]]; then
+    continue
+  fi
+  TAG_SHA="$(git rev-parse "${t}^{commit}" 2>/dev/null || true)"
+  [[ "$TAG_SHA" == "$TARGET_SHA" ]] && continue
   PREV_TAG="$t"
   break
 done < <(git tag --merged "${TARGET_REF}" --sort=-committerdate)
 
-if [[ "$MODE" == "release" ]]; then
-  echo "Full release of OhMyKeymint-webui-addon ${CURR_TAG}."
-else
-  echo "Test build (pre-release). Install from the WebUI (Settings > Updates > Pre-release) or flash the ZIP."
-fi
-echo ""
 if [[ -n "$PREV_TAG" ]]; then
-  echo "**Full changelog**: https://github.com/${REPO}/compare/${PREV_TAG}...${CURR_TAG}"
+  RANGE="${PREV_TAG}..${TARGET_REF}"
 else
-  echo "**Full changelog**: https://github.com/${REPO}/commits/${CURR_TAG}"
+  RANGE="${TARGET_REF}"
+fi
+
+# Collect commits (skip automated [skip ci] commits)
+mapfile -t COMMITS < <(git log --no-merges --grep='\[skip ci\]' --invert-grep \
+  --format='%H%x09%h%x09%s' "${RANGE}")
+
+TOTAL="${#COMMITS[@]}"
+
+echo "### Changes"
+echo ""
+
+if (( TOTAL == 0 )); then
+  echo "- No new code changes."
+else
+  SHOWN=0
+  for line in "${COMMITS[@]}"; do
+    (( SHOWN >= MAX_COMMITS )) && break
+    IFS=$'\t' read -r full_sha short_sha subject <<< "$line"
+    echo "- [\`${short_sha}\`](https://github.com/${REPO}/commit/${full_sha}) ${subject}"
+    SHOWN=$((SHOWN + 1))
+  done
+
+  if (( TOTAL > MAX_COMMITS )); then
+    REMAINING=$((TOTAL - MAX_COMMITS))
+    echo ""
+    if [[ -n "$PREV_TAG" ]]; then
+      echo "...and ${REMAINING} more commits. [See more](https://github.com/${REPO}/compare/${PREV_TAG}...${CURR_TAG})"
+    else
+      echo "...and ${REMAINING} more commits. [See more](https://github.com/${REPO}/commits/${CURR_TAG})"
+    fi
+  else
+    echo ""
+    if [[ -n "$PREV_TAG" ]]; then
+      echo "**Full Changelog**: https://github.com/${REPO}/compare/${PREV_TAG}...${CURR_TAG}"
+    else
+      echo "**Full Changelog**: https://github.com/${REPO}/commits/${CURR_TAG}"
+    fi
+  fi
 fi
