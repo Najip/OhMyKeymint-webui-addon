@@ -135,7 +135,19 @@ info() { pace; echo "➖ $1"; row info - "$1"; }
 clean() { printf '%s' "$1" | tr -d '|;=\r\n'; }
 # HC_ONLY=<n>: run only test n (one row's refresh on the Health tab)
 want() { [ -z "$HC_ONLY" ] || [ "$HC_ONLY" = "$1" ]; }
-kv()   { printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1; }
+# kv KEY TEXT: the value of the first "KEY=" line in TEXT. Built-ins only: it is called for every field of every
+# script's answer, and a sed | head pipeline each time was two processes per field.
+_NL='
+'
+kv() {
+  _t=$2
+  while [ -n "$_t" ]; do
+    _ln=${_t%%"$_NL"*}
+    case "$_ln" in "$1="*) printf '%s\n' "${_ln#"$1="}"; return 0 ;; esac
+    case "$_t" in *"$_NL"*) _t=${_t#*"$_NL"} ;; *) return 0 ;; esac
+  done
+  return 0
+}
 # a keybox file that looks complete (never printed: only checked)
 kb_ok() { [ -s "$1" ] && grep -q '<Keybox' "$1" 2>/dev/null && grep -q 'BEGIN CERTIFICATE' "$1" 2>/dev/null && grep -qi 'PRIVATE KEY' "$1" 2>/dev/null; }
 
