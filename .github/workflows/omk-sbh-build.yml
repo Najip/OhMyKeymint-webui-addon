@@ -198,10 +198,15 @@ jobs:
           #    zip-inside-a-zip) we upload the UNPACKED tree, not the pre-made .zip.
           MOD="$GITHUB_WORKSPACE/module_out"; rm -rf "$MOD"; mkdir -p "$MOD"
           unzip -o -q "$ZIP" -d "$MOD"
+          # Build marker: lets the addon tell this patched build from stock OMK (they are metadata-identical).
+          # The addon checks only that this file exists; the text is for humans reading the module dir.
+          printf 'omk-sbh %s (StrongBox mask) built %s\n' "$OMK_REF" "$(date -u +%FT%TZ)" > "$MOD/omk-sbh"
           # 2) Loose files for releases / the override slot: the patched keymint, its hash, the
           #    patch and the source note, plus a ready-made flashable .zip as a single asset.
           FILES="$GITHUB_WORKSPACE/files"; rm -rf "$FILES"; mkdir -p "$FILES"
-          cp "$ZIP" "$FILES/omk-sbh-${OMK_REF}.zip"
+          # Re-zip from the marked tree so the release/flash zip carries the marker too. Zipped from inside
+          # $MOD so module.prop stays at the zip root (a flashable module, not a zip-inside-a-zip).
+          ( cd "$MOD" && zip -r9 -q "$FILES/omk-sbh-${OMK_REF}.zip" . )
           ( cd "$FILES" && sha256sum "omk-sbh-${OMK_REF}.zip" | awk '{print $1}' > "omk-sbh-${OMK_REF}.zip.sha256" )
           cp "$MOD/libs/arm64-v8a/keymint" "$FILES/keymint"
           ( cd "$FILES" && sha256sum keymint | awk '{print $1}' > keymint.sha256 )

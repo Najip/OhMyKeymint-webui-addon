@@ -3248,8 +3248,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     // patched OMK (check 4)
     const maskTxt = sb.MASK === 'on' ? t('sb.mask.on') : sb.MASK === 'off' ? t('sb.mask.off') : t('sb.mask.unset');
+    const variant = sb.VARIANT === 'sbh' ? 'sbh' : 'unknown';   // soft: 'unknown' is "can't confirm", never a failure
     const omkCard = h('div', { class: 'card' },
       h('div', { class: 'card-title' }, t('sb.omk.title')),
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, t('sb.omk.variant.label'))),
+        h('span', { class: 'pill ' + (variant === 'sbh' ? 'ok' : 'warn') }, t('sb.omk.variant.' + variant))),
       h('p', { class: 'note' }, t('sb.omk.body', { state: maskTxt })),
       h('div', { class: 'actions' }, confirmBtn(t('sb.omk.install'), 'btn', () => obtainSbh())));
 

@@ -27,6 +27,7 @@ OVZIP="$MODDIR/strongbox/sbhide-overlay-v0.0.1.zip"
 PROBE="$MODDIR/strongbox/probe.sh"
 OVID=sbhide_test
 OVDIR="$MODS/$OVID"
+OMKMOD=${OMK_TEST_OMKMOD:-/data/adb/modules/oh_my_keymint}   # the OMK module tree, used only to tell stock OMK from omk-sbh
 FEAT=android.hardware.strongbox_keystore
 SB_SVC=android.hardware.security.keymint.IKeyMintDevice/strongbox
 
@@ -52,6 +53,18 @@ sb_set() {
   else echo "$1=$v" >> "$SBCFG"; fi
 }
 overlay_present() { [ -f "$OVDIR/module.prop" ] && [ ! -e "$OVDIR/remove" ]; }
+
+# Which OMK is installed: the patched omk-sbh (honours the mask, so check 4 hides) or stock OMK (ignores the flag)?
+# They are metadata-identical, so we confirm it two ways: a build marker the omk-sbh build stamps into the module, or
+# the one log line only the patched build emits. Unconfirmable -> "unknown" (a soft note, never a failure).
+sb_variant() {
+  [ -f "$OMKMOD/omk-sbh" ] && { echo sbh; return; }
+  for f in /data/adb/omk/*.log /data/misc/keystore/omk/*.log /data/misc/keystore/omk/data/*.log; do
+    [ -f "$f" ] && grep -qi 'strongbox feature mask' "$f" 2>/dev/null && { echo sbh; return; }
+  done
+  logcat -d 2>/dev/null | grep -qi 'strongbox feature mask' && { echo sbh; return; }
+  echo unknown
+}
 
 # mask_strongbox_feature in OMK's config.toml: on|off|unset
 mask_state() {
@@ -128,6 +141,7 @@ case "$1" in
     [ -s "$CFGBAK" ] && echo "CFGBAK=yes" || echo "CFGBAK=no"
     echo "KILLHAL=$(sb_get killhal)"
     echo "OMKREDETECT=$(sb_get omkredetect)"
+    echo "VARIANT=$(sb_variant)"
     ;;
   report)
     [ -f "$PROBE" ] || { echo "SB_REPORT=noprobe"; exit 1; }
