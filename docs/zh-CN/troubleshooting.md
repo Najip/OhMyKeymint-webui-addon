@@ -193,3 +193,9 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 在健康卡片上点 **删除未知设置**。它会把文件备份到 `/data/adb/omk_control/backup`，只保留 OMK 文档中列出的设置（应用列表和开关保持不变），然后重启 OMK 的 injector、Play 商店和 Play 服务，无需重启手机。之后点 **检查完整性**。
 
 本模块在每次开机以及每次安装或更新本插件时也会自动执行（仅限原版 OMK；分支版从不改动，config.toml 也从不更改）。日志在 `/data/adb/omk_control/guard.log`。
+
+### HC-14
+**隐藏 StrongBox 只设置了一半：Oh My Keymint 中的选项已开启，但负责隐藏另外三处的附加小模块没有安装。** 应用会得到两种不同的 StrongBox 回答。打开 **StrongBox** 标签页（健康页那一行的按钮会带你过去），打开 **隐藏 StrongBox** 开关把它补全，或点 **清除** 移除已有的部分，然后重启。参见 [隐藏 StrongBox](strongbox.md#只隐藏一半)。
+
+### HC-15
+**隐藏 StrongBox 只设置了一半：附加小模块已安装，但 Oh My Keymint 中的选项是关闭的。** 应用仍能在 keystore 中看到 StrongBox。打开 **StrongBox** 标签页，如果还没有安装补丁版（omk-sbh）就先安装，再打开 **隐藏 StrongBox** 开关，然后重启。如果想放弃，点 **清除**。参见 [隐藏 StrongBox](strongbox.md#只隐藏一半)。

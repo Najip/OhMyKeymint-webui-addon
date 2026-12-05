@@ -33,6 +33,7 @@ Each module works on its own. Installed together, they also:
 | [Status](docs/status.md) | The five OMK states and their emoji, inactive vs error, status in the module manager, recommended modules |
 | [Tabs](docs/tabs.md) | What each tab does |
 | [Keybox](docs/keybox.md) | Keybox library, sources, inspect, risks |
+| [Hide StrongBox](docs/strongbox.md) | Optional: what it changes, the risks, switching it on and off, Oh My Keymint updates while it is on |
 | [Notes](docs/notes.md) | Safety notes, reboots, hot install, what runs at boot |
 | [Troubleshooting](docs/troubleshooting.md) | Every error code (UPD, INS, LNK, CFG, KBX, DEV, HC) and what to do |
 | [Build and release](docs/build.md) | CI, releases, tests |

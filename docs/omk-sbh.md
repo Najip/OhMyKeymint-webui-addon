@@ -35,9 +35,17 @@ every built `omk-sbh` artifact. This derivative:
 - keeps qwq233's copyright, attribution and license files intact;
 - is named `omk-sbh`, not "OhMyKeymint", and does not imply qwq233's endorsement.
 
-## Reverting on a device
+## Installing and reverting on a device
 
-The addon installs the patched `keymint` into OMK's own override slot
-(`/data/adb/omk/keymint`), which sits outside the OMK module and survives OMK updates.
-Turning Hide StrongBox off deletes that file; OMK then falls back to its own bundled
-stock `keymint`. Nothing of qwq233's install is modified.
+`omk-sbh` is a complete Oh My Keymint module zip: the same module id, name and version as the
+original it was built from, plus a marker file named `omk-sbh`. It replaces the installed
+Oh My Keymint the way an update does. Your `config.toml`, keyboxes and app list are kept outside
+the module; the addon also keeps a copy of `config.toml` before the swap.
+
+The flag is off by default, so until Hide StrongBox is switched on the build behaves like the
+original. To go back to the original build, switch Hide StrongBox off and flash the original
+Oh My Keymint zip with your module manager.
+
+This repository does not publish `omk-sbh` builds. The build workflow runs on forks only.
+
+How to use the feature: [Hide StrongBox](strongbox.md).
