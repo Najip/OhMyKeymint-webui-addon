@@ -20,7 +20,7 @@ setup; run; check "no OMK" "[🔍 No OMK found"; check "short description" "] We
 setup; omk; : > "$T/cfg/config.toml"; echo $$ > /dev/null; mkdir -p "$T/adb/omk"; echo $$ > "$T/adb/omk/keymint-daemon.pid"; run; check "active" "[✅ Active · OMK v1.2.3"
 check "mfr missing" "🟡 RKP-Mfr-Auto-Match not installed"
 R="$T/adb/modules/rkp_mfr_auto"; mkdir -p "$R"; printf 'version=v0.4.0\nupdateJson=https://raw.githubusercontent.com/Najip/RKP-Mfr-Auto-Match/main/update.json\n' > "$R/module.prop"
-: > "$R/post-fs-data.sh"; echo "Zygisk (ReZygisk): mfr=Google" > "$R/last.log"; export OMK_TEST_BTIME=1
+: > "$R/post-fs-data.sh"; echo "Zygisk (ReZygisk): mfr=Google" > "$R/last.log"; export OMK_TEST_BTIME=1 OMK_TEST_RKP_MARK="$T/none"
 run; check "mfr installed" "🟢 RKP-Mfr-Auto-Match]"
 touch "$R/disable"; run; check "mfr switched off" "⏸️ RKP-Mfr-Auto-Match disabled]"
 rm -f "$R/disable" "$R/last.log"; run; check "mfr not working" "⚠️ RKP-Mfr-Auto-Match error]"

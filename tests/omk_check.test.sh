@@ -53,7 +53,7 @@ mk; put "$T/adb/modules/oh_my_keymint" "James Clef" ""; expect_status "no update
 mfr_expect() { m=$(field MFR_STATE); v=$(field MFR_VERSION); if [ "$m" = "$2" ] && [ "$v" = "$3" ]; then echo "ok   mfr: $1 -> $m $v"; else echo "FAIL mfr $1: got $m $v, wanted $2 $3"; fail=1; fi; }
 mk; mfr_expect "not installed" missing ""
 rkp() { mk; RKPD="$T/adb/modules/rkp_mfr_auto"; mkdir -p "$RKPD"; printf 'version=v0.4.0\nupdateJson=%s\n' "${1:-https://raw.githubusercontent.com/Najip/RKP-Mfr-Auto-Match/main/update.json}" > "$RKPD/module.prop"; : > "$RKPD/post-fs-data.sh"; echo "Zygisk (ReZygisk): mfr=Google" > "$RKPD/last.log"; }
-export OMK_TEST_BTIME=1
+MARK=$(mktemp -u); export OMK_TEST_BTIME=1 OMK_TEST_RKP_MARK="$MARK"   # no boot marker unless a test makes one
 rkp; mfr_expect "installed, ran this boot" installed v0.4.0
 rkp; touch "$RKPD/disable"; mfr_expect "switched off in the manager" disabled v0.4.0
 mkdir -p "$T/adb/modules_update/rkp_mfr_auto"; echo "version=v0.5.0" > "$T/adb/modules_update/rkp_mfr_auto/module.prop"; mfr_expect "just installed" pending v0.5.0
@@ -63,6 +63,15 @@ rkp "https://example.com/u.json"; err_expect "another update source" fork
 rkp; rm -f "$RKPD/post-fs-data.sh"; err_expect "boot script missing" files
 rkp; rm -f "$RKPD/last.log"; err_expect "never ran" notrun
 rkp; OMK_TEST_BTIME=$(( $(date +%s) + 100 )); export OMK_TEST_BTIME; err_expect "log older than the boot" notrun; OMK_TEST_BTIME=1
+# the clock was not set yet when the boot script ran: the log looks older than the boot although it is from this boot
+OMK_TEST_BTIME=$(( $(date +%s) + 100 )); export OMK_TEST_BTIME
+rkp; : > "$MARK"; mfr_expect "log older than the boot, but the boot marker is there: it ran" installed v0.4.0
+rkp; rm -f "$RKPD/last.log"; mfr_expect "no log at all, but the boot marker is there: it ran" installed v0.4.0
+rkp; echo "Zygisk backend missing; install ReZygisk" > "$RKPD/last.log"; err_expect "marker there, no Zygisk: still said" zygisk
+rm -f "$MARK"
+rkp; touch -d @86400 "$RKPD/last.log"; mfr_expect "no marker, log time from an unset clock: no false alarm" installed v0.4.0
+rkp; touch -d @1700000000 "$RKPD/last.log"; err_expect "no marker, log from an earlier boot: did not run" notrun
+OMK_TEST_BTIME=1; export OMK_TEST_BTIME
 rkp; echo "Zygisk backend missing; install ReZygisk" > "$RKPD/last.log"; err_expect "no Zygisk" zygisk
 rkp; touch "$RKPD/disable"; rm -f "$RKPD/last.log"; mfr_expect "switched off is never an error" disabled v0.4.0
 exit $fail

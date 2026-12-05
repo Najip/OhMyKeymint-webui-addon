@@ -22,7 +22,8 @@
 #             | error   installed: switched on and working (shown as Connected); disabled: switched off in the module
 #             manager (its disable flag), so it does not run; error: switched on but not working, see MFR_ERROR
 # MFR_ERROR:  fork (not Najip's module: another update source) | files (its boot script is missing) |
-#             notrun (it did not run at this boot: its last.log is older than the boot) | zygisk (it ran, but no Zygisk)
+#             notrun (it did not run at this boot: no boot marker of it, and its last.log is older than the boot)
+#             | zygisk (it ran, but no Zygisk)
 #
 # Official identity (template/module.prop upstream): id oh_my_keymint, author "James Clef",
 # updateJson under raw.githubusercontent.com/qwq233/OhMyKeymint/. A fork keeps the id but
@@ -109,9 +110,18 @@ if [ "$mfr" = installed ]; then
   esac
   if [ -z "$mfr_err" ] && [ ! -f "$MFR_LIVE/post-fs-data.sh" ]; then mfr_err=files; fi
   if [ -z "$mfr_err" ]; then
+    # Did it run at this boot? Its boot script leaves a small marker in memory (/dev, gone after every reboot; since
+    # RKP v0.4.0): that is proof. Without the marker, the time of last.log is compared with the boot time, but that
+    # alone raised false alarms: the script runs so early that on many phones the clock is not set yet, so the file
+    # carries an old time although it was written at this boot. A time from before 2020 is such an unset clock: then
+    # nothing can be said, and nothing is reported.
     btime="${OMK_TEST_BTIME:-$(sed -n 's/^btime //p' /proc/stat 2>/dev/null)}"
     lt=$(stat -c %Y "$MFR_LIVE/last.log" 2>/dev/null)
-    if [ -z "$lt" ] || { [ -n "$btime" ] && [ "$lt" -lt "$btime" ]; }; then mfr_err=notrun
+    ran=0
+    if [ -e "${OMK_TEST_RKP_MARK:-/dev/.rkp_mfr_auto_boot_dbg}" ]; then ran=1
+    elif [ -n "$lt" ] && { [ -z "$btime" ] || [ "$lt" -ge "$btime" ] || [ "$lt" -lt 1577836800 ]; }; then ran=1
+    fi
+    if [ "$ran" = 0 ]; then mfr_err=notrun
     else case "$(head -n 1 "$MFR_LIVE/last.log" 2>/dev/null)" in "Zygisk backend missing"*) mfr_err=zygisk ;; esac; fi
   fi
   [ -n "$mfr_err" ] && mfr="error"
