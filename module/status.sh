@@ -32,6 +32,21 @@ for f in update.note self_update.note; do
   n=$(head -n 1 "$ADB/omk_control/$f" 2>/dev/null | tr -d '\r')
   [ -n "$n" ] && extra="$extra · $n"
 done
+# Hide StrongBox in use: two things worth seeing on the card without opening the WebUI. Both come from the module
+# manager updating OhMyKeymint by itself (its Update button installs the stock build, which ignores the mask).
+#   - that update is still waiting for the reboot (STAGED=stock): there is time to act
+#   - it has happened: the overlay hides checks 1-2 (PM=no) while keystore2, really asked (KS2SRC=probe), still hands
+#     out StrongBox (KS2=yes), so the phone is half hidden
+# Only looked at while the hide is on (the cheap "quick" answer first), so nobody else pays for it.
+if [ -f "$HERE/strongbox.sh" ]; then
+  case "$(sh "$HERE/strongbox.sh" quick 2>/dev/null)" in
+    *HIDE=on*)
+      sbs=$(sh "$HERE/strongbox.sh" status 2>/dev/null)
+      case "$sbs" in *STAGED=stock*) extra="$extra · ⚠️ stock OMK update waiting: StrongBox would show again" ;; esac
+      case "$sbs" in *PM=no*) case "$sbs" in *KS2=yes*) case "$sbs" in *KS2SRC=probe*)
+        extra="$extra · ⚠️ StrongBox half hidden: omk-sbh is not running" ;; esac ;; esac ;; esac ;;
+  esac
+fi
 tag="$st"
 [ -n "$ver" ] && tag="$tag · OMK $ver"
 tag="$tag · $mfr$extra"

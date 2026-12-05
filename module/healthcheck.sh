@@ -330,6 +330,9 @@ elif [ "$ov" != yes ]; then
   R sbh.noov sbh-ui; bad HC-14 "Hide StrongBox: the keystore2 mask is on but the overlay module is not installed, so checks 1-3 still show StrongBox (mismatch). Turn Hide StrongBox on from the card"
 elif [ "$mask" != on ]; then
   R sbh.mask sbh-ui; bad HC-15 "Hide StrongBox: the overlay is installed but the keystore2 mask is off (check 4), so apps still see StrongBox (mismatch). Install the patched OMK (omk-sbh) from the card"
+elif [ "$(kv STAGED "$S")" = stock ]; then
+  # an ordinary OMK update (the module manager's Update button, or a stock zip) is waiting for the reboot
+  R sbh.staged sbh-ui; wrn "Hide StrongBox is on, and an OhMyKeymint update that does not look like the patched build (omk-sbh) is waiting for the reboot: after it, check 4 would show StrongBox again (half hidden). Flash the matching omk-sbh before you reboot, or switch Hide StrongBox off first"
 elif [ "$pm" = yes ]; then
   R sbh.pm sbh-ui; wrn "Hide StrongBox is on but PackageManager still reports StrongBox (check 1): reboot to mount the overlay; if it persists the overlay staged empty, re-apply from the card"
 elif [ "$vintf" = yes ]; then

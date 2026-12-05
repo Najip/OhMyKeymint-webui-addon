@@ -31,7 +31,8 @@ OVZIP="$MODDIR/strongbox/sbhide-overlay-v0.0.1.zip"
 PROBE="$MODDIR/strongbox/probe.sh"
 OVID=sbhide_test
 OVDIR="$MODS/$OVID"
-OMKMOD=${OMK_TEST_OMKMOD:-/data/adb/modules/oh_my_keymint}   # the OMK module tree, used only to tell stock OMK from omk-sbh
+OMKMOD=${OMK_TEST_OMKMOD:-${OMK_TEST_ADB:-/data/adb}/modules/oh_my_keymint}   # the OMK module tree, used only to tell stock OMK from omk-sbh
+OMKPEND=${OMK_TEST_OMKPEND:-${OMK_TEST_ADB:-/data/adb}/modules_update/oh_my_keymint}   # an OMK update waiting for the next boot
 ORIGS=${OMK_TEST_ORIGS:-/data/adb/sbhide/originals}   # the overlay's copies of the real StrongBox files (non-empty = this device has StrongBox)
 KS2SVC=android.system.keystore2.IKeystoreService/default
 SBACK="$HOME_DIR/strongbox_ack"   # the risk notice was read and accepted once in the WebUI (kept across updates)
@@ -159,11 +160,29 @@ remove_overlay() {
   if : > "$OVDIR/remove" 2>/dev/null; then echo "SB_OVERLAY=removing"; else echo "SB_OVERLAY=removefail"; return 1; fi
 }
 
+# An OhMyKeymint update that waits for the next boot while the hide is on: is it the patched build? The stock build
+# ignores the mask, so after that boot check 4 would show StrongBox again while checks 1-3 stay hidden. The module
+# manager's own Update button on the OhMyKeymint card installs exactly that (stock OMK), and so does a stock zip
+# flashed by hand; this is how the WebUI and the Health check can say so BEFORE the reboot.
+#   none     nothing is staged
+#   sbh      it carries the omk-sbh build marker
+#   stock    no marker and a newer version than the installed one: what an ordinary OMK update looks like
+#   unknown  no marker, same or older version (a swap or reinstall): cannot tell, so nothing is claimed
+staged_state() {
+  [ -f "$OMKPEND/module.prop" ] || { echo none; return; }
+  [ -f "$OMKPEND/omk-sbh" ] && { echo sbh; return; }
+  _new=$(sed -n 's/^versionCode=//p' "$OMKPEND/module.prop" 2>/dev/null | head -n 1 | tr -cd '0-9')
+  _cur=$(sed -n 's/^versionCode=//p' "$OMKMOD/module.prop" 2>/dev/null | head -n 1 | tr -cd '0-9')
+  if [ -n "$_new" ] && [ -n "$_cur" ] && [ "$_new" -gt "$_cur" ]; then echo stock; else echo unknown; fi
+}
+
 quick() {
   _m=$(mask_state)
   if overlay_present; then echo "OVERLAY=yes"; else echo "OVERLAY=no"; fi
   echo "MASK=$_m"
   if overlay_present && [ "$_m" = on ]; then echo "HIDE=on"; else echo "HIDE=off"; fi
+  # only matters (and is only looked at) while the mask is on
+  if [ "$_m" = on ]; then echo "STAGED=$(staged_state)"; else echo "STAGED=none"; fi
 }
 
 case "$1" in
