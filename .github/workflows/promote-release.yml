@@ -107,7 +107,8 @@ jobs:
                 exit 1
               fi
             else
-              RUN_ID=$(gh run list --workflow "build.yml" --status success --limit 20 \
+              # only builds of main itself: a test build of a pull request must never become a release
+              RUN_ID=$(gh run list --workflow "build.yml" --branch main --event push --status success --limit 20 \
                 --json databaseId --jq '.[0].databaseId')
             fi
             if [[ -z "$RUN_ID" || "$RUN_ID" == "null" ]]; then
@@ -136,6 +137,15 @@ jobs:
 
             echo "source_ref=CI run ${RUN_ID}" >> "$GITHUB_OUTPUT"
             echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Whatever was picked (latest, a selected run, a pre-release): it has to be a commit of main. A build of
+          # another branch (a pull request with unfinished work) is refused here, before anything is published.
+          TARGET_SHA="$(grep '^target_sha=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2)"
+          git fetch -q origin main
+          if [[ -z "$TARGET_SHA" ]] || ! git merge-base --is-ancestor "$TARGET_SHA" origin/main 2>/dev/null; then
+            echo "Refusing to promote: commit ${TARGET_SHA:-?} is not on main (a pull-request or branch build)." >&2
+            exit 1
           fi
 
           if [[ ! -f /tmp/repack/module.prop ]]; then

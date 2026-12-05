@@ -27,9 +27,11 @@ CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 CFG="$CFGDIR/config.toml"
 HOME_DIR="$ADB/omk_control"
 BK="$HOME_DIR/backup"
-FLAG="$HOME_DIR/keepkeys_pending"
+FLAG="$HOME_DIR/${KK_FLAG:-keepkeys_pending}"
 TMP="${OMK_TEST_TMP:-$HOME_DIR}/.keepkeys.tmp"
-KEY=retire_stale_keybox_bound_keys
+# KK_KEY: the same switch for one other true/false setting of [main] (customize.sh uses it to take back the option of a
+# feature that went out by mistake); KK_FLAG keeps that apart from this script's own flag.
+KEY=${KK_KEY:-retire_stale_keybox_bound_keys}
 CR=$(printf '\r')
 
 # walk FILE [OUT]: reads FILE line by line with shell built-ins only (no program is started per line).
@@ -112,7 +114,7 @@ apply() {
     rm -f "$TMP"; echo "KEEP_RESULT=failed"; return 1
   fi
   rm -f "$TMP" "$FLAG"
-  logline "switched $KEY off in config.toml (${1:-apply}): a keybox change no longer deletes app keys"
+  logline "switched $KEY off in config.toml (${1:-apply})"
   echo "KEEP_RESULT=switched"
 }
 
