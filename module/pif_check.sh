@@ -19,22 +19,32 @@ MODS="$ADB/modules"; UPD="$ADB/modules_update"
 SNAP="$ADB/omk_control/boot_modules.txt"
 BOOT=$(cat "${OMK_TEST_BOOTID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null)
 
-# Read one key from a module.prop with shell built-ins only (no sed/head/tr processes: this runs while the WebUI opens).
-_CR=$(printf '\r')
-prop() { { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${_l#*=}; printf '%s\n' "${_l%"$_CR"}"; return 0 ;; esac; done < "$2"; } 2>/dev/null; return 0; }
-lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+# This script runs every time the WebUI opens (while the page waits for it) and again in the Health check, and it looks
+# at every installed module. So the per-module work uses shell built-ins only: starting a process (sed, tr, basename,
+# even a $(...) subshell) for each module is what made it slow on older phones with many modules.
+#   propv KEY FILE   one key of a module.prop into $PV (no process, no subshell)
+#   prop KEY FILE    the same, printed
+#   letters in patterns are written in both cases ([Pp][Ll]...) instead of lower-casing the text with tr
+_CR=$(printf '\r'); _TAB=$(printf '\t')
+propv() { PV=""; { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${_l#*=}; PV=${_l%"$_CR"}; return 0 ;; esac; done < "$2"; } 2>/dev/null; return 0; }
+prop() { propv "$1" "$2"; [ -n "$PV" ] && printf '%s\n' "$PV"; return 0; }
 
 is_pif() {
-  case "$(lower "$1 $2")" in *playintegrity*|*"play integrity"*|*play_integrity*|*play-integrity*) return 0 ;; esac
+  case "$1 $2" in
+    *[Pp][Ll][Aa][Yy][Ii][Nn][Tt][Ee][Gg][Rr][Ii][Tt][Yy]*) return 0 ;;
+    *[Pp][Ll][Aa][Yy]" "[Ii][Nn][Tt][Ee][Gg][Rr][Ii][Tt][Yy]*) return 0 ;;
+    *[Pp][Ll][Aa][Yy]_[Ii][Nn][Tt][Ee][Gg][Rr][Ii][Tt][Yy]*) return 0 ;;
+    *[Pp][Ll][Aa][Yy]-[Ii][Nn][Tt][Ee][Gg][Rr][Ii][Tt][Yy]*) return 0 ;;
+  esac
   return 1
 }
 # Candidate ids: every module folder (live or pending) that looks like a Play Integrity provider.
 ids() {
   for d in "$MODS"/*/ "$UPD"/*/; do
     [ -f "$d/module.prop" ] || continue
-    i=$(basename "$d"); f="$d/module.prop"
-    n=$(prop name "$f")
-    if is_pif "$i" "$n"; then echo "pif $i"; fi
+    i=${d%/}; i=${i##*/}; f="$d/module.prop"
+    propv name "$f"
+    if is_pif "$i" "$PV"; then echo "pif $i"; fi
   done | sort -u
 }
 live_en() { [ -f "$MODS/$1/module.prop" ] && [ ! -f "$MODS/$1/disable" ] && [ ! -f "$MODS/$1/remove" ]; }
@@ -57,9 +67,12 @@ fi
 have_snap=0
 [ -n "$BOOT" ] && [ -f "$SNAP" ] && [ "$(sed -n 's/^#boot=//p' "$SNAP" | head -n 1)" = "$BOOT" ] && have_snap=1
 
-pick() { # $1 = kind: prefer an enabled one, then a live one, then any
+# the providers, looked up once (the list and the summary below both use it)
+PIF_IDS=$(ids | sed -n 's/^pif //p')
+
+pick() { # prefer an enabled one, then a live one, then any
   best=""; rank=9
-  for i in $(ids | sed -n "s/^$1 //p"); do
+  for i in $PIF_IDS; do
     r=3
     if live_en "$i"; then r=0; elif [ -f "$MODS/$i/module.prop" ]; then r=1; elif [ -f "$UPD/$i/module.prop" ]; then r=2; fi
     [ "$r" -lt "$rank" ] && { best="$i"; rank="$r"; }
@@ -70,14 +83,14 @@ pick() { # $1 = kind: prefer an enabled one, then a live one, then any
 # Work out everything about one module id: sets name, version, vcode, author, variant, en, status, reason.
 eval_module() {
   m="$1"; f=$(file_of "$m")
-  name=$(prop name "$f"); version=$(prop version "$f"); vcode=$(prop versionCode "$f"); author=$(prop author "$f")
-  uj=$(prop updateJson "$f")
+  propv name "$f"; name=$PV; propv version "$f"; version=$PV; propv versionCode "$f"; vcode=$PV; propv author "$f"; author=$PV
+  propv updateJson "$f"; uj=$PV
   en=0; live_en "$m" && en=1
   variant=other
-  case "$(lower "$name $author $uj")" in
-    *inject*) variant=inject ;;
-    *osm0sis*|*fork*) variant=fork ;;
-    *kowx712*) variant=main ;;
+  case "$name $author $uj" in
+    *[Ii][Nn][Jj][Ee][Cc][Tt]*) variant=inject ;;
+    *[Oo][Ss][Mm]0[Ss][Ii][Ss]*|*[Ff][Oo][Rr][Kk]*) variant=fork ;;
+    *[Kk][Oo][Ww][Xx]712*) variant=main ;;
   esac
   status="inactive"; reason=""
   bl=""; [ "$have_snap" = 1 ] && bl=$(grep "^$m|" "$SNAP" | head -n 1)
@@ -97,7 +110,7 @@ eval_module() {
 # PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason
 clean() { printf '%s' "$1" | tr '|' '/'; }
 mods_out=""; conflict=""; n=0
-for m in $(ids | sed -n 's/^pif //p'); do
+for m in $PIF_IDS; do
   eval_module "$m"
   mods_out="$mods_out
 PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason"
@@ -107,13 +120,29 @@ done
 conflict=$(echo $conflict)
 
 # The one to summarise: an enabled one if there is one.
-PID=$(pick pif)
+PID=$(pick)
 status="missing"; reason=""; name=""; version=""; vcode=""; author=""; variant=""; en=0
 [ -n "$PID" ] && eval_module "$PID"
 
 # Zygisk backend: the same detection as RKP-Mfr-Auto-Match (its post-fs-data.sh). A module that merely uses Zygisk
 # (it ships a zygisk/ folder, like HMA-OSS) is not a backend, and a name containing "zygisk" alone proves nothing.
-mprop_name() { [ -f "$1/module.prop" ] && grep -iE '^name=' "$1/module.prop" 2>/dev/null | head -n 1 | cut -d= -f2- | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+# name= of a module.prop into $MN: no carriage returns, no spaces or tabs around it (built-ins only, see the top)
+mnamev() {
+  MN=""
+  [ -f "$1/module.prop" ] || return 1
+  { while IFS= read -r _l || [ -n "$_l" ]; do
+      case "$_l" in
+        [Nn][Aa][Mm][Ee]=*)
+          MN=${_l#*=}
+          while :; do case "$MN" in *"$_CR"*) MN=${MN%%"$_CR"*}${MN#*"$_CR"} ;; *) break ;; esac; done
+          while :; do case "$MN" in " "*|"$_TAB"*) MN=${MN#?} ;; *) break ;; esac; done
+          while :; do case "$MN" in *" "|*"$_TAB") MN=${MN%?} ;; *) break ;; esac; done
+          return 0 ;;
+      esac
+    done < "$1/module.prop"; } 2>/dev/null
+  return 0
+}
+mprop_name() { mnamev "$1" || return 1; [ -n "$MN" ] && printf '%s\n' "$MN"; return 0; }
 ZY_KNOWN="rezygisk zygisksu brezygisk BreZygisk neozygisk nyazygisk yukizygisk nextzygisk NextZygisk"
 zy_label() { case "$1" in rezygisk) echo ReZygisk ;; zygisksu) echo "Zygisk Next" ;; brezygisk|BreZygisk) echo BreZygisk ;; neozygisk) echo NeoZygisk ;; nyazygisk) echo NyaZygisk ;; yukizygisk) echo YukiZygisk ;; *) echo NextZygisk ;; esac; }
 detect_zygisk_backend() {
@@ -158,13 +187,13 @@ detect_zygisk_backend() {
     [ -f "$d/remove" ] && continue
     [ -d "$d/zygisk" ] && continue
     bn="${d##*/}"
-    mn=$(mprop_name "$d")
+    mnamev "$d"; mn=$MN
     for f in "$d"/lib64/libzygisk*.so "$d"/lib/libzygisk*.so "$d"/bin/*zygisk* "$d"/zygiskd; do
       [ -f "$f" ] && { echo "${mn:-$bn}"; return; }
     done
-    case "$(lower "$bn $mn")" in
-      *lsposed*|*shamiko*|*assistant*|*vector*) ;;
-      *zygisk*) echo "${mn:-$bn}"; return ;;
+    case "$bn $mn" in
+      *[Ll][Ss][Pp][Oo][Ss][Ee][Dd]*|*[Ss][Hh][Aa][Mm][Ii][Kk][Oo]*|*[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt]*|*[Vv][Ee][Cc][Tt][Oo][Rr]*) ;;
+      *[Zz][Yy][Gg][Ii][Ss][Kk]*) echo "${mn:-$bn}"; return ;;
     esac
   done
   # 7. A provider daemon running outside the modules folder
