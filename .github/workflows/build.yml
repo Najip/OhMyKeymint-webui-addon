@@ -68,16 +68,10 @@ jobs:
             exit 1
           fi
 
-          # Derive base semver (vX.Y.Z) from module/module.prop (e.g. v0.3.0-pre.1 -> v0.3.0)
-          PROP_VER="$(grep -E '^version=' module/module.prop | head -n1 | cut -d= -f2-)"
-          BASE_VER="${PROP_VER%%-*}"
-          [[ "$BASE_VER" == v* ]] || BASE_VER="v${BASE_VER:-0.1.0}"
-
-          # If BASE_VER was already published as a full release tag, bump patch (vX.Y.Z -> vX.Y.(Z+1))
-          while git rev-parse -q --verify "refs/tags/${BASE_VER}" >/dev/null 2>&1; do
-            IFS='.' read -r MAJ MIN PAT <<< "${BASE_VER#v}"
-            BASE_VER="v${MAJ}.${MIN}.$(( ${PAT:-0} + 1 ))"
-          done
+          # The version this build belongs to (vX.Y.Z): one patch above the newest full release, or what
+          # module/module.prop asks for when that is higher. One rule for canary, pre-release and release, in
+          # .github/scripts/base_version.sh (also used by promote-release.yml).
+          BASE_VER="$(bash .github/scripts/base_version.sh)"
 
           next_pre_tag() {
             local max_n=0 n
