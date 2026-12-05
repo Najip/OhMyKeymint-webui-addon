@@ -28,6 +28,8 @@ PROBE="$MODDIR/strongbox/probe.sh"
 OVID=sbhide_test
 OVDIR="$MODS/$OVID"
 OMKMOD=${OMK_TEST_OMKMOD:-/data/adb/modules/oh_my_keymint}   # the OMK module tree, used only to tell stock OMK from omk-sbh
+ORIGS=${OMK_TEST_ORIGS:-/data/adb/sbhide/originals}   # the overlay's copies of the real StrongBox files (non-empty = this device has StrongBox)
+KS2SVC=android.system.keystore2.IKeystoreService/default
 FEAT=android.hardware.strongbox_keystore
 SB_SVC=android.hardware.security.keymint.IKeyMintDevice/strongbox
 
@@ -54,11 +56,40 @@ sb_set() {
 }
 overlay_present() { [ -f "$OVDIR/module.prop" ] && [ ! -e "$OVDIR/remove" ]; }
 
+# Check 4, asked the way Duck asks it: IKeystoreService.getSecurityLevel (transaction 1); 1 = TEE, 2 = STRONGBOX.
+# A level comes back as a binder object (type word 73682a85); a phone without StrongBox - or one where OMK's mask
+# is honoured - answers a service-specific exception (fffffff8) with HARDWARE_TYPE_UNAVAILABLE (-68). Same parsing
+# as strongbox/probe.sh v3 (tab fix included). The TEE level is the control: if it does not come back as a level,
+# the method is not working here and we say unknown rather than guess. One binder call each, milliseconds.
+ks2_ask() {
+  r=$(service call "$KS2SVC" 1 i32 "$1" 2>&1 | tr '\n' ' ')
+  w=$(printf '%s' "$r" | sed "s/Result: Parcel(//; s/'[^']*'//g; s/0x[0-9a-fA-F]*://g; s/)//g" | tr '\t' ' ' | tr -s ' ' | sed 's/^ //')
+  case "${w%% *}" in
+    00000000) case "$w" in *73682a85*|*73622a85*|*77682a85*) echo interface ;; *) echo other ;; esac ;;
+    fffffff8) echo unavailable ;;
+    *) echo other ;;
+  esac
+}
+# yes = keystore2 still hands out a StrongBox level (check 4 visible); hidden = it has none; unknown = cannot tell
+ks2_state() {
+  [ "$(ks2_ask 1)" = interface ] || { echo unknown; return; }
+  case "$(ks2_ask 2)" in interface) echo yes ;; unavailable) echo hidden ;; *) echo unknown ;; esac
+}
+
 # Which OMK is installed: the patched omk-sbh (honours the mask, so check 4 hides) or stock OMK (ignores the flag)?
-# They are metadata-identical, so we confirm it two ways: a build marker the omk-sbh build stamps into the module, or
-# the one log line only the patched build emits. Unconfirmable -> "unknown" (a soft note, never a failure).
+# They are metadata-identical, so, in order: a build marker the omk-sbh build stamps into the module; then BEHAVIOUR -
+# with the mask on and check 4 really observed (keystore2 asked, not the flag), hidden on a device that has StrongBox
+# means the mask is honoured (sbh), still visible means the flag is set but not honoured ("pending": stock OMK, or
+# omk-sbh not booted yet); then the one log line only the patched build writes. Unconfirmable -> "unknown", a soft
+# note, never a failure.   $1 = mask state   $2 = check 4 (yes|hidden|unknown)   $3 = where $2 came from (probe|flag)
 sb_variant() {
   [ -f "$OMKMOD/omk-sbh" ] && { echo sbh; return; }
+  if [ "$1" = on ] && [ "$3" = probe ]; then
+    case "$2" in
+      hidden) [ -n "$(ls -A "$ORIGS" 2>/dev/null)" ] && { echo sbh; return; } ;;
+      yes) echo pending; return ;;
+    esac
+  fi
   for f in /data/adb/omk/*.log /data/misc/keystore/omk/*.log /data/misc/keystore/omk/data/*.log; do
     [ -f "$f" ] && grep -qi 'strongbox feature mask' "$f" 2>/dev/null && { echo sbh; return; }
   done
@@ -136,12 +167,16 @@ case "$1" in
     # check 3: ServiceManager registration
     sc=$(service check "$SB_SVC" 2>/dev/null)
     case "$sc" in *": found"*) echo "SVC=yes" ;; *": not found"*) echo "SVC=no" ;; *) echo "SVC=unknown" ;; esac
-    # check 4: the shell can't read keystore2 reliably on most devices; it's the mask's job. Report the expectation.
-    echo "KS2=$([ "$(mask_state)" = on ] && echo hidden || echo unknown)"
+    # check 4: ask keystore2 itself (ks2_state). Only if that method cannot run here do we fall back to what the
+    # row used to mean - the mask flag's expectation - and KS2SRC says which one you are looking at.
+    m=$(mask_state); k=$(ks2_state); ks=probe
+    if [ "$k" = unknown ]; then k=$([ "$m" = on ] && echo hidden || echo unknown); ks=flag; fi
+    echo "KS2=$k"
+    echo "KS2SRC=$ks"
     [ -s "$CFGBAK" ] && echo "CFGBAK=yes" || echo "CFGBAK=no"
     echo "KILLHAL=$(sb_get killhal)"
     echo "OMKREDETECT=$(sb_get omkredetect)"
-    echo "VARIANT=$(sb_variant)"
+    echo "VARIANT=$(sb_variant "$m" "$k" "$ks")"
     ;;
   report)
     [ -f "$PROBE" ] || { echo "SB_REPORT=noprobe"; exit 1; }

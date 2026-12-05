@@ -3248,7 +3248,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     // patched OMK (check 4)
     const maskTxt = sb.MASK === 'on' ? t('sb.mask.on') : sb.MASK === 'off' ? t('sb.mask.off') : t('sb.mask.unset');
-    const variant = sb.VARIANT === 'sbh' ? 'sbh' : 'unknown';   // soft: 'unknown' is "can't confirm", never a failure
+    // sbh = confirmed (marker, or mask seen honoured by keystore2); pending = mask set but check 4 still visible
+    // (reboot, or stock OMK); unknown = can't confirm - a soft note, never a failure
+    const variant = (sb.VARIANT === 'sbh' || sb.VARIANT === 'pending') ? sb.VARIANT : 'unknown';
     const omkCard = h('div', { class: 'card' },
       h('div', { class: 'card-title' }, t('sb.omk.title')),
       h('div', { class: 'setting-row' },

@@ -307,6 +307,7 @@ if want 13; then
 # flags (some checks hidden, some still showing). Quiet when the feature is off. See strongbox.sh for the checks.
 S=$(sh "$D/strongbox.sh" status 2>/dev/null)
 ov=$(kv OVERLAY "$S"); mask=$(kv MASK "$S"); pm=$(kv PM "$S"); vintf=$(kv VINTF "$S"); svc=$(kv SVC "$S")
+ks2=$(kv KS2 "$S"); ks2src=$(kv KS2SRC "$S")   # check 4 counts only when keystore2 was really asked (probe), never the flag's guess
 if [ "$ov" != yes ] && [ "$mask" != on ]; then
   R sbh.off; info "Hide StrongBox: off"
 elif [ "$ov" != yes ]; then
@@ -319,8 +320,10 @@ elif [ "$vintf" = yes ]; then
   R sbh.vintf sbh-ui; wrn "Hide StrongBox is on but VINTF still declares StrongBox (check 2): reboot to mount the overlay; if it persists, re-apply from the card"
 elif [ "$svc" = yes ]; then
   R sbh.svc; wrn "Hide StrongBox is on but the StrongBox HAL is still registered (check 3): reboot to apply"
+elif [ "$ks2" = yes ] && [ "$ks2src" = probe ]; then
+  R sbh.ks2 sbh-ui; wrn "Hide StrongBox is on but keystore2 still gives out a StrongBox level (check 4): the mask is set but not applied. Reboot; if it persists the running OMK is stock, install the patched OMK (omk-sbh) from the card"
 else
-  R sbh.ok; ok "Hide StrongBox: overlay, HAL and keystore2 mask are all consistent"
+  R sbh.ok; ok "Hide StrongBox: overlay, HAL and keystore2 are all consistent"
 fi
 fi
 
