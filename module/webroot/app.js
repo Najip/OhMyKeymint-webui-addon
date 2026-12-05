@@ -2692,10 +2692,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     // ---- import
     const urlIn = h('input', { type: 'url', placeholder: t('keybox.urlPlaceholder'), autocapitalize: 'off', spellcheck: 'false' });
-    const fileIn = h('input', { type: 'file', accept: '.xml,text/xml,application/xml', style: 'display:none' });
+    // No accept filter: Android's picker greys out a keybox whose stored type is not XML (a download saved as a generic
+    // binary, even when it is named keybox.xml), so it could not be chosen. importTo checks the content anyway.
+    const fileIn = h('input', { type: 'file', style: 'display:none' });
     fileIn.addEventListener('change', async () => {
       const f = fileIn.files && fileIn.files[0];
       if (!f) return;
+      // any file can be picked now, so do not read a huge one into memory: a keybox is a few KB
+      if (f.size > 1048576) { toastErr('KBX-02', t('keybox.badXml')); fileIn.value = ''; return; }
       try { await importTo('tee', await f.text(), f.name); } catch (e) { toastErr('KBX-02', t('keybox.badXml')); }
       fileIn.value = '';
     });
@@ -2763,10 +2767,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
 
     // StrongBox has its own library and its own import (file or link); an import replaces the StrongBox keybox, TEE is not touched.
-    const sbFileIn = h('input', { type: 'file', accept: '.xml,text/xml,application/xml', class: 'sb-file', style: 'display:none' });
+    const sbFileIn = h('input', { type: 'file', class: 'sb-file', style: 'display:none' });   // no accept filter, see fileIn
     sbFileIn.addEventListener('change', async () => {
       const f = sbFileIn.files && sbFileIn.files[0];
       if (!f) return;
+      // any file can be picked now, so do not read a huge one into memory: a keybox is a few KB
+      if (f.size > 1048576) { toastErr('KBX-02', t('keybox.badXml')); sbFileIn.value = ''; return; }
       try { await importTo('sb', await f.text(), f.name); } catch (e) { toastErr('KBX-02', t('keybox.badXml')); }
       sbFileIn.value = '';
     });
