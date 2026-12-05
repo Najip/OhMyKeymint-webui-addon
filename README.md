@@ -36,6 +36,7 @@ Each module works on its own. Installed together, they also:
 | [Notes](docs/notes.md) | Safety notes, reboots, hot install, what runs at boot |
 | [Troubleshooting](docs/troubleshooting.md) | Every error code (UPD, INS, LNK, CFG, KBX, DEV, HC) and what to do |
 | [Build and release](docs/build.md) | CI, releases, tests |
+| [Technical reference](docs/technical.md) | Design specification for reviewers and contributors: system model, invariants, write protocols, keybox handling, update integrity, verification, known limitations |
 | [Submit to a module list](docs/submit.md) | Preparing for the KernelSU Modules Repo and the KernelSU Next list (English) |
 
 Also available in [简体中文](docs/zh-CN/install.md).

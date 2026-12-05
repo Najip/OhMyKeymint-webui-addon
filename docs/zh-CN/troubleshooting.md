@@ -19,6 +19,8 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 ## 更新（UPD）
 
+这一部分的原理与设计：[技术参考（英文）](../technical.md#7-distribution-and-update-integrity)。
+
 ### UPD-01
 **下载链接被拒绝。** 更新器只从本模块自己的 GitHub 发布页下载。链接不同说明发布列表看起来不对。请再次点 **检查更新**；如果反复出现，请反馈。
 
@@ -48,6 +50,8 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 ## 安装 Oh My Keymint 或 RKP-Mfr-Auto-Match（INS）
 
+这一部分的原理与设计：[技术参考（英文）](../technical.md#7-distribution-and-update-integrity)。
+
 ### INS-01
 **下载链接被拒绝。** 只会下载 qwq233/OhMyKeymint 或 Najip/RKP-Mfr-Auto-Match 的最新发布。请稍后重试；如果反复出现，请反馈。
 
@@ -74,6 +78,8 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 ## Oh My Keymint 卡片上的 WebUI（LNK）
 
+这一部分的原理与设计：[技术参考（英文）](../technical.md#5-webui-binding-to-the-oh-my-keymint-card)。
+
 ### LNK-01
 **未安装 Oh My Keymint。** 没有可放置本 WebUI 的卡片。请先安装 Oh My Keymint（主页）。
 
@@ -90,6 +96,8 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 ## 保存设置（CFG）
 
+这一部分的原理与设计：[技术参考（英文）](../technical.md#4-configuration-as-shared-state)。
+
 ### CFG-01
 **文件无法写入。** OMK 的配置文件由 OMK 在首次启动时创建：如果 OMK 还没运行过，请先启动它（重启）。否则请检查 `/data/misc/keystore/omk` 是否存在，以及手机空间是否已满。
 
@@ -100,6 +108,8 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 **Raw 页没有保存 injector.toml，因为 Oh My Keymint 会拒绝它。** 原版 OMK 只接受其[配置说明](https://github.com/qwq233/OhMyKeymint/blob/master/docs/CONFIGURATION.md)中列出的设置；出现任何其他设置时，它会拒绝整个文件，不再让任何应用经过它，Play Integrity 和认证检查都会失败。提示中会列出需要删除的设置。分支版不检查，因为它们可能有自己的设置。另见 [HC-13](#hc-13)。
 
 ## Keybox（KBX）
+
+这一部分的原理与设计：[技术参考（英文）](../technical.md#6-keybox-handling)。
 
 ### KBX-01
 **Keybox 无法写入。** 见 [CFG-01](#cfg-01)；keybox 保存在 `/data/misc/keystore/omk`。
@@ -116,6 +126,8 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 **无法从库中删除该 keybox。** 请重启后重试。
 
 ### KBX-05
+设计：[技术参考 6.2（英文）](../technical.md#62-inspection)。
+
 **Keybox 已保存但未启用**，因为它已过期、被吊销或不完整（提示中会说明）。请换一个 keybox。
 
 更多：[Oh My Keymint 常见问题：Why does a detector say that the certificate is expired or revoked?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#why-does-a-detector-say-that-the-certificate-is-expired-or-revoked) · [Android 密钥认证](https://developer.android.com/privacy-and-security/security-key-attestation?hl=zh-cn)
@@ -125,15 +137,21 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 ## 目标（TGT）
 
+这一部分的原理与设计：[技术参考（英文）](../technical.md#8-target-list-maintenance)。
+
 ### TGT-01
 **无法关闭已更改的应用。** 提示中显示了原因（通常是 WebUI 失去了 root 权限）。目标列表已经保存。请手动关闭这些应用（最近任务，或应用信息 > 强行停止）后再打开，这是 Oh My Keymint 的[配置指南](https://github.com/qwq233/OhMyKeymint/blob/master/docs/CONFIGURATION.md)（英文）在更改应用路由后的要求。
 
 ## 开发者选项（DEV）
 
+这一部分的原理与设计：[技术参考（英文）](../technical.md#32-the-command-bridge-and-its-consequences)。
+
 ### DEV-01
 **无法把日志保存到 Download。** 请检查手机空间是否已满，以及 `/sdcard/Download` 是否存在。
 
 ## 健康检查（HC）
+
+这一部分的原理与设计：[技术参考（英文）](../technical.md#9-health-check-as-a-decision-procedure)。
 
 ### HC-01
 **未安装 Oh My Keymint。** 请在主页安装（**安装** 按钮会从 GitHub 下载原版）。
@@ -188,6 +206,8 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 **健康卡片上的修复没有成功。** 提示会说明原因（例如模块已不存在，或者是卡片永远不会关闭的模块：Oh My Keymint、本插件、RKP-Mfr-Auto-Match）。请改在模块管理器中切换，然后点 **刷新**。
 
 ### HC-13
+设计：[技术参考 4.3（英文）](../technical.md#43-the-injector-guard)。
+
 **Oh My Keymint 拒绝了它的 injector.toml，因此没有应用经过它。** Play Integrity 降为 BASIC，Duck Detector 等应用会看到 bootloader 已解锁。通常发生在从 OMK 分支版切换回来之后：分支版写入了原版 OMK 不认识的设置，原版便拒绝整个文件。重启无效。
 
 在健康卡片上点 **删除未知设置**。它会把文件备份到 `/data/adb/omk_control/backup`，只保留 OMK 文档中列出的设置（应用列表和开关保持不变），然后重启 OMK 的 injector、Play 商店和 Play 服务，无需重启手机。之后点 **检查完整性**。

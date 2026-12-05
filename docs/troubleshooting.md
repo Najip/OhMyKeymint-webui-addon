@@ -4,6 +4,8 @@
 
 Every error in the WebUI and in the health check (the **Action** button on this module's card) has a code. An error message shows it at the end, like **(UPD-03)**: look it up below. Messages are shown as your root manager's own toast, which cannot be tapped; on a manager without one, the WebUI shows its own message that says **Tap for help**. A tap on that, or on the **Help** button in the update window, opens the help for that code: problems of Oh My Keymint itself open [Oh My Keymint's own FAQ](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md) by qwq233, everything about this WebUI opens the matching section below. Every code is listed here, with the same outside links.
 
+Each group of codes links to the part of the [Technical reference](technical.md) that specifies it.
+
 Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong again, tap **Capture Snapshot**, then **Report Issue**: it opens a pre-filled GitHub issue. Please report there rather than in chats.
 
 | Codes | Area |
@@ -18,6 +20,8 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | [HC-01 to HC-13](#hc-01) | Health card (Main tab, or the Action button when built with it) |
 
 ## Updates (UPD)
+
+How this part works, and why: [Technical reference](technical.md#7-distribution-and-update-integrity).
 
 ### UPD-01
 **The download link was refused.** The updater only downloads from this module's own GitHub releases. A different link means the release list looked wrong. Press **Check for update** again; if it keeps happening, report it.
@@ -48,6 +52,8 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 
 ## Installing Oh My Keymint or RKP-Mfr-Auto-Match (INS)
 
+How this part works, and why: [Technical reference](technical.md#7-distribution-and-update-integrity).
+
 ### INS-01
 **The download link was refused.** Only the latest release of qwq233/OhMyKeymint or Najip/RKP-Mfr-Auto-Match is downloaded. Try again later; if it keeps happening, report it.
 
@@ -74,6 +80,8 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 
 ## WebUI on the Oh My Keymint card (LNK)
 
+How this part works, and why: [Technical reference](technical.md#5-webui-binding-to-the-oh-my-keymint-card).
+
 ### LNK-01
 **Oh My Keymint is not installed.** There is no card to put this WebUI on. Install Oh My Keymint first (Main tab).
 
@@ -90,6 +98,8 @@ When the Oh My Keymint module brings its own WebUI (some forks do, e.g. the ITxi
 
 ## Saving settings (CFG)
 
+How this part works, and why: [Technical reference](technical.md#4-configuration-as-shared-state).
+
 ### CFG-01
 **A file could not be written.** OMK's config files are created by OMK on its first start: if OMK has not run yet, start it (reboot) first. Otherwise check that `/data/misc/keystore/omk` exists and that the phone is not out of space.
 
@@ -100,6 +110,8 @@ When the Oh My Keymint module brings its own WebUI (some forks do, e.g. the ITxi
 **The Raw tab did not save injector.toml, because Oh My Keymint would reject it.** The original OMK accepts only the settings its [configuration guide](https://github.com/qwq233/OhMyKeymint/blob/master/docs/CONFIGURATION.md) lists. With any other setting it refuses the whole file and sends no app through it, so Play Integrity and attestation checks fail. The message names the settings to remove. Forks are not checked, because they may have settings of their own. See also [HC-13](#hc-13).
 
 ## Keyboxes (KBX)
+
+How this part works, and why: [Technical reference](technical.md#6-keybox-handling).
 
 ### KBX-01
 **The keybox could not be written.** See [CFG-01](#cfg-01); the keybox goes to `/data/misc/keystore/omk`.
@@ -116,6 +128,8 @@ More: [Oh My Keymint FAQ: What makes a keybox valid?](https://github.com/qwq233/
 **The keybox could not be removed from the library.** Reboot and try again.
 
 ### KBX-05
+Design: [Technical reference, 6.2](technical.md#62-inspection).
+
 **The keybox was saved but not used**, because it is expired, revoked or incomplete (the message says which). Pick another keybox.
 
 More: [Oh My Keymint FAQ: Why does a detector say that the certificate is expired or revoked?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#why-does-a-detector-say-that-the-certificate-is-expired-or-revoked) · [Android key attestation](https://developer.android.com/privacy-and-security/security-key-attestation)
@@ -125,15 +139,21 @@ More: [Oh My Keymint FAQ: Why does a detector say that the certificate is expire
 
 ## Targets (TGT)
 
+How this part works, and why: [Technical reference](technical.md#8-target-list-maintenance).
+
 ### TGT-01
 **The changed apps could not be closed.** The message shows why (usually the WebUI lost root access). Your target list was saved anyway. Close the apps by hand (recent apps, or App info > Force stop) and open them again, as Oh My Keymint's [configuration guide](https://github.com/qwq233/OhMyKeymint/blob/master/docs/CONFIGURATION.md) asks after changing app routing.
 
 ## Developer option (DEV)
 
+How this part works, and why: [Technical reference](technical.md#32-the-command-bridge-and-its-consequences).
+
 ### DEV-01
 **The log could not be saved to Download.** Check that the phone is not out of space and that `/sdcard/Download` exists.
 
 ## Health check (HC)
+
+How this part works, and why: [Technical reference](technical.md#9-health-check-as-a-decision-procedure).
 
 ### HC-01
 **Oh My Keymint is not installed.** Install it from the Main tab (the **Install** button downloads the original from GitHub).
@@ -188,6 +208,8 @@ More: [Oh My Keymint FAQ: Can I use OMK with other root or KeyStore modules?](ht
 **A fix on the Health card did not work.** The message says why (for example, the module is gone, or it is one the card never switches off: Oh My Keymint, this addon, RKP-Mfr-Auto-Match). Switch it in your module manager instead, then press **Refresh**.
 
 ### HC-13
+Design: [Technical reference, 4.3](technical.md#43-the-injector-guard).
+
 **Oh My Keymint rejects its injector.toml, so it sends no app through itself.** Play Integrity drops to BASIC and apps like Duck Detector see an unlocked bootloader. Usually this happens after switching from an OMK fork: the fork wrote settings that the original OMK does not know, and the original refuses the whole file. Rebooting does not help.
 
 Press **Remove unknown settings** on the Health card. It backs up the file to `/data/adb/omk_control/backup`, keeps only the settings OMK documents (your app list and switches stay), then restarts OMK's injector, Play Store and Play services. No reboot is needed. Then press **Check integrity**.

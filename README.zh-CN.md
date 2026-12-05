@@ -36,6 +36,7 @@
 | [说明](docs/zh-CN/notes.md) | 安全说明、重启、热安装、开机时运行的内容 |
 | [故障排查](docs/zh-CN/troubleshooting.md) | 所有错误代码（UPD、INS、LNK、CFG、KBX、DEV、HC）及处理方法 |
 | [构建与发布](docs/zh-CN/build.md) | CI、发布、测试 |
+| [技术参考（英文）](docs/technical.md) | 面向审阅者和贡献者的设计规范：系统模型、不变量、写入协议、keybox 处理、更新完整性、验证方法、已知局限 |
 
 也提供 [English](docs/install.md) 版本。
 

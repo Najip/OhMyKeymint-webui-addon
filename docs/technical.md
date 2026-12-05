@@ -1,0 +1,355 @@
+# Technical reference
+
+[README](../README.md) · [Troubleshooting](troubleshooting.md)
+
+This document specifies the design of OhMyKeymint-webui-addon at the level needed to review it, reproduce its
+behaviour, or extend it. It is written for readers who already know Android's keystore stack, POSIX shell semantics
+and the systemless-module model of KernelSU, APatch and Magisk. The user guides in this folder say *what to press*;
+this document says *what holds, and why*.
+
+Statements marked **(I-n)** are invariants the implementation is tested against. Statements marked **(L-n)** are known
+limitations. Section 10 describes how the invariants are checked and what the checks do not cover.
+
+## Contents
+
+1. [Scope and non-goals](#1-scope-and-non-goals)
+2. [Background: attestation and the position of Oh My Keymint](#2-background-attestation-and-the-position-of-oh-my-keymint)
+3. [System model](#3-system-model)
+4. [Configuration as shared state](#4-configuration-as-shared-state)
+5. [WebUI binding to the Oh My Keymint card](#5-webui-binding-to-the-oh-my-keymint-card)
+6. [Keybox handling](#6-keybox-handling)
+7. [Distribution and update integrity](#7-distribution-and-update-integrity)
+8. [Target-list maintenance](#8-target-list-maintenance)
+9. [Health check as a decision procedure](#9-health-check-as-a-decision-procedure)
+10. [Verification](#10-verification)
+11. [Limitations and open problems](#11-limitations-and-open-problems)
+12. [References](#12-references)
+
+## 1. Scope and non-goals
+
+The addon is a control plane for [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK). OMK is the data plane:
+a user-space KeyMint implementation together with an injector that routes selected apps' keystore traffic to it. The
+addon never takes part in a keystore transaction. It reads and edits OMK's two configuration files, manages the
+keybox files OMK loads, installs and updates modules through the root manager's own installer, and reports state.
+
+Non-goals, by design:
+
+- **No native code, no mounts, no Zygisk.** The module consists of POSIX shell scripts, a WebUI (HTML, CSS, JavaScript
+  without a build step or third-party library) and one small Java class run by `app_process` for HTTPS downloads.
+  It therefore has no in-process presence in any app and nothing for a detector to find in a process image.
+- **No verdict engineering.** The addon does not model, predict or optimise any attestation verifier's decision. It
+  exposes OMK's documented settings and checks that the *setup* is internally consistent (section 9). Whether a given
+  verifier accepts the result is outside the system described here.
+- **No secret handling beyond transport.** OMK's seeds (`[crypto]` in `config.toml`) and keybox private keys pass
+  through file copies. They are never parsed for their value, logged, or included in a diagnostic.
+
+## 2. Background: attestation and the position of Oh My Keymint
+
+Android key attestation lets a relying party verify that a key pair lives in hardware-backed storage and learn the
+state of the device that generated it [1][2]. `keystore2` asks the KeyMint HAL of the requested security level to
+generate a key; the HAL returns an X.509 chain whose leaf carries the `KeyDescription` extension. That extension binds
+the challenge, the key's authorisations and a `RootOfTrust` (verified-boot key, lock state, boot state, patch levels)
+under a signature that chains to a root the verifier trusts. The signing key is either a factory-provisioned batch key
+or, since Android 12, a short-lived key obtained through Remote Key Provisioning [3].
+
+OMK substitutes the KeyMint implementation for the apps in its *scoop* list. For those apps the attestation chain is
+produced in user space and signed with the key material of a *keybox*: an XML container holding, per algorithm, a
+private key and its certificate chain. The fields of `RootOfTrust` and the attested identifiers are taken from
+`config.toml` (`[trust]`, `[device]`). Three consequences matter for this addon:
+
+1. **The keybox is the attestation identity.** OMK derives an identity digest from the key material and chains of
+   the loaded keybox. Client keys whose certificates were issued under that identity are *bound* to it.
+2. **Client keys live in OMK's own database**, not in the secure hardware. Their lifetime is governed by OMK's
+   policy, not by the TEE.
+3. **Identity rotation has a retirement policy.** With `main.retire_stale_keybox_bound_keys = true` (OMK's default,
+   available from OMK 1.2.5), OMK deletes every client key bound to an identity other than the active one when it
+   observes a different identity for that security level, and again at service start. Section 4.4 specifies how the
+   addon treats this setting.
+
+## 3. System model
+
+### 3.1 Principals and privilege domains
+
+| Principal | Domain | Role |
+| --- | --- | --- |
+| Root manager (KernelSU, APatch, Magisk and forks) | app, with a root shell broker | Hosts the WebUI in a WebView, runs module installers, executes shell commands for the page |
+| WebUI page | untrusted renderer inside the manager | Presents state, composes shell commands; has no direct file access |
+| Module scripts | root, manager's SELinux domain | Every read and write on the device |
+| OMK (`keymint` daemon, injector) | its own domains, `keystore` uid for its files | Owns `config.toml`, `injector.toml`, the key database; watches its config and keybox files |
+| GitHub | remote | Release metadata and assets, fetched over HTTPS only |
+
+The trust boundary of interest is between the page and the shell. The page is the only component that handles remote
+content (release notes, a keybox fetched from a URL, a repository page shown in a frame). It can do nothing except
+through `ksu.exec`. All arguments it passes are single-quoted by one function (`q`: wrap in `'…'`, rewrite each `'`
+as `'\''`), and scripts that accept a path or URL validate it again on their side (sections 6.4 and 7).
+
+### 3.2 The command bridge and its consequences
+
+`ksu.exec(cmd, opts, callback)` runs `cmd` in a root shell and reports `(errno, stdout, stderr)`. Three properties of
+real managers shape the design:
+
+- **Serial, blocking execution.** Commands run on the page's thread in at least one widely used manager; the page
+  cannot paint until a command returns. Cost is therefore counted in *shell round trips* and *processes started*, not
+  in JavaScript time. Startup batches independent reads into one script whose parts are delimited by markers
+  (`@@OMK:<name>@@ … @@OMK-RC:<code>@@`) and demultiplexed in the page. Long operations run detached, with the page
+  polling an exit-code file every 500 ms.
+- **End-of-command detection by marker.** The broker learns that a command finished from a marker printed after it.
+  A command that calls `exit` closes the shell before the marker and is reported as failed although its effects
+  happened. No command composed by the page may contain a bare `exit`; a subshell `(exit $rc)` sets the status
+  instead. This is enforced by a test over the page's source.
+- **Unreliable status.** A broker may report failure, with empty `stderr`, for a command that completed. Hence:
+
+  **(I-1) Writes are judged by state, not by status.** After any write that reports failure, the destination is read
+  back (twice, a moment apart) and compared with the intended content, ignoring trailing newlines the broker strips.
+  Equality counts as success.
+
+Scripts are written for the intersection of mksh (Android's `/system/bin/sh`, used for page commands and boot
+scripts) and BusyBox ash (the installer environment). Hot paths use parameter expansion and `case` patterns in place
+of `grep | sed | cut` pipelines, because on the devices of interest a `fork`+`exec` costs milliseconds and a
+per-module pipeline multiplies by the number of installed modules.
+
+### 3.3 Process model
+
+Nothing of this module runs between events except one optional polling loop (section 8). `service.sh` runs once per
+boot: it restores the WebUI binding (section 5), snapshots which provider modules are enabled, applies the two
+guarded edits of section 4.4 if armed, and refreshes the status line in `module.prop`. `customize.sh` runs at install
+and update. Everything else is on demand from the page.
+
+## 4. Configuration as shared state
+
+OMK creates `/data/misc/keystore/omk/config.toml` and `injector.toml` at its first start, fills `[crypto]` with
+generated seeds, rewrites the files itself on migration, and reloads them on change through a file watcher. The files
+are therefore shared mutable state between two writers that do not coordinate. The addon's rules:
+
+**(I-2) The addon never creates these files.** Until OMK has produced them, every editing surface is locked. A file
+created by the addon would lack the seeds, and OMK treats a version-less file as a first start.
+
+**(I-3) Edits are minimal and format-preserving.** The page does not parse TOML into a tree and serialise it back.
+It locates one key inside one `[section]` and rewrites that value in place; comments, ordering, unknown keys and
+whitespace survive byte for byte. A setting is written only when its control changed, onto the file *as it is at save
+time*, re-read immediately before the write. A concurrent change by OMK to another key is thus preserved.
+
+**(I-4) Every write is preceded by a backup** named `<file>.<UTC timestamp>` in `/data/adb/omk_control/backup`
+(mode 700). The newest 20 per file are kept. Backups hold secrets and are removed on uninstall.
+
+### 4.1 Write protocols
+
+Two protocols are used, chosen by what the reader on the other side tolerates.
+
+*In-place overwrite* (config files): the new content is staged in a sibling file and copied **into the existing
+inode**, so owner, mode and SELinux label remain exactly what OMK set.
+
+*Atomic replace* (keybox files): the new content is written to `<name>.incoming.tmp` in the same directory, given the
+old file's mode, owner and label, and renamed over the destination. OMK's watcher then observes a single complete
+file, which is the procedure OMK's own documentation prescribes for keyboxes.
+
+### 4.2 Why OMK's reader makes in-place writes safe at run time
+
+OMK's reload path parses the changed file and, on a missing file, a read error or a parse error, logs and *keeps the
+running configuration*. A file observed mid-write therefore cannot corrupt the running state. A version-less or
+older-version file is rejected at reload with "requires a keymint restart to migrate" rather than migrated. The
+residual risk is at OMK *start*, discussed under (L-1).
+
+### 4.3 The injector guard
+
+The original OMK rejects the whole `injector.toml` when it contains one key it does not document; request routing
+then stays disabled while every status indicator looks healthy. Such keys are left behind by forks. `omk_guard.sh`
+holds the documented schema as an allow-list, removes anything outside it (whole tables, single keys, multi-line
+arrays), and restarts the injector and the Play services processes that cache attestation results. It acts only when
+the installed OMK is the original (module id, author and update URL are checked); a fork's file is never touched.
+
+### 4.4 The single-word edit of `config.toml`
+
+The addon makes exactly one unsolicited change to `config.toml`: at each install or update it sets
+`main.retire_stale_keybox_bound_keys` to `false`, so that a keybox rotation no longer deletes the client keys of
+section 2. The edit is specified as a function on files:
+
+Let *F* be the file as a sequence of lines. A line is a *header* if, after removing leading blanks and a trailing
+carriage return, it starts with `[`; the header *selects main* iff its text up to a `#`, right-trimmed, equals
+`[main]`. A line is a *hit* iff the most recent header selects main, and the text before its first `=`, trimmed,
+equals the key. The *value* of a hit is the text after `=` up to a `#`, trimmed.
+
+- state(*F*) = `on` if there is exactly one hit and its value is `true`; `off` if exactly one hit with value
+  `false`; `absent` if there is none; `odd` otherwise (two hits, or any other value).
+- apply(*F*) is defined only for state `on`: the file equal to *F* except that, on the hit line, the four
+  characters `true` of the value are replaced by `false`. Blanks, comments and line endings on that line, and every
+  other line, are unchanged.
+
+**(I-5)** For every *F*: if state(*F*) ≠ `on` the file is not written. If state(*F*) = `on`, the result is
+apply(*F*), a backup equal to *F* exists, and the destination inode is unchanged.
+
+**(I-6)** The destination holds a complete configuration at every instant of the write. The new text is written
+over the old without truncation (`1<>`), which is sound because apply(*F*) is strictly longer than *F*. A failed
+write is detected by re-reading and answered by restoring the backup.
+
+**(I-7)** Nothing is added. A file without the key (an OMK older than 1.2.5) stays as it is; a flag file defers the
+edit to the first boot at which OMK itself has written the key. After a successful edit the user's later choice
+stands until the next install.
+
+The same function, parametrised by key, withdraws an option that an erroneously published test build may have set.
+It is not used for anything else.
+
+## 5. WebUI binding to the Oh My Keymint card
+
+A root manager opens `<module dir>/webroot` for the card of that module. OMK ships no WebUI. `link.sh` can place a
+symbolic link `oh_my_keymint/webroot → omk_control/webui`, so the addon opens from OMK's card. The state machine has
+three obligations:
+
+- **Reversibility.** Whatever occupied the entry before (nothing, a link owned by another module, or a real folder) is
+  recorded and reinstated by `off` and by uninstall. A link is recreated only while its target exists.
+- **Reachability.** While bound, the addon's own folder is named `webui` so its own card shows no second entry point;
+  `off`, and `sync` when OMK has disappeared, rename it back, so the WebUI can never be left without a card.
+- **Non-interference.** A WebUI that the OMK module ships itself (a real `webroot` with an `index.html`, as some forks
+  do) is never replaced. A competing binder that reappears is detected on its absent→present edge and wins once.
+
+## 6. Keybox handling
+
+### 6.1 Canonical form
+
+Input may be plain XML, base64 of XML, or the hexadecimal encoding of base64 (a format other tools exchange). The
+decoder tries the three in that order and accepts the first whose result contains an `AndroidAttestation` element.
+The text is then parsed, required to have `AndroidAttestation` as document element with at least one `Keybox`,
+stripped of comment nodes, and re-serialised. Comments are removed because injected comment "watermarks" inside PEM
+bodies are a common cause of keyboxes that parse as XML but fail OMK's key/chain consistency check.
+
+### 6.2 Inspection
+
+Inspection is offline and dependency-free. A minimal DER reader walks each certificate far enough to extract the
+serial number and the `Validity` pair, accepting both `UTCTime` (two-digit years pivoted at 50) and
+`GeneralizedTime` [4][5]. From these it computes a verdict:
+
+| Verdict | Condition |
+| --- | --- |
+| `unreadable` | No `Key` element, or a certificate that does not decode, or no `notAfter` at all |
+| `expired` | The earliest `notAfter` over all certificates of all keys is in the past |
+| `incomplete` | A `Key` without a private key or without certificates |
+| `valid` | None of the above |
+
+The verdict is a *necessary* condition only. It says nothing about revocation, about whether the chain verifies, or
+about whether the private key matches the leaf; OMK checks the latter on load. A non-`valid` keybox is stored in the
+library but not applied automatically.
+
+### 6.3 Library and identity
+
+Keyboxes are stored per security level under `/data/adb/omk_control`. The entry in use is identified by comparing
+SHA-256 digests of library files with the file OMK reads, not by name, so the association survives a manual
+replacement. Duplicates by digest collapse to one entry. Automatic clean-up removes entries unused for 30 days and
+those beyond a per-library cap, never the entry in use nor the one just added, and never by age when a timestamp is
+implausible (clock not set).
+
+### 6.4 The file chooser
+
+Android's document picker filters by the MIME type the provider recorded, not by name or content; a keybox saved by a
+messenger as `application/octet-stream` cannot be selected. The addon therefore enumerates storage itself
+(`filepick.sh`) under a confinement rule:
+
+**(I-8)** Every directory argument is resolved to its physical path (`cd` then `pwd -P`) and accepted only if that
+path is the shared-storage root or below it, and not under `Android/data` or `Android/obb`. A symbolic link whose
+target leaves the root resolves outside and is rejected. Enumeration uses `find -type d`/`-type f`, which do not
+match links. A file is read only if its parent passes the rule, it is a regular file and not a link, and it is at
+most 1 MiB.
+
+Listing costs two `find` invocations per directory regardless of its size: one hands all names to a single `stat`,
+the other hands candidate files to a single `grep -l` for the keybox marker, so content-based identification does not
+depend on the extension. Bytes are transferred as base64 and decoded in the page as UTF-8, or UTF-16 when a byte-order
+mark says so.
+
+## 7. Distribution and update integrity
+
+Three channels are derived from one release list: *release* (highest full version), *pre-release* (highest full or
+pre-release version) and *canary* (the rolling build of `main`). Versions are ordered numerically on
+major.minor.patch; a pre-release sorts below the full release with the same numbers; pre-release identifiers compare
+field by field, numeric fields numerically and before alphanumeric ones.
+
+An update or install proceeds as: obtain the asset URL from the GitHub API; require the URL to start with the fixed
+`https://github.com/<owner>/<repo>/releases/download/` prefix of the one repository that operation is for; download
+over HTTPS only, every redirect included; verify the SHA-256 digest published by the API when a hashing tool exists
+on the device; open the archive and require `module.prop` to carry the expected module id (and, for OMK itself, the
+expected author and update URL); only then hand the file to the root manager's own installer.
+
+The downloader exists because stock Android offers shell scripts neither `curl` nor `wget`. It is one Java class run
+by `app_process`, using the platform's TLS stack and trust store. It refuses non-HTTPS URLs and redirects, bounds
+the redirect count and the size, and writes to a `.part` file that is renamed on completion.
+
+Installation is *hot*: the module has no component that must be loaded at boot, so `customize.sh` swaps the WebUI
+through a staging directory (the old one stays if the swap fails), copies the scripts, writes `module.prop` last and
+clears the manager's pending-update marker. OMK itself has a native service and always requires a reboot.
+
+A release is promoted from a build of `main` only: the promotion workflow selects builds of `main` and refuses any
+commit that is not an ancestor of `main`.
+
+## 8. Target-list maintenance
+
+OMK routes exactly the packages in the top-level `scoop` array of `injector.toml`. The optional monitor
+(`autotarget.sh`) adds newly installed third-party packages. It is edge-triggered on the modification time of
+`/data/system/packages.list`, sampled every 20 s, and diff-based against a recorded baseline: the first observation
+only records, so no package that existed before the switch was turned on is ever added. The array is edited by a
+small `awk` program that understands the array's multi-line form and its comments; the rest of the file is copied
+through. Packages named in `exclude.list` are never added.
+
+## 9. Health check as a decision procedure
+
+The health check answers one question: *is the setup internally consistent?* It is deliberately not a verdict
+predictor. It evaluates twelve predicates over local state, each yielding `ok`, `warn`, `bad` or `info` with a stable
+code:
+
+1. OMK installed, and whether it is the original
+2. OMK running
+3. both configuration files present
+4. a TEE keybox set and structurally complete
+5. the optional StrongBox keybox
+6. exactly one keystore injector enabled
+7. exactly one Play Integrity provider enabled
+8. where this WebUI is bound
+9. a working downloader
+10. module files complete
+11. the companion module and what it reports
+12. OMK accepts its `injector.toml` (section 4.3)
+
+Predicates 6 and 7 encode a mutual-exclusion requirement: two modules that hook the same interface produce
+order-dependent results. Remedies are restricted to the root manager's own toggle (an empty `disable` file), are
+recorded in a change list, and are reversible until the next boot. Nothing is ever uninstalled or deleted by a remedy.
+
+## 10. Verification
+
+| Method | Subject | What it establishes |
+| --- | --- | --- |
+| Fixture tests (26 files, run in CI) | every script, the TOML helpers, version ordering, i18n completeness | Stated behaviour on constructed inputs, including failure injection (unwritable file, a write that fails midway) |
+| Differential testing | the edit of section 4.4 | For randomly generated files, the script's state, result and backup equal those of an independent reference implementation written in another language. Thousands of files per run, in two shells |
+| Differential testing against the previous revision | the built-in rewrites of section 3.2 | For randomly generated module sets, the optimised scripts print byte-identical output to the pipelines they replaced |
+| Headless-browser tests | the WebUI | Every tab renders without script errors against a simulated bridge; the file chooser runs against the real `filepick.sh` on a constructed storage tree, including confinement (I-8) |
+| Process accounting (`strace -f -e execve`) | startup and health check | The number of processes started, before and after optimisation |
+
+What this does **not** establish is listed next.
+
+## 11. Limitations and open problems
+
+- **(L-1) Truncating config writes.** The page's save path for `config.toml` and `injector.toml` copies the staged
+  file into the destination with a truncating redirection. For a moment the file is empty. OMK's *reload* path
+  rejects that state (section 4.2), but an OMK process that *starts* in that window would read a version-less file.
+  The edit of section 4.4 already avoids truncation (I-6); moving the page's save path to the same discipline is
+  open work.
+- **(L-2) Shell coverage.** CI and local runs use dash and bash. The scripts target mksh and BusyBox ash and avoid
+  constructs outside POSIX, but no automated run executes them under those shells. On-device self-check scripts
+  exist for that purpose; their results are not part of CI.
+- **(L-3) No concurrency control with OMK.** (I-3) narrows the read-modify-write window to milliseconds but does not
+  close it. A lock that OMK honours does not exist.
+- **(L-4) Inspection is not validation.** Section 6.2 checks dates and structure. Chain verification, key/leaf
+  correspondence and revocation status are not evaluated by the addon.
+- **(L-5) Retained keys keep their original chain.** With retirement off (section 4.4), a client key created under a
+  previous keybox continues to exist with the certificate chain issued then. A relying party that re-fetches and
+  re-verifies that chain sees the old identity. Whether an app does so is app-specific and not observable from here.
+- **(L-6) Storage enumeration depends on the mount namespace.** The chooser takes the first of the usual storage
+  roots that can be listed. Where none can, it falls back to the platform picker with its MIME limitation.
+- **(L-7) Digest verification is conditional.** On a device without any `sha256sum` the asset is checked by module
+  id only.
+
+## 12. References
+
+1. Android Open Source Project, *Key and ID attestation*. <https://source.android.com/docs/security/keystore/attestation>
+2. Android Developers, *Verify hardware-backed key pairs with key attestation*. <https://developer.android.com/privacy-and-security/security-key-attestation>
+3. Android Open Source Project, *Remote Key Provisioning*. <https://source.android.com/docs/core/ota/modular-system/remote-key-provisioning>
+4. D. Cooper et al., *Internet X.509 Public Key Infrastructure Certificate and CRL Profile*, RFC 5280. <https://www.rfc-editor.org/rfc/rfc5280>
+5. ITU-T, *Recommendation X.690: ASN.1 encoding rules (BER, CER, DER)*. <https://www.itu.int/rec/T-REC-X.690>
+6. Oh My Keymint, *Configuration* and *FAQ*. <https://github.com/qwq233/OhMyKeymint/tree/master/docs>
+7. T. Preston-Werner et al., *TOML v1.0.0*. <https://toml.io/en/v1.0.0>
