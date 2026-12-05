@@ -22,7 +22,8 @@ CFG=${OMK_TEST_CFG:-/data/misc/keystore/omk/config.toml}
 MODS=${OMK_TEST_MODS:-/data/adb/modules}
 HOME_DIR=${OMK_TEST_HOME:-/data/adb/omk_control}
 CFGBAK="$HOME_DIR/omk-config.bak"   # full backup of OMK's config.toml, taken before an omk-sbh swap (seeds/keybox/targets)
-OVZIP="$MODDIR/strongbox/sbhide-overlay-v0.6.0.zip"
+SBCFG=${OMK_TEST_SBCFG:-/data/adb/sbhide/config}   # the headless overlay's own knobs: killhal (check 3), omkredetect
+OVZIP="$MODDIR/strongbox/sbhide-overlay-v0.0.1.zip"
 PROBE="$MODDIR/strongbox/probe.sh"
 OVID=sbhide_test
 OVDIR="$MODS/$OVID"
@@ -40,6 +41,16 @@ manager() {
   command -v magisk >/dev/null 2>&1 && echo "magisk --install-module"
 }
 
+# The headless overlay module's own config knobs (killhal = stop the StrongBox HAL for check 3; omkredetect = nudge
+# OMK to re-detect after boot). The overlay reads these at boot; the addon is the only thing that writes them.
+sb_get() { [ -f "$SBCFG" ] && sed -n "s/^$1=//p" "$SBCFG" 2>/dev/null | head -n1; }
+sb_set() {
+  v=$(printf '%s' "$2" | tr -cd '01'); [ -n "$v" ] || return 1
+  mkdir -p "${SBCFG%/*}" 2>/dev/null; [ -f "$SBCFG" ] || : > "$SBCFG"
+  if grep -q "^$1=" "$SBCFG" 2>/dev/null; then
+    t="$SBCFG.t"; sed "s/^$1=.*/$1=$v/" "$SBCFG" > "$t" && cat "$t" > "$SBCFG" && rm -f "$t"
+  else echo "$1=$v" >> "$SBCFG"; fi
+}
 overlay_present() { [ -f "$OVDIR/module.prop" ] && [ ! -e "$OVDIR/remove" ]; }
 
 # mask_strongbox_feature in OMK's config.toml: on|off|unset
@@ -115,6 +126,8 @@ case "$1" in
     # check 4: the shell can't read keystore2 reliably on most devices; it's the mask's job. Report the expectation.
     echo "KS2=$([ "$(mask_state)" = on ] && echo hidden || echo unknown)"
     [ -s "$CFGBAK" ] && echo "CFGBAK=yes" || echo "CFGBAK=no"
+    echo "KILLHAL=$(sb_get killhal)"
+    echo "OMKREDETECT=$(sb_get omkredetect)"
     ;;
   report)
     [ -f "$PROBE" ] || { echo "SB_REPORT=noprobe"; exit 1; }
@@ -134,6 +147,8 @@ case "$1" in
   overlay-remove)  remove_overlay ;;
   backup-config)   backup_config && echo "SB_BACKUP=ok" ;;
   restore-config)  restore_config && echo "SB_RESTORE=ok" || echo "SB_RESTORE=skip" ;;
+  cfg)             # cfg KEY [VAL]: read (no VAL) or write an overlay knob (killhal|omkredetect)
+    if [ -n "$3" ]; then sb_set "$2" "$3" && echo "SB_CFG=$2=$(sb_get "$2")"; else echo "$(sb_get "$2")"; fi ;;
   enable)
     # check 4 on now (live), checks 1-3 via the overlay at the next boot
     backup_config
@@ -150,7 +165,7 @@ case "$1" in
     echo "SB_DISABLE=ok"; echo "SB_REBOOT=needed"
     ;;
   *)
-    echo "usage: strongbox.sh status|report|mask on|off|overlay-install|overlay-remove|backup-config|restore-config|enable|disable"
+    echo "usage: strongbox.sh status|report|mask on|off|cfg KEY [VAL]|overlay-install|overlay-remove|backup-config|restore-config|enable|disable"
     exit 2 ;;
 esac
 exit 0

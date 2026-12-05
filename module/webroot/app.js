@@ -3197,6 +3197,21 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (p && p !== 'done' && p !== 'noprobe') toast(t('sb.diag.saved', { path: p }), false, 9000);
     else toast(t('sb.diag.failed'), true, 6000);
   }
+  // Advanced per-option controls. killhal/omkredetect are overlay knobs the headless module reads at boot (so they
+  // take effect after a reboot); the mask is applied live by restarting OMK.
+  async function sbCfg(key, on) {
+    if (state.sbBusy || state.loadingSb) return;
+    await sh('sh ' + q(STRONGBOX) + ' cfg ' + key + ' ' + (on ? 1 : 0));
+    state.needReboot = true;
+    toast(t('sb.adv.savedReboot'), false, 7000);
+    await loadSb();
+  }
+  async function sbMask(on) {
+    if (state.sbBusy || state.loadingSb) return;
+    await sh('sh ' + q(STRONGBOX) + ' mask ' + (on ? 'on' : 'off'));
+    toast(t('sb.adv.maskSaved'), false, 6000);
+    await loadSb();
+  }
   function sbCheckRow(labelKey, val) {
     const v = val || 'unknown';
     const cls = (v === 'no' || v === 'hidden') ? 'ok' : v === 'yes' ? 'bad' : 'warn';
@@ -3208,14 +3223,21 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (!state.sb) { loadSb(); return h('div', { class: 'card keep-active' }, checkingRow()); }
     const sb = state.sb;
     const on = sb.HIDE === 'on';
+    const locked = !!state.sbBusy || !!state.loadingSb;   // scan-lock: no taps while busy or scanning
+
+    // main Hide toggle (locked + spinner while busy/scanning)
     const cb = h('input', { type: 'checkbox' });
     if (on) cb.checked = true;
-    if (state.sbBusy) cb.disabled = true;
+    if (locked) cb.disabled = true;
     cb.addEventListener('change', () => sbToggle(cb.checked));
+    const title = h('div', { class: 'setting-title' }, t('sb.hide.title'));
+    if (locked) title.appendChild(h('span', { class: 'mini-spin sb-scan', 'aria-hidden': 'true' }));
     const toggle = h('div', { class: 'card keep-active' },
       h('div', { class: 'setting-row' },
-        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('sb.hide.title')), h('small', {}, t('sb.hide.sub'))),
+        h('div', { class: 'text' }, title, h('small', {}, t('sb.hide.sub'))),
         h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }))));
+
+    // what Duck checks (status readout)
     const checks = h('div', { class: 'card' },
       h('div', { class: 'card-title' }, t('sb.checks.title')),
       sbCheckRow('sb.c1', sb.PM),
@@ -3223,16 +3245,39 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       sbCheckRow('sb.c3', sb.SVC),
       sbCheckRow('sb.c4', sb.KS2),
       h('p', { class: 'note' }, t('sb.checks.note')));
+
+    // patched OMK (check 4)
     const maskTxt = sb.MASK === 'on' ? t('sb.mask.on') : sb.MASK === 'off' ? t('sb.mask.off') : t('sb.mask.unset');
     const omkCard = h('div', { class: 'card' },
       h('div', { class: 'card-title' }, t('sb.omk.title')),
       h('p', { class: 'note' }, t('sb.omk.body', { state: maskTxt })),
       h('div', { class: 'actions' }, confirmBtn(t('sb.omk.install'), 'btn', () => obtainSbh())));
+
+    // advanced: each option on its own, greyed/inert when the hide is inactive
+    const advRow = (labelKey, descKey, isOn, handler) => {
+      const c = h('input', { type: 'checkbox' });
+      if (isOn) c.checked = true;
+      if (locked) c.disabled = true;
+      c.addEventListener('change', () => handler(c.checked));
+      return h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, t(labelKey)), h('small', {}, t(descKey))),
+        h('label', { class: 'switch' }, c, h('span', { class: 'slider' })));
+    };
+    const advBody = h('div', {},
+      advRow('sb.adv.hal', 'sb.adv.halDesc', sb.KILLHAL === '1', (v) => sbCfg('killhal', v)),
+      advRow('sb.adv.mask', 'sb.adv.maskDesc', sb.MASK === 'on', (v) => sbMask(v)),
+      advRow('sb.adv.redetect', 'sb.adv.redetectDesc', sb.OMKREDETECT === '1', (v) => sbCfg('omkredetect', v)),
+      h('p', { class: 'note' }, t('sb.adv.note')));
+    if (!on) { advBody.classList.add('greyed'); advBody.setAttribute('inert', ''); advBody.setAttribute('aria-disabled', 'true'); }
+    const adv = h('details', { class: 'grp' }, h('summary', {}, t('sb.adv.title')), advBody);
+
+    // diagnostic
     const diag = h('div', { class: 'card' },
       h('div', { class: 'card-title' }, t('sb.diag.title')),
       h('p', { class: 'note' }, t('sb.diag.body')),
       h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => sbReport() }, t('sb.diag.save'))));
-    return h('div', {}, toggle, checks, omkCard, diag);
+
+    return h('div', {}, toggle, checks, omkCard, adv, diag);
   }
 
   // ---------- shell ----------
