@@ -356,7 +356,8 @@
       const m = kvOf(o.out);
       state.omk = { status: m.OMK_STATUS || 'missing', reason: m.OMK_REASON || '', version: m.OMK_VERSION || '?', author: m.OMK_AUTHOR || '?',
         running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
-        variant: m.OMK_STATE || 'ok', mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', mfrErr: m.MFR_ERROR || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0 };
+        variant: m.OMK_STATE || 'ok', mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', mfrErr: m.MFR_ERROR || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0,
+        checked: true };   // omk_check.sh answered: what it says about the companion module can be relied on
     }
     // Whose WebUI opens from the OhMyKeymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
     state.link = null;
@@ -1935,6 +1936,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   // The companion module's update note, and whether the app showing this page can open its WebUI (see crosswebui.sh).
   async function loadCross() {
+    // No companion module on this phone (omk_check.sh looked): nothing to probe, so no root shell for it.
+    if (state.omk && state.omk.checked && state.omk.mfr === 'missing') { state.cross = null; state.rkpOpen = ''; return; }
     const r = await shBg('sh /data/adb/modules/omk_control/crosswebui.sh probe ' + RKP.id + ' ' + q(RKP.note) + ' ' + RKP.id);
     const kv = {};
     String(r.out || '').replace(/\r/g, '').split('\n').forEach((l) => { const i = l.indexOf('='); if (i > 0) kv[l.slice(0, i)] = l.slice(i + 1); });

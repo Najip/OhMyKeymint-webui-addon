@@ -32,14 +32,19 @@ host() {
 case "$1" in
   probe)
     verid=$2; note=$3; shift 3
-    echo "HOST=$(host)"
-    M="$ADB/modules/$verid"
+    # First: is there a WebUI to open at all? Only then ask Android which app is in front. That question (dumpsys) is
+    # the slow part of this probe, and without something to open its answer is not used. Same lines as before.
+    M="$ADB/modules/$verid"; there=""; ver=""; open=""
     if [ -f "$M/module.prop" ] && [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ]; then
-      echo "VER=$(sed -n 's/^version=//p' "$M/module.prop" | head -n 1 | tr -d '\r')"
+      there=1
+      ver=$(sed -n 's/^version=//p' "$M/module.prop" | head -n 1 | tr -d '\r')
       for id in "$@"; do
-        if [ -f "$ADB/modules/$id/webroot/index.html" ] && [ ! -e "$ADB/modules/$id/disable" ]; then echo "OPEN=$id"; break; fi
+        if [ -f "$ADB/modules/$id/webroot/index.html" ] && [ ! -e "$ADB/modules/$id/disable" ]; then open=$id; break; fi
       done
     fi
+    if [ -n "$open" ]; then echo "HOST=$(host)"; else echo "HOST="; fi
+    [ -n "$there" ] && echo "VER=$ver"
+    [ -n "$open" ] && echo "OPEN=$open"
     echo "NOTE=$(head -n 1 "$note" 2>/dev/null | tr -d '\r')"
     ;;
   open)
