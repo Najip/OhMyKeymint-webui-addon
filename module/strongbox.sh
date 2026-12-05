@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# strongbox.sh - StrongBox hide engine for the OMK WebUI addon (lean; gating comes later).
+# strongbox.sh - StrongBox hide engine for the OMK WebUI addon.
 #
 # Mapped to Duck Detector's four StrongBox checks:
 #   checks 1-3 (PackageManager feature, VINTF manifest, ServiceManager registration):
@@ -12,15 +12,19 @@
 #       OMK's config.toml; obtaining/installing omk-sbh itself is selfupdate.sh sbh-fetch/sbh-install.
 #
 # Reboot: installing (or removing) the overlay needs ONE reboot, because the manager mounts/unmounts a
-# module overlay only at boot. The mask flip alone is applied live by restarting OMK, no reboot needed.
+# module overlay only at boot. enable/disable therefore change everything for that same boot (the mask is written
+# but OMK is not restarted), so the four checks always flip together. Only "mask on|off" (Advanced) applies live.
 #
-# Commands: status | report | mask on|off | overlay-install | overlay-remove | enable | disable
+# Commands: quick | status | report | mask on|off | overlay-install | overlay-remove | enable | disable | ack
+#   quick is the cheap part of status (two file checks, no pm/service/keystore2 calls): the Health check uses it on
+#   every WebUI opening and asks for the full status only while the hide is in use.
 # Output is KEY=VAL lines the WebUI parses, except report (writes a .txt and prints its path).
 
 MODDIR=${0%/*}
 CFG=${OMK_TEST_CFG:-/data/misc/keystore/omk/config.toml}
-MODS=${OMK_TEST_MODS:-/data/adb/modules}
-HOME_DIR=${OMK_TEST_HOME:-/data/adb/omk_control}
+[ -d "$CFG" ] && CFG="$CFG/config.toml"   # the other scripts pass the folder in OMK_TEST_CFG
+MODS=${OMK_TEST_MODS:-${OMK_TEST_ADB:-/data/adb}/modules}
+HOME_DIR=${OMK_TEST_HOME:-${OMK_TEST_ADB:-/data/adb}/omk_control}
 CFGBAK="$HOME_DIR/omk-config.bak"   # full backup of OMK's config.toml, taken before an omk-sbh swap (seeds/keybox/targets)
 SBCFG=${OMK_TEST_SBCFG:-/data/adb/sbhide/config}   # the headless overlay's own knobs: killhal (check 3), omkredetect
 OVZIP="$MODDIR/strongbox/sbhide-overlay-v0.0.1.zip"
@@ -30,6 +34,7 @@ OVDIR="$MODS/$OVID"
 OMKMOD=${OMK_TEST_OMKMOD:-/data/adb/modules/oh_my_keymint}   # the OMK module tree, used only to tell stock OMK from omk-sbh
 ORIGS=${OMK_TEST_ORIGS:-/data/adb/sbhide/originals}   # the overlay's copies of the real StrongBox files (non-empty = this device has StrongBox)
 KS2SVC=android.system.keystore2.IKeystoreService/default
+SBACK="$HOME_DIR/strongbox_ack"   # the risk notice was read and accepted once in the WebUI (kept across updates)
 FEAT=android.hardware.strongbox_keystore
 SB_SVC=android.hardware.security.keymint.IKeyMintDevice/strongbox
 
@@ -54,7 +59,7 @@ sb_set() {
     t="$SBCFG.t"; sed "s/^$1=.*/$1=$v/" "$SBCFG" > "$t" && cat "$t" > "$SBCFG" && rm -f "$t"
   else echo "$1=$v" >> "$SBCFG"; fi
 }
-overlay_present() { [ -f "$OVDIR/module.prop" ] && [ ! -e "$OVDIR/remove" ]; }
+overlay_present() { [ -f "$OVDIR/module.prop" ] && [ ! -e "$OVDIR/remove" ] && [ ! -e "$OVDIR/disable" ]; }
 
 # Check 4, asked the way Duck asks it: IKeystoreService.getSecurityLevel (transaction 1); 1 = TEE, 2 = STRONGBOX.
 # A level comes back as a binder object (type word 73682a85); a phone without StrongBox - or one where OMK's mask
@@ -90,6 +95,9 @@ sb_variant() {
       yes) echo pending; return ;;
     esac
   fi
+  # The log scan is the expensive last resort (logcat -d dumps the whole buffer): only with the mask on, where the
+  # answer matters. With the mask off there is nothing to tell apart.
+  [ "$1" = on ] || { echo unknown; return; }
   for f in /data/adb/omk/*.log /data/misc/keystore/omk/*.log /data/misc/keystore/omk/data/*.log; do
     [ -f "$f" ] && grep -qi 'strongbox feature mask' "$f" 2>/dev/null && { echo sbh; return; }
   done
@@ -143,7 +151,7 @@ install_overlay() {
   m=$(manager); [ -n "$m" ] || { echo "SB_OVERLAY=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" 2>/dev/null
   $m "$OVZIP" > "$HOME_DIR/strongbox_install.log" 2>&1
-  if [ $? -eq 0 ]; then echo "SB_OVERLAY=installed"; else echo "SB_OVERLAY=failed"; return 1; fi
+  if [ $? -eq 0 ]; then rm -f "$OVDIR/disable" 2>/dev/null; echo "SB_OVERLAY=installed"; else echo "SB_OVERLAY=failed"; return 1; fi
 }
 
 remove_overlay() {
@@ -151,11 +159,17 @@ remove_overlay() {
   if : > "$OVDIR/remove" 2>/dev/null; then echo "SB_OVERLAY=removing"; else echo "SB_OVERLAY=removefail"; return 1; fi
 }
 
+quick() {
+  _m=$(mask_state)
+  if overlay_present; then echo "OVERLAY=yes"; else echo "OVERLAY=no"; fi
+  echo "MASK=$_m"
+  if overlay_present && [ "$_m" = on ]; then echo "HIDE=on"; else echo "HIDE=off"; fi
+}
+
 case "$1" in
+  quick) quick ;;
   status)
-    echo "OVERLAY=$(overlay_present && echo yes || echo no)"
-    echo "MASK=$(mask_state)"
-    if overlay_present && [ "$(mask_state)" = on ]; then echo "HIDE=on"; else echo "HIDE=off"; fi
+    quick
     # check 1: PackageManager feature (served by system_server; the overlay'd permissions file feeds it)
     pm list features 2>/dev/null | grep -qi "feature:$FEAT" && echo "PM=yes" || echo "PM=no"
     # check 2: any StrongBox VINTF fragment still readable
@@ -177,6 +191,11 @@ case "$1" in
     echo "KILLHAL=$(sb_get killhal)"
     echo "OMKREDETECT=$(sb_get omkredetect)"
     echo "VARIANT=$(sb_variant "$m" "$k" "$ks")"
+    [ -f "$SBACK" ] && echo "ACK=yes" || echo "ACK=no"
+    ;;
+  ack)
+    mkdir -p "$HOME_DIR" 2>/dev/null; date > "$SBACK" 2>/dev/null
+    [ -f "$SBACK" ] && echo "SB_ACK=ok" || echo "SB_ACK=failed"
     ;;
   report)
     [ -f "$PROBE" ] || { echo "SB_REPORT=noprobe"; exit 1; }
@@ -199,18 +218,21 @@ case "$1" in
   cfg)             # cfg KEY [VAL]: read (no VAL) or write an overlay knob (killhal|omkredetect)
     if [ -n "$3" ]; then sb_set "$2" "$3" && echo "SB_CFG=$2=$(sb_get "$2")"; else echo "$(sb_get "$2")"; fi ;;
   enable)
-    # check 4 on now (live), checks 1-3 via the overlay at the next boot
+    # Everything flips together at the next boot: the overlay (checks 1-3) is only mounted then, so the mask (check 4)
+    # is written now but OMK is NOT restarted - applying it live would leave the phone half hidden until the reboot,
+    # the very mismatch detectors flag. Overlay first: if it cannot be installed nothing else is changed, so a failed
+    # enable never leaves the mask on by itself.
+    [ -f "$CFG" ] || { echo "SB_ENABLE=nocfg"; exit 1; }
     backup_config
-    set_mask true
     install_overlay || { echo "SB_ENABLE=overlayfail"; exit 1; }
-    restart_omk_play
+    set_mask true >/dev/null || { remove_overlay >/dev/null; echo "SB_ENABLE=maskfail"; exit 1; }
     echo "SB_ENABLE=ok"; echo "SB_REBOOT=needed"
     ;;
   disable)
+    # same rule the other way: mask off in the file, overlay marked for removal, both take effect at the next boot
     backup_config
-    set_mask false
+    [ "$(mask_state)" = on ] && set_mask false >/dev/null
     remove_overlay
-    restart_omk_play
     echo "SB_DISABLE=ok"; echo "SB_REBOOT=needed"
     ;;
   *)

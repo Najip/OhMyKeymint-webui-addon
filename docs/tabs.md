@@ -4,6 +4,8 @@
 
 The addon edits `/data/misc/keystore/omk/config.toml` (trust, device identity) and `/data/misc/keystore/omk/injector.toml` (scoop target list, filter, intercept). Comments and keys the UI does not know about are kept. Every save makes a timestamped backup in `/data/adb/omk_control/backup`.
 
+The tab bar starts in **Simple mode**: Main, Health, Keybox and Settings. The other tabs appear with **Settings > Advanced mode** (the **More…** button at the end of the tab bar leads there). Simple mode switches nothing off.
+
 | Tab | What it does |
 | --- | --- |
 | Main (first) | Update prompts, one Health summary line (opens the Health tab), OMK status card, **Play Integrity provider** card (which of PIF Inject / Play Integrity Fix / Play Integrity Fork is installed and switched on, whether a restart is still needed, Zygisk), **WebUI on the Oh My Keymint card**, recommended modules, then Keymint `log_level` (dropdown), `retire_stale_keybox_bound_keys`, `force_skip_system_biometric_hat_verification` |

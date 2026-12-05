@@ -8,6 +8,14 @@ CFG="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 case "$0" in */*) SELF="${0%/*}" ;; *) SELF="." ;; esac
 [ -f "$SELF/link.sh" ] && sh "$SELF/link.sh" off >/dev/null 2>&1
 
+# Hide StrongBox is run from this module: without it nothing could switch the hide off again, so take it back here
+# (its overlay module is marked for removal, our own flag in OMK's config goes back to false; nothing else in
+# config.toml is touched). Only when it is in use.
+if [ -f "$SELF/strongbox.sh" ]; then
+  SBQ=$(sh "$SELF/strongbox.sh" quick 2>/dev/null)
+  case "$SBQ" in *OVERLAY=yes*|*MASK=on*) sh "$SELF/strongbox.sh" disable >/dev/null 2>&1 ;; esac
+fi
+
 # Stop the new-app monitor first (its pid file lives in the folder removed below).
 P=$(cat "$ADB/omk_control/autotarget.pid" 2>/dev/null)
 if [ -n "$P" ] && tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q autotarget; then kill "$P" 2>/dev/null; fi

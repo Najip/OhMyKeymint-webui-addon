@@ -79,6 +79,9 @@ nav button.on {
   border-color: transparent; color: var(--accent); position: sticky; left: 0; right: 0; z-index: 1;
 }
 
+/* Simple mode: the way to the rest of the tabs (Settings > Advanced mode) */
+nav button.more { border-style: dashed; background: transparent; }
+
 /* cards */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin: 0 0 12px; }
 .card-title { font-size: 14px; font-weight: 700; margin: 0 0 8px; }

@@ -305,8 +305,12 @@ fi
 if want 13; then
 # Hide StrongBox (optional feature): read strongbox.sh status and flag a half-applied hide, which is what Duck
 # flags (some checks hidden, some still showing). Quiet when the feature is off. See strongbox.sh for the checks.
-S=$(sh "$D/strongbox.sh" status 2>/dev/null)
-ov=$(kv OVERLAY "$S"); mask=$(kv MASK "$S"); pm=$(kv PM "$S"); vintf=$(kv VINTF "$S"); svc=$(kv SVC "$S")
+# Cheap first (two file checks): the full status asks PackageManager, ServiceManager and keystore2, which is only worth
+# it while the hide is in use. Most phones never get past "quick".
+S=$(sh "$D/strongbox.sh" quick 2>/dev/null)
+ov=$(kv OVERLAY "$S"); mask=$(kv MASK "$S")
+if [ "$ov" = yes ] && [ "$mask" = on ]; then S=$(sh "$D/strongbox.sh" status 2>/dev/null); fi
+pm=$(kv PM "$S"); vintf=$(kv VINTF "$S"); svc=$(kv SVC "$S")
 ks2=$(kv KS2 "$S"); ks2src=$(kv KS2SRC "$S")   # check 4 counts only when keystore2 was really asked (probe), never the flag's guess
 if [ "$ov" != yes ] && [ "$mask" != on ]; then
   R sbh.off; info "Hide StrongBox: off"

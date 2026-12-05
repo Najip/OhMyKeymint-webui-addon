@@ -4,6 +4,8 @@
 
 本附加模块编辑 `/data/misc/keystore/omk/config.toml`（信任、设备身份）和 `/data/misc/keystore/omk/injector.toml`（scoop 目标列表、过滤、拦截）。注释和界面不认识的键会被保留。每次保存都会在 `/data/adb/omk_control/backup` 中生成带时间戳的备份。
 
+标签栏默认是**简洁模式**：主要、健康、密钥库和设置。其余标签页在**设置 > 高级模式**中开启（标签栏末尾的**更多…**按钮会带你过去）。简洁模式不会关闭任何功能。
+
 | 标签页 | 功能 |
 | --- | --- |
 | 主页（第一个） | 更新提示、一行健康汇总（点击打开健康标签）、OMK 状态卡片、**Play Integrity 提供模块**卡片（已安装并开启的是 PIF Inject / Play Integrity Fix / Play Integrity Fork 中的哪个、是否仍需重启、Zygisk）、**Oh My Keymint 卡片上的 WebUI**、推荐模块，然后是 Keymint `log_level`（下拉）、`retire_stale_keybox_bound_keys`、`force_skip_system_biometric_hat_verification` |
