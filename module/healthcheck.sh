@@ -302,6 +302,28 @@ case "$(kv GUARD_STATE "$G")" in
 esac
 fi
 
+if want 13; then
+# Hide StrongBox (optional feature): read strongbox.sh status and flag a half-applied hide, which is what Duck
+# flags (some checks hidden, some still showing). Quiet when the feature is off. See strongbox.sh for the checks.
+S=$(sh "$D/strongbox.sh" status 2>/dev/null)
+ov=$(kv OVERLAY "$S"); mask=$(kv MASK "$S"); pm=$(kv PM "$S"); vintf=$(kv VINTF "$S"); svc=$(kv SVC "$S")
+if [ "$ov" != yes ] && [ "$mask" != on ]; then
+  R sbh.off; info "Hide StrongBox: off"
+elif [ "$ov" != yes ]; then
+  R sbh.noov sbh-ui; bad HC-14 "Hide StrongBox: the keystore2 mask is on but the overlay module is not installed, so checks 1-3 still show StrongBox (mismatch). Turn Hide StrongBox on from the card"
+elif [ "$mask" != on ]; then
+  R sbh.mask sbh-ui; bad HC-15 "Hide StrongBox: the overlay is installed but the keystore2 mask is off (check 4), so apps still see StrongBox (mismatch). Install the patched OMK (omk-sbh) from the card"
+elif [ "$pm" = yes ]; then
+  R sbh.pm sbh-ui; wrn "Hide StrongBox is on but PackageManager still reports StrongBox (check 1): reboot to mount the overlay; if it persists the overlay staged empty, re-apply from the card"
+elif [ "$vintf" = yes ]; then
+  R sbh.vintf sbh-ui; wrn "Hide StrongBox is on but VINTF still declares StrongBox (check 2): reboot to mount the overlay; if it persists, re-apply from the card"
+elif [ "$svc" = yes ]; then
+  R sbh.svc; wrn "Hide StrongBox is on but the StrongBox HAL is still registered (check 3): reboot to apply"
+else
+  R sbh.ok; ok "Hide StrongBox: overlay, HAL and keystore2 mask are all consistent"
+fi
+fi
+
 pace
 echo ""
 echo "Result: $pass passed, $warn to check, $failc failed"

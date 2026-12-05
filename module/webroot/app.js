@@ -331,6 +331,7 @@
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
       ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'], ['prefs', 'cat ' + q(PREFS) + ' 2>/dev/null; true'],
+      ['sbh', "[ -f /data/adb/modules/sbhide_test/module.prop ] && [ ! -e /data/adb/modules/sbhide_test/disable ] && echo OV=1 || echo OV=0; grep -qE '^[[:space:]]*mask_strongbox_feature[[:space:]]*=[[:space:]]*true' /data/misc/keystore/omk/config.toml 2>/dev/null && echo MASK=1 || echo MASK=0"],
       ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]);
@@ -359,6 +360,8 @@
         running: m.OMK_RUNNING === '1', config: m.OMK_CONFIG === '1' || m.OMK_CONFIG === 'ok', disabled: m.OMK_DISABLED === '1',
         variant: m.OMK_STATE || 'ok', mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', mfrErr: m.MFR_ERROR || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0 };
     }
+    // Hide StrongBox state for the Main card: overlay module installed + the keystore2 mask live.
+    { const s = kvOf(g('sbh').out); state.omk.hidden = s.OV === '1'; state.omk.masked = s.MASK === '1'; }
     // Whose WebUI opens from the OhMyKeymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
     state.link = null;
     if (lk.ok && /^LINK_OMK=/m.test(lk.out)) {
@@ -1039,6 +1042,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       rows.push([t('omk.row.author'), o.author, false]);
       rows.push([t('omk.row.daemon'), st === 'restart' ? t('omk.pending') : yes(o.running), st !== 'restart' && !o.running]);
       rows.push([t('omk.row.config'), st === 'restart' ? t('omk.pending') : yes(state.cfgOk), st !== 'restart' && !state.cfgOk]);
+      if (o.hidden) rows.push([t('omk.row.sbh'), o.masked ? t('omk.sbhHidden') : t('omk.sbhReboot'), false]);
     }
     if (state.latest) rows.push([t('omk.row.latest'), state.latest.tag, false]);
     const info = h('div', { class: 'card info-rows' },
@@ -1049,10 +1053,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(OMK_RELEASES) }, t('omk.install')));
     }
     if (st === 'restart') actions.appendChild(confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); }));
-    if (state.latest && state.latest.newer && state.latest.zip && !(selfUi.kind === 'omk' && selfUi.updated)) {
-      actions.appendChild(confirmBtn(t('omk.updateTo', { tag: state.latest.tag }), 'btn primary', () => installSelfUpdate(state.latest, 'omk')));
+    const omkBusyKind = selfUi.kind === 'omk' || selfUi.kind === 'sbh';
+    if (state.latest && state.latest.newer && state.latest.zip && !(omkBusyKind && selfUi.updated)) {
+      const vk = state.latest.variant === 'sbh' ? 'sbh' : 'omk';
+      actions.appendChild(confirmBtn(t(vk === 'sbh' ? 'omk.updateToSbh' : 'omk.updateTo', { tag: state.latest.tag }), 'btn primary', () => installSelfUpdate(state.latest, vk)));
+    } else if (state.latest && state.latest.pending && !selfUi.updated) {
+      // a newer OMK exists but its omk-sbh build is not published yet: never push stock OMK over the hidden build
+      actions.appendChild(h('button', { class: 'btn', disabled: 'disabled' }, t('omk.sbhPending', { tag: state.latest.tag })));
     } else if (state.latest && state.latest.newer && !selfUi.updated) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
-    if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
+    if (omkBusyKind && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
     if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
     // a fork (or an OMK that cannot be verified) is a variant of OMK, not an error: a quiet note says so
@@ -1108,7 +1117,23 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (a) { size = a.size || 0; sha = /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest : ''; }
       } catch (e) { /* the zip is still checked to be the original OMK; only the checksum is skipped */ }
     }
-    state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0 };
+    // When Hide StrongBox is on, the device runs the patched (omk-sbh) build, so an OMK update must come from our
+    // omk-sbh release for the same version - installing stock OMK would un-hide the keystore2 check (check 4). Only
+    // offer it once that build is published; otherwise hold it (pending) rather than pushing stock OMK over the hide.
+    if (state.omk && state.omk.masked) {
+      const vref = tag.includes('-') ? tag.slice(tag.lastIndexOf('-') + 1) : tag;
+      let vzip = '', vsha = '', vsize = 0, has = false;
+      if (newer) {
+        try {
+          const vr = await ghJson('https://api.github.com/repos/' + SB_REPO + '/releases/tags/omk-sbh-' + encodeURIComponent(vref));
+          const va = (vr.assets || []).find((x) => x.name === 'omk-sbh-' + vref + '.zip');
+          if (va) { has = true; vzip = va.browser_download_url; vsize = va.size || 0; if (/^sha256:[0-9a-f]{64}$/i.test(va.digest || '')) vsha = va.digest; }
+        } catch (e) { /* no omk-sbh build for this OMK version yet */ }
+      }
+      state.latest = { tag, code, zip: has ? vzip : '', size: vsize, sha: vsha, url: REPO_URL + '/releases/tag/omk-sbh-' + encodeURIComponent(vref), newer, comparable: mine > 0, variant: 'sbh', pending: newer && !has };
+    } else {
+      state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0 };
+    }
     // "OMK-update" on the card, so it cannot be mistaken for an update of this WebUI ("WebUI-update").
     const note = newer ? '⬆️ OMK-update: ' + tag : '';
     await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
@@ -1619,13 +1644,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Notes and buttons of the window, for the state the update is in (nothing while it runs: it cannot be stopped midway).
   function renderUpdWin() {
-    updWin.title.textContent = selfUi.kind === 'omk' ? t('omk.updTitle') : t('upd.title');
+    updWin.title.textContent = (selfUi.kind === 'omk' || selfUi.kind === 'sbh') ? t('omk.updTitle') : t('upd.title');
     updWin.notes.textContent = ''; updWin.actions.textContent = '';
     const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t('btn.close'));
     if (selfUi.busy) return;
     if (selfUi.updated) {
       if (selfUi.apply === 'reboot') {
-        updWin.notes.appendChild(h('p', { class: 'note warn' }, t(selfUi.kind === 'omk' ? 'omk.rebootNote' : 'prog.rebootNote')));
+        updWin.notes.appendChild(h('p', { class: 'note warn' }, t((selfUi.kind === 'omk' || selfUi.kind === 'sbh') ? 'omk.rebootNote' : 'prog.rebootNote')));
         updWin.actions.appendChild(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
         updWin.actions.appendChild(closeBtn());
       } else if (selfUi.count > 0) {
@@ -1954,7 +1979,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Refresh. Fixes only switch modules on or off with the manager's own toggle (never Oh My Keymint off, nothing deleted);
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
-  const HC_N = 12;
+  const HC_N = 13;
   const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
@@ -2057,6 +2082,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
       case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
       case 'guard-fix': b.push(dis(confirmBtn(t('hc.fix.guard'), 'btn small primary', () => hcFix('guard-fix', 'hc.done.guard', [12])))); break;
+      case 'sbh-ui': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('strongbox') }, t('hc.fix.sbh'))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }
@@ -3149,6 +3175,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     let sl = null;
     try { sl = await latestSbh(); } catch (e) { sl = null; }
     if (!sl || !sl.zip) { toast(t('sb.omk.noRelease'), true, 7000); return; }
+    await sh('sh ' + q(STRONGBOX) + ' backup-config');   // snapshot config.toml (seeds/keybox/targets) before the swap
     await installSelfUpdate(sl, 'sbh');
     loadSb();
   }

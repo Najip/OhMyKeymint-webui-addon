@@ -21,6 +21,7 @@ MODDIR=${0%/*}
 CFG=${OMK_TEST_CFG:-/data/misc/keystore/omk/config.toml}
 MODS=${OMK_TEST_MODS:-/data/adb/modules}
 HOME_DIR=${OMK_TEST_HOME:-/data/adb/omk_control}
+CFGBAK="$HOME_DIR/omk-config.bak"   # full backup of OMK's config.toml, taken before an omk-sbh swap (seeds/keybox/targets)
 OVZIP="$MODDIR/strongbox/sbhide-overlay-v0.6.0.zip"
 PROBE="$MODDIR/strongbox/probe.sh"
 OVID=sbhide_test
@@ -46,6 +47,19 @@ mask_state() {
   [ -r "$CFG" ] || { echo unset; return; }
   v=$(grep -E '^[[:space:]]*mask_strongbox_feature' "$CFG" 2>/dev/null | head -n1 | sed 's/.*=[[:space:]]*//; s/[[:space:]].*//')
   case "$v" in true) echo on ;; false) echo off ;; *) echo unset ;; esac
+}
+
+# Full backup of OMK's config.toml, so swapping the OMK module between stock and the patched omk-sbh build can never
+# lose the user's secret seeds, keybox and targets. config.toml lives in /data/misc (outside the module), so a normal
+# swap keeps it; this is the safety net for the rare case where a variant swap resets or removes it.
+backup_config() { [ -s "$CFG" ] && { mkdir -p "$HOME_DIR" 2>/dev/null; cp -f "$CFG" "$CFGBAK" 2>/dev/null; }; return 0; }
+# Restore ONLY when the live config is missing/empty (e.g. a swap wiped it); never overwrite a config that is present.
+restore_config() {
+  [ -s "$CFGBAK" ] || return 1
+  [ -s "$CFG" ] && return 0
+  mkdir -p "${CFG%/*}" 2>/dev/null
+  cp -f "$CFGBAK" "$CFG" 2>/dev/null && { chmod 0600 "$CFG" 2>/dev/null; return 0; }
+  return 1
 }
 
 # Set the flag without touching the rest of config.toml (seeds/keybox/targets are the user's). Back up first.
@@ -100,6 +114,7 @@ case "$1" in
     case "$sc" in *": found"*) echo "SVC=yes" ;; *": not found"*) echo "SVC=no" ;; *) echo "SVC=unknown" ;; esac
     # check 4: the shell can't read keystore2 reliably on most devices; it's the mask's job. Report the expectation.
     echo "KS2=$([ "$(mask_state)" = on ] && echo hidden || echo unknown)"
+    [ -s "$CFGBAK" ] && echo "CFGBAK=yes" || echo "CFGBAK=no"
     ;;
   report)
     [ -f "$PROBE" ] || { echo "SB_REPORT=noprobe"; exit 1; }
@@ -117,21 +132,25 @@ case "$1" in
     ;;
   overlay-install) install_overlay ;;
   overlay-remove)  remove_overlay ;;
+  backup-config)   backup_config && echo "SB_BACKUP=ok" ;;
+  restore-config)  restore_config && echo "SB_RESTORE=ok" || echo "SB_RESTORE=skip" ;;
   enable)
     # check 4 on now (live), checks 1-3 via the overlay at the next boot
+    backup_config
     set_mask true
     install_overlay || { echo "SB_ENABLE=overlayfail"; exit 1; }
     restart_omk_play
     echo "SB_ENABLE=ok"; echo "SB_REBOOT=needed"
     ;;
   disable)
+    backup_config
     set_mask false
     remove_overlay
     restart_omk_play
     echo "SB_DISABLE=ok"; echo "SB_REBOOT=needed"
     ;;
   *)
-    echo "usage: strongbox.sh status|report|mask on|off|overlay-install|overlay-remove|enable|disable"
+    echo "usage: strongbox.sh status|report|mask on|off|overlay-install|overlay-remove|backup-config|restore-config|enable|disable"
     exit 2 ;;
 esac
 exit 0

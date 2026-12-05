@@ -281,6 +281,7 @@ else
   cp -f "$MODPATH/omk_guard.sh" "$LIVE_DIR/omk_guard.sh"
   cp -f "$MODPATH/strongbox.sh" "$LIVE_DIR/strongbox.sh"
   mkdir -p "$LIVE_DIR/strongbox" && cp -f "$MODPATH/strongbox/"* "$LIVE_DIR/strongbox/" 2>/dev/null
+  [ -f "$MODPATH/post-fs-data.sh" ] && cp -f "$MODPATH/post-fs-data.sh" "$LIVE_DIR/post-fs-data.sh" && chmod 0755 "$LIVE_DIR/post-fs-data.sh"
   # The Action button is in the zip only when built with it on; otherwise drop the old copy so the button goes away.
   if [ -f "$MODPATH/action.sh" ]; then cp -f "$MODPATH/action.sh" "$LIVE_DIR/action.sh"; else rm -f "$LIVE_DIR/action.sh"; fi
   # Our own HTTPS downloader (scripts use it for every GitHub download; stock Android has no curl or wget).
