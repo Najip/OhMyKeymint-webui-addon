@@ -2073,7 +2073,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   function goTab(id, anchor) {
     active = id; render();
-    setTimeout(() => { const el = anchor && document.getElementById(anchor); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else window.scrollTo(0, 0); }, 50);
+    // The title bar and the tabs stay on screen (sticky), so "scroll into view" would put the card's top underneath
+    // them: scroll to just below that bar instead.
+    setTimeout(() => {
+      const el = anchor && document.getElementById(anchor);
+      if (!el) { window.scrollTo(0, 0); return; }
+      const bar = document.querySelector('body > .top');
+      const y = el.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 0) - 8;
+      window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+    }, 50);
   }
   // the buttons of one row
   function hcButtons(r) {
