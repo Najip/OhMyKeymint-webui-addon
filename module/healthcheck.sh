@@ -1,9 +1,9 @@
 #!/system/bin/sh
 # Health check of the Oh My Keymint setup (not a Play Integrity check): the Health check button on the Main tab of the
 # WebUI runs it (and the Action button on the module card, in builds that have it: extras/action.sh).
-# Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 12 tests.
+# Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 13 tests.
 # HC_CANCEL=<file>: stop before the next test once that file exists.
-# HC_ONLY=<n>: only test n (1-12).
+# HC_ONLY=<n>: only test n (1-13).
 # HC_ROWS=1: also print one machine line per test for the Health card on the Main tab:
 #   @@ROW|<ok|warn|bad|info>|<code or ->|<key>|<fix or ->|<arg>|<text>
 #   key: which result (the WebUI shows its own translated text for it), fix: what its button does, arg: names/ids for it.
@@ -312,6 +312,38 @@ case "$(kv GUARD_STATE "$G")" in
   noconfig) R guard.na; info "No injector.toml yet (OhMyKeymint creates it on its first start)" ;;
   *)        R guard.na; info "Not checked: OhMyKeymint is not installed" ;;
 esac
+fi
+
+if want 13; then
+# Hide StrongBox (optional feature): read strongbox.sh status and flag a half-applied hide, which is what Duck
+# flags (some checks hidden, some still showing). Quiet when the feature is off. See strongbox.sh for the checks.
+# Cheap first (two file checks): the full status asks PackageManager, ServiceManager and keystore2, which is only worth
+# it while the hide is in use. Most phones never get past "quick".
+S=$(sh "$D/strongbox.sh" quick 2>/dev/null)
+ov=$(kv OVERLAY "$S"); mask=$(kv MASK "$S")
+if [ "$ov" = yes ] && [ "$mask" = on ]; then S=$(sh "$D/strongbox.sh" status 2>/dev/null); fi
+pm=$(kv PM "$S"); vintf=$(kv VINTF "$S"); svc=$(kv SVC "$S")
+ks2=$(kv KS2 "$S"); ks2src=$(kv KS2SRC "$S")   # check 4 counts only when keystore2 was really asked (probe), never the flag's guess
+if [ "$ov" != yes ] && [ "$mask" != on ]; then
+  R sbh.off; info "Hide StrongBox: off"
+elif [ "$ov" != yes ]; then
+  R sbh.noov sbh-ui; bad HC-14 "Hide StrongBox: the keystore2 mask is on but the overlay module is not installed, so checks 1-3 still show StrongBox (mismatch). Turn Hide StrongBox on from the card"
+elif [ "$mask" != on ]; then
+  R sbh.mask sbh-ui; bad HC-15 "Hide StrongBox: the overlay is installed but the keystore2 mask is off (check 4), so apps still see StrongBox (mismatch). Install the patched OMK (omk-sbh) from the card"
+elif [ "$(kv STAGED "$S")" = stock ]; then
+  # an ordinary OMK update (the module manager's Update button, or a stock zip) is waiting for the reboot
+  R sbh.staged sbh-ui; wrn "Hide StrongBox is on, and an OhMyKeymint update that does not look like the patched build (omk-sbh) is waiting for the reboot: after it, check 4 would show StrongBox again (half hidden). Flash the matching omk-sbh before you reboot, or switch Hide StrongBox off first"
+elif [ "$pm" = yes ]; then
+  R sbh.pm sbh-ui; wrn "Hide StrongBox is on but PackageManager still reports StrongBox (check 1): reboot to mount the overlay; if it persists the overlay staged empty, re-apply from the card"
+elif [ "$vintf" = yes ]; then
+  R sbh.vintf sbh-ui; wrn "Hide StrongBox is on but VINTF still declares StrongBox (check 2): reboot to mount the overlay; if it persists, re-apply from the card"
+elif [ "$svc" = yes ]; then
+  R sbh.svc; wrn "Hide StrongBox is on but the StrongBox HAL is still registered (check 3): reboot to apply"
+elif [ "$ks2" = yes ] && [ "$ks2src" = probe ]; then
+  R sbh.ks2 sbh-ui; wrn "Hide StrongBox is on but keystore2 still gives out a StrongBox level (check 4): the mask is set but not applied. Reboot; if it persists the running OMK is stock, install the patched OMK (omk-sbh) from the card"
+else
+  R sbh.ok; ok "Hide StrongBox: overlay, HAL and keystore2 are all consistent"
+fi
 fi
 
 pace

@@ -45,6 +45,7 @@
 
   const THEME_KEY = 'omk_control_theme';
   const UPD_KEY = 'omk_control_update_channel';
+  const ADV_KEY = 'omk_control_advanced';
   const REPO_URL = 'https://github.com/Najip/OhMyKeymint-webui-addon';
   const UPSTREAM_URL = 'https://github.com/qwq233/OhMyKeymint';
   const USER_URL = 'https://github.com/Najip';
@@ -57,6 +58,7 @@
   const PIF_CHECK = '/data/adb/modules/omk_control/pif_check.sh';
   const LINK_SH = '/data/adb/modules/omk_control/link.sh';
   const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
+  const STRONGBOX = '/data/adb/modules/omk_control/strongbox.sh';
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
@@ -330,6 +332,7 @@
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
       ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'], ['prefs', 'cat ' + q(PREFS) + ' 2>/dev/null; true'],
+      ['sbh', "[ -f /data/adb/modules/sbhide_test/module.prop ] && [ ! -e /data/adb/modules/sbhide_test/disable ] && echo OV=1 || echo OV=0; grep -qE '^[[:space:]]*mask_strongbox_feature[[:space:]]*=[[:space:]]*true' /data/misc/keystore/omk/config.toml 2>/dev/null && echo MASK=1 || echo MASK=0"],
       ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]);
@@ -359,6 +362,8 @@
         variant: m.OMK_STATE || 'ok', mfr: m.MFR_STATE || 'missing', mfrVersion: m.MFR_VERSION || '', mfrErr: m.MFR_ERROR || '', code: parseInt(m.OMK_VERSION_CODE || '0', 10) || 0,
         checked: true };   // omk_check.sh answered: what it says about the companion module can be relied on
     }
+    // Hide StrongBox state for the Main card: overlay module installed + the keystore2 mask live.
+    { const s = kvOf(g('sbh').out); state.omk.hidden = s.OV === '1'; state.omk.masked = s.MASK === '1'; }
     // Whose WebUI opens from the OhMyKeymint card (ours, Tricky Addon's, none) and Tricky Addon's own state
     state.link = null;
     if (lk.ok && /^LINK_OMK=/m.test(lk.out)) {
@@ -1039,6 +1044,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       rows.push([t('omk.row.author'), o.author, false]);
       rows.push([t('omk.row.daemon'), st === 'restart' ? t('omk.pending') : yes(o.running), st !== 'restart' && !o.running]);
       rows.push([t('omk.row.config'), st === 'restart' ? t('omk.pending') : yes(state.cfgOk), st !== 'restart' && !state.cfgOk]);
+      if (o.hidden) rows.push([t('omk.row.sbh'), o.masked ? t('omk.sbhHidden') : t('omk.sbhReboot'), false]);
     }
     if (state.latest) rows.push([t('omk.row.latest'), state.latest.tag, false]);
     const info = h('div', { class: 'card info-rows' },
@@ -1049,17 +1055,30 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(OMK_RELEASES) }, t('omk.install')));
     }
     if (st === 'restart') actions.appendChild(confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); }));
-    if (state.latest && state.latest.newer && state.latest.zip && !(selfUi.kind === 'omk' && selfUi.updated)) {
-      actions.appendChild(confirmBtn(t('omk.updateTo', { tag: state.latest.tag }), 'btn primary', () => installSelfUpdate(state.latest, 'omk')));
-    } else if (state.latest && state.latest.newer && !selfUi.updated) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
-    if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
+    const omkBusyKind = selfUi.kind === 'omk' || selfUi.kind === 'sbh';
+    const fits = latestFits();
+    let heldNote = null;
+    if (fits && state.latest.newer && state.latest.zip && !(omkBusyKind && selfUi.updated)) {
+      const vk = state.latest.variant === 'sbh' ? 'sbh' : 'omk';
+      actions.appendChild(confirmBtn(t(vk === 'sbh' ? 'omk.updateToSbh' : 'omk.updateTo', { tag: state.latest.tag }), 'btn primary', () => installSelfUpdate(state.latest, vk)));
+    } else if (fits && state.latest.pending && !selfUi.updated) {
+      // A newer OMK exists but its omk-sbh build is not there (or could not be looked up): on hold. Stock OMK is never
+      // pushed over the hidden build; the note says what the choices are.
+      actions.appendChild(h('button', { class: 'btn', disabled: 'disabled' }, t(state.latest.unsure ? 'omk.sbhUnsure' : 'omk.sbhPending', { tag: state.latest.tag })));
+      heldNote = h('p', { class: 'note' }, t('omk.sbhHeld', { tag: state.latest.tag }));
+    } else if (fits && state.latest.newer && !selfUi.updated) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
+    if (omkBusyKind && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
     if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
     // a fork (or an OMK that cannot be verified) is a variant of OMK, not an error: a quiet note says so
     const variantNote = present && (o.variant === 'fork' || o.variant === 'unverified')
       ? h('p', { class: 'note' }, t(o.variant === 'fork' ? 'omk.forkNote' : 'omk.unverifiedNote', { author: o.author || '?' })) : null;
-    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, variantNote, actions);
+    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, variantNote, actions, heldNote);
   }
+  // state.latest was worked out for one kind of OhMyKeymint: the stock build, or the patched one while Hide StrongBox
+  // is on. If the hide was switched since, that answer no longer says what may be installed, so it offers nothing
+  // until the next check has run (switching the hide starts one).
+  const latestFits = () => !!state.latest && !!state.omk && ((state.latest.variant === 'sbh') === !!state.omk.masked);
 
   // Rewrites the description shown in the module manager (module/status.sh).
   function refreshManagerStatus() {
@@ -1116,14 +1135,39 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (a) { size = a.size || 0; sha = /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest : ''; }
       } catch (e) { /* the zip is still checked to be the original OMK; only the checksum is skipped */ }
     }
-    state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0 };
+    // When Hide StrongBox is on, the device runs the patched (omk-sbh) build, so an OMK update must come from our
+    // omk-sbh release for the same version - installing stock OMK would un-hide the keystore2 check (check 4). Only
+    // offer it once that build is published; otherwise hold it (pending) rather than pushing stock OMK over the hide.
+    if (state.omk && state.omk.masked) {
+      const vref = tag.includes('-') ? tag.slice(tag.lastIndexOf('-') + 1) : tag;
+      let vzip = '', vsha = '', vsize = 0, has = false, unsure = false;
+      if (newer) {
+        try {
+          const vr = await ghJson('https://api.github.com/repos/' + SB_REPO + '/releases/tags/omk-sbh-' + encodeURIComponent(vref));
+          const va = (vr.assets || []).find((x) => x.name === 'omk-sbh-' + vref + '.zip');
+          if (va) { has = true; vzip = va.browser_download_url; vsize = va.size || 0; if (/^sha256:[0-9a-f]{64}$/i.test(va.digest || '')) vsha = va.digest; }
+        } catch (e) {
+          // "http 404": there is no omk-sbh build for this OMK version (yet). Anything else (no network, GitHub's
+          // hourly limit): it could not be looked up. Held either way; the card says which.
+          unsure = !/^http 404$/.test(String((e && e.message) || ''));
+        }
+      }
+      state.latest = { tag, code, zip: has ? vzip : '', size: vsize, sha: vsha, url: REPO_URL + '/releases/tag/omk-sbh-' + encodeURIComponent(vref), newer, comparable: mine > 0, variant: 'sbh', pending: newer && !has, unsure };
+    } else {
+      state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0 };
+    }
     // "OMK-update" on the card, so it cannot be mistaken for an update of this WebUI ("WebUI-update").
-    const note = newer ? '⬆️ OMK-update: ' + tag : '';
+    // On hold (Hide StrongBox on, no omk-sbh build for it yet): the module card must not advertise it as an update to
+    // take, because the manager's own Update button would install the stock build.
+    const held = !!state.latest.pending;
+    // With its omk-sbh build there: say where to take it from, for the same reason.
+    const note = !newer ? '' : held ? '⏸️ OMK ' + tag + ' on hold (Hide StrongBox)'
+      : state.latest.variant === 'sbh' ? '⬆️ omk-sbh-update: ' + tag + ' (update in this WebUI, not in the manager)' : '⬆️ OMK-update: ' + tag;
     await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"'));
     statusSoon();
     if (quiet) { if (newer) softRender(); return; }
     render();
-    toast(newer ? t('omk.update.newer', { tag }) : t('omk.update.current'));
+    toast(!newer ? t('omk.update.current') : held ? t('omk.update.held', { tag }) : t('omk.update.newer', { tag }), false, held ? 8000 : undefined);
   }
 
   // This addon's own update check (Settings). Three channels, all looked up in one press (two GitHub requests, no login):
@@ -1629,13 +1673,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Notes and buttons of the window, for the state the update is in (nothing while it runs: it cannot be stopped midway).
   function renderUpdWin() {
-    updWin.title.textContent = selfUi.kind === 'omk' ? t('omk.updTitle') : t('upd.title');
+    updWin.title.textContent = (selfUi.kind === 'omk' || selfUi.kind === 'sbh') ? t('omk.updTitle') : t('upd.title');
     updWin.notes.textContent = ''; updWin.actions.textContent = '';
     const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t('btn.close'));
     if (selfUi.busy) return;
     if (selfUi.updated) {
       if (selfUi.apply === 'reboot') {
-        updWin.notes.appendChild(h('p', { class: 'note warn' }, t(selfUi.kind === 'omk' ? 'omk.rebootNote' : 'prog.rebootNote')));
+        updWin.notes.appendChild(h('p', { class: 'note warn' }, t((selfUi.kind === 'omk' || selfUi.kind === 'sbh') ? 'omk.rebootNote' : 'prog.rebootNote')));
         updWin.actions.appendChild(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
         updWin.actions.appendChild(closeBtn());
       } else if (selfUi.count > 0) {
@@ -1791,9 +1835,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // kind: 'self' (this addon) or 'omk' (Oh My Keymint itself: same window, its own zip and checks, always ends in a reboot).
   async function installSelfUpdate(sl, kind) {
     if (selfUi.busy) return;
-    kind = kind === 'omk' ? 'omk' : 'self';
-    const ZIP = kind === 'omk' ? '/data/local/tmp/omk_original_update.zip' : ZIP_FILE;
-    const CMD = kind === 'omk' ? 'omk-' : '';
+    kind = kind === 'omk' ? 'omk' : kind === 'sbh' ? 'sbh' : 'self';
+    const ZIP = kind === 'omk' ? '/data/local/tmp/omk_original_update.zip' : kind === 'sbh' ? '/data/local/tmp/omk_sbh_update.zip' : ZIP_FILE;
+    const CMD = kind === 'omk' ? 'omk-' : kind === 'sbh' ? 'sbh-' : '';
     stopClose(); stopRetryTimer();
     selfUi.busy = true; selfUi.kind = kind; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false; selfUi.lastSl = sl;
     let cliPrefix = '';
@@ -1870,15 +1914,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       await stopPoll();
       if (res !== 'ok') { fail(res || r.err || '?', r.out); return; }
       setFailCount(0); selfUi.failCount = 0;
-      await sh('rm -f /data/adb/omk_control/' + (kind === 'omk' ? 'update.note' : 'self_update.note') + '; sh /data/adb/modules/omk_control/status.sh');
+      await sh('rm -f /data/adb/omk_control/' + (kind === 'self' ? 'self_update.note' : 'update.note') + '; sh /data/adb/modules/omk_control/status.sh');
       selfUi.updated = sl.tag;
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
       progSet(t(selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot', { tag: sl.tag }), 100, 'ok');
       await progWait();   // let the bar reach 100 % before anything else
-      if (kind === 'omk') toast(t('omk.doneReboot', { tag: sl.tag }), false, 9000);
+      if (kind === 'omk' || kind === 'sbh') toast(t('omk.doneReboot', { tag: sl.tag }), false, 9000);
       else if (selfUi.apply === 'reboot') toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
       else { toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000); setTimeout(startClose, 700); }
-    } finally { done = true; selfUi.busy = false; renderUpdWin(); if (kind === 'omk' && selfUi.updated) await loadAll(); render(); }
+    } finally { done = true; selfUi.busy = false; renderUpdWin(); if ((kind === 'omk' || kind === 'sbh') && selfUi.updated) await loadAll(); render(); }
   }
   function updateCard() {
     const removing = !!(state.link && state.link.selfRemoving);
@@ -1966,7 +2010,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Refresh. Fixes only switch modules on or off with the manager's own toggle (never Oh My Keymint off, nothing deleted);
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
-  const HC_N = 12;
+  const HC_N = 13;
   const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
@@ -2049,7 +2093,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   function goTab(id, anchor) {
     active = id; render();
-    setTimeout(() => { const el = anchor && document.getElementById(anchor); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else window.scrollTo(0, 0); }, 50);
+    // The title bar and the tabs stay on screen (sticky), so "scroll into view" would put the card's top underneath
+    // them: scroll to just below that bar instead.
+    setTimeout(() => {
+      const el = anchor && document.getElementById(anchor);
+      if (!el) { window.scrollTo(0, 0); return; }
+      const bar = document.querySelector('body > .top');
+      const y = el.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 0) - 8;
+      window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+    }, 50);
   }
   // the buttons of one row
   function hcButtons(r) {
@@ -2069,6 +2121,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
       case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
       case 'guard-fix': b.push(dis(confirmBtn(t('hc.fix.guard'), 'btn small primary', () => hcFix('guard-fix', 'hc.done.guard', [12])))); break;
+      case 'sbh-ui': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('strongbox') }, t('hc.fix.sbh'))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }
@@ -2233,10 +2286,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const key = 'self|' + ch + '|' + sl.tag;
       if (!(state.later || []).includes(key)) out.push(card(t('prompt.self', { tag: sl.tag, ch: CH[ch] }), () => installSelfUpdate(sl), sl.url, key));
     }
-    const ol = state.latest;
-    if (ol && ol.newer && ol.zip && !selfUi.busy && !(selfUi.kind === 'omk' && selfUi.updated)) {
-      const key = 'omk|' + ol.tag;
-      if (!(state.later || []).includes(key)) out.push(card(t('prompt.omk', { tag: ol.tag }), () => installSelfUpdate(ol, 'omk'), ol.url, key));
+    // OhMyKeymint: the stock build, or its omk-sbh build while Hide StrongBox is on (each with its own installer path).
+    // Nothing while an update is on hold (no zip) or while the answer is stale (latestFits).
+    const ol = latestFits() ? state.latest : null;
+    if (ol && ol.newer && ol.zip && !selfUi.busy && !((selfUi.kind === 'omk' || selfUi.kind === 'sbh') && selfUi.updated)) {
+      const sbh = ol.variant === 'sbh';
+      const key = (sbh ? 'sbh|' : 'omk|') + ol.tag;
+      if (!(state.later || []).includes(key)) out.push(card(t(sbh ? 'prompt.sbh' : 'prompt.omk', { tag: ol.tag }), () => installSelfUpdate(ol, sbh ? 'sbh' : 'omk'), ol.url, key));
     }
     const c = state.cross;
     if (c) {
@@ -3004,11 +3060,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage can be unavailable */ } };
-  // Write all three choices to PREFS (checked by reading it back); a failure only costs the choice on the next opening.
+  // Write the choices to PREFS (checked by reading it back); a failure only costs the choice on the next opening.
   async function savePrefs() {
-    const p = { lang: I.getMode(), theme: document.documentElement.getAttribute('data-theme') || 'system', channel: updChannel() };
+    const p = { lang: I.getMode(), theme: document.documentElement.getAttribute('data-theme') || 'system', channel: updChannel(), advanced: state.advanced ? '1' : '0' };
     state.prefs = p;
-    const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel;
+    const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel + '\nadvanced=' + p.advanced;
     const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + "; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(PREFS)),
       'webui_prefs', () => fileIs(PREFS, body));
     if (!r.ok) noteErr('webui_prefs: not saved (' + r.err + '): the choice may be lost when the WebUI is opened again');
@@ -3017,7 +3073,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // not exist yet is written from what the browser storage holds, so nothing chosen before is lost.
   function syncPrefs() {
     const f = state.prefs || {};
+    state.advanced = lsGet(ADV_KEY) === '1';
     if (!f.lang && !f.theme && !f.channel) { bg(savePrefs()); return; }
+    if (f.advanced === '0' || f.advanced === '1') { state.advanced = f.advanced === '1'; lsSet(ADV_KEY, f.advanced); }
     let changed = false;
     if (f.lang && f.lang !== I.getMode()) { I.setMode(f.lang); changed = true; }
     if (f.theme && f.theme !== (document.documentElement.getAttribute('data-theme') || 'system')) applyTheme(f.theme);
@@ -3032,6 +3090,22 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   function tabSettings() {
     const wrap = h('div');
+
+    // Simple (default) keeps the tab bar to what everyone needs; Advanced shows every tab. Nothing is switched off
+    // either way: a hidden tab still opens when a card or a Health fix leads to it.
+    const advSw = h('input', { type: 'checkbox' });
+    if (state.advanced) advSw.checked = true;
+    advSw.addEventListener('change', () => {
+      state.advanced = advSw.checked;
+      lsSet(ADV_KEY, state.advanced ? '1' : '0');
+      bg(savePrefs());
+      render();
+      toast(t(state.advanced ? 'adv.on' : 'adv.off'));
+    });
+    wrap.appendChild(h('div', { class: 'card keep-active', id: 'advCard' },
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('adv.title')), h('small', {}, t('adv.desc'))),
+        h('label', { class: 'switch' }, advSw, h('span', { class: 'slider' })))));
 
     const langOpts = [['system', 'swatch swatch-system'], ['en'], ['zh']];
     const langGrid = h('div', { class: 'theme-grid' });
@@ -3135,11 +3209,280 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', {}, top, h('div', { class: 'soon' }, preview, label));
   }
 
+  // ---------- StrongBox hide ----------
+  // Status is read from strongbox.sh. Checks 1-3 are hidden by the overlay MODULE it installs (KernelSU mounts it
+  // with the correct SELinux context at the next boot - that is the one reboot). Check 4 is OMK's mask_strongbox_feature,
+  // which only the patched omk-sbh build honours; "Install patched OMK" obtains that build from this addon's releases.
+  const SB_REPO = REPO_URL.replace('https://github.com/', '');
+  async function loadSb() {
+    if (state.loadingSb) return;
+    state.loadingSb = true;
+    const r = await sh('sh ' + q(STRONGBOX) + ' status');
+    const o = {};
+    String(r.out || '').split('\n').forEach((l) => { const m = /^([A-Z0-9_]+)=(.*)$/.exec(l.trim()); if (m) o[m[1]] = m[2]; });
+    state.sb = Object.assign({ ok: r.ok }, o);
+    state.loadingSb = false;
+    if (active === 'strongbox') render();
+  }
+  // The commit an OhMyKeymint version was built from ("1.3.0-7742865" -> "7742865"), or '' when it has none.
+  const sbhRef = (v) => { const x = String(v || ''); const r = x.includes('-') ? x.slice(x.lastIndexOf('-') + 1) : ''; return /^[0-9a-f]{7,40}$/i.test(r) ? r : ''; };
+  // The omk-sbh release built from that commit (published on this addon's repo as a pre-release), or null.
+  async function sbhFor(ref) {
+    const dl = 'https://github.com/' + SB_REPO + '/releases/download/';
+    let rel;
+    try { rel = await ghJson('https://api.github.com/repos/' + SB_REPO + '/releases/tags/omk-sbh-' + encodeURIComponent(ref)); } catch (e) { return null; }
+    const a = (rel.assets || []).find((x) => x.name === 'omk-sbh-' + ref + '.zip' && String(x.browser_download_url || '').startsWith(dl));
+    if (!a) return null;
+    return { tag: String(rel.tag_name), zip: a.browser_download_url, size: a.size || 0, sha: /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest : '', url: rel.html_url || (REPO_URL + '/releases') };
+  }
+  // Which patched build "Install patched OMK" installs: the one made from the OhMyKeymint version that is installed
+  // (a swap, same version); failing that, the one for OMK's newest release when that is newer than the installed
+  // one. Never simply the newest omk-sbh there is: made from another OMK version it could be a downgrade.
+  async function pickSbh() {
+    const mine = sbhRef(state.omk && state.omk.version);
+    if (mine) { const r = await sbhFor(mine); if (r) return r; }
+    const l = state.latest;
+    const up = l && l.newer ? sbhRef(l.tag) : '';
+    if (up && up !== mine) { const r = await sbhFor(up); if (r) return r; }
+    return null;
+  }
+  async function obtainSbh() {
+    toast(t('sb.omk.resolving'));
+    let sl = null;
+    try { sl = await pickSbh(); } catch (e) { sl = null; }
+    if (!sl || !sl.zip) { toast(t('sb.omk.noRelease'), true, 7000); return; }
+    await sh('sh ' + q(STRONGBOX) + ' backup-config');   // snapshot config.toml (seeds/keybox/targets) before the swap
+    await installSelfUpdate(sl, 'sbh');
+    loadSb();
+  }
+  // The hide was switched: what the Main tab knows about OhMyKeymint (hidden, mask) is read again, and the update
+  // answer, worked out for the other kind of OMK, is dropped and looked up afresh (see latestFits).
+  async function sbChanged() {
+    await loadCore();
+    state.latest = null;
+    if (state.omk && state.omk.status !== 'missing') bg(checkUpdate(true));
+  }
+  async function sbToggle(on) {
+    if (state.sbBusy) return;
+    state.sbBusy = true; if (active === 'strongbox') render();
+    toast(t(on ? 'sb.working.on' : 'sb.working.off'));
+    const r = await shBg('sh ' + q(STRONGBOX) + ' ' + (on ? 'enable' : 'disable'));
+    state.sbBusy = false;
+    const out = String(r.out || '');
+    // enable changes nothing unless every step worked (strongbox.sh), so a failure needs no reboot and no undo
+    if (on && !/^SB_ENABLE=ok$/m.test(out)) { toast(t(/SB_ENABLE=(nocfg|maskfail)/.test(out) ? 'sb.err.cfg' : 'sb.err.overlay'), true, 8000); await loadSb(); return; }
+    state.needReboot = true;
+    // not confirmed to be the patched build: say that check 4 depends on it, before the reboot
+    const sure = !!(state.sb && state.sb.VARIANT === 'sbh');
+    toast(t(!on ? 'sb.done.off' : sure ? 'sb.done.on' : 'sb.done.onNeedSbh'), false, 9000);
+    await sbChanged();
+    await loadSb();
+  }
+  // ---- gate. Hide StrongBox is for detector apps only, so it asks for two things before it can be switched ON
+  // (switching it OFF is never blocked): a setup that already works (every Health row but its own green), and a
+  // risk notice read and accepted once - a checkbox plus a sum that needs the order of operations, not just a tap.
+  // The hidden Developer option (five taps on the status card on Main) skips both, for testers.
+  const sbWin = (() => {
+    const box = h('div', { class: 'upd-win exp-win', role: 'alertdialog', 'aria-modal': 'true' });
+    const wrap = h('div', { class: 'upd-overlay', style: 'display:none' }, box);
+    document.body.appendChild(wrap);
+    return { wrap, box };
+  })();
+  function sbWinOpen(on) {
+    sbWin.wrap.style.display = on ? '' : 'none';
+    document.querySelectorAll('body > .top, body > .container').forEach((el) => {
+      el.classList.toggle('upd-dim', on);
+      if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+    });
+  }
+  // a + b × c − d, or (a + b) × c − d: small numbers, but the answer depends on doing the steps in the right order
+  function sbSum() {
+    const r = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+    const a = r(6, 15), b = r(3, 7), c = r(3, 6), d = r(2, 9);
+    return Math.random() < 0.5 ? { q: a + ' + ' + b + ' \u00D7 ' + c + ' \u2212 ' + d, want: a + b * c - d }
+      : { q: '(' + a + ' + ' + b + ') \u00D7 ' + c + ' \u2212 ' + d, want: (a + b) * c - d };
+  }
+  let sbAcked = false;   // accepted in this session (even if saving that failed)
+  const sbAccepted = () => devUnlocked || sbAcked || !!(state.sb && state.sb.ACK === 'yes');
+  // Health rows that block a first enable: everything in trouble except this feature's own row
+  const sbHealthBlock = () => hcs.rows.filter((r) => !r.old && (r.state === 'bad' || r.state === 'warn') && !/^sbh\./.test(r.key || '')).length;
+  // Run go() once the notice is accepted; cancel() when the user backs out.
+  function sbNotice(go, cancel) {
+    if (sbAccepted()) { go(); return; }
+    let sum = sbSum();
+    // The terms sit in their own scrolling box, like any terms of use, and the tick stays locked until that box has
+    // been scrolled to its end: reading them is the point, a tap on the tick alone is not.
+    const cb = h('input', { type: 'checkbox', disabled: 'disabled' });
+    const terms = h('div', { class: 'tos-scroll', tabindex: '0', role: 'document' }, h('p', {}, t('sb.tos.lead')));
+    for (let i = 1; i <= 7; i++) terms.append(h('h4', {}, i + '. ' + t('sb.tos.h.' + i)), h('p', {}, t('sb.tos.p.' + i)));
+    terms.append(h('p', { class: 'dim' }, t('sb.tos.end')));
+    const hint = h('p', { class: 'dim small-label tos-hint' }, '↓ ' + t('sb.tos.scroll'));
+    const ackRow = h('label', { class: 'sb-warn-ack tos-locked' }, cb, h('span', {}, t('sb.tos.ack')));
+    let read = false;
+    // at the end (a few pixels of slack for rounding), or nothing to scroll because the screen is tall enough
+    const unlock = () => {
+      if (read || terms.scrollTop + terms.clientHeight < terms.scrollHeight - 8) return;
+      read = true; cb.disabled = false; ackRow.classList.remove('tos-locked'); hint.style.visibility = 'hidden';
+      window.removeEventListener('resize', unlock);
+    };
+    const shut = () => { window.removeEventListener('resize', unlock); sbWinOpen(false); };
+    const ans = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', class: 'exp-math-in' });
+    const qEl = h('span', {}, t('sb.tos.math', { q: sum.q }));
+    const ok = h('button', { class: 'btn primary exp-go', disabled: 'disabled' }, t('exp.continue'));
+    const sync = () => { ok.disabled = !(cb.checked && parseInt(ans.value.trim(), 10) === sum.want); };
+    cb.addEventListener('change', sync); ans.addEventListener('input', sync);
+    const again = h('button', { class: 'btn small', onclick: () => { sum = sbSum(); qEl.textContent = t('sb.tos.math', { q: sum.q }); ans.value = ''; sync(); } }, t('sb.tos.again'));
+    const no = h('button', { class: 'btn', onclick: () => { shut(); if (cancel) cancel(); } }, t('btn.cancel'));
+    ok.addEventListener('click', async () => {
+      if (ok.disabled) return;
+      ok.disabled = true;
+      sbAcked = true;
+      const w = await sh('sh ' + q(STRONGBOX) + ' ack');
+      if (state.sb && /^SB_ACK=ok$/m.test(String(w.out || ''))) state.sb.ACK = 'yes';
+      shut();
+      go();
+    });
+    terms.addEventListener('scroll', unlock);
+    // turning the phone can leave the box at its end, or with nothing left to scroll, without a scroll event
+    window.addEventListener('resize', unlock);
+    sbWin.box.textContent = '';
+    sbWin.box.append(
+      h('div', { class: 'card-title exp-title' }, '⚠️ ' + t('sb.tos.title')),
+      terms, hint, ackRow,
+      h('label', { class: 'exp-math' }, qEl, ans),
+      h('div', { class: 'actions' }, ok, no, again),
+      h('p', { class: 'dim small-label' }, t('sb.tos.once')));
+    sbWinOpen(true);
+    requestAnimationFrame(unlock);
+  }
+  async function sbReport() {
+    toast(t('sb.diag.running'));
+    const r = await shBg('sh ' + q(STRONGBOX) + ' report');
+    const p = (String(r.out || '').match(/^SB_REPORT=(.*)$/m) || [])[1] || '';
+    if (p && p !== 'done' && p !== 'noprobe') toast(t('sb.diag.saved', { path: p }), false, 9000);
+    else toast(t('sb.diag.failed'), true, 6000);
+  }
+  // Advanced per-option controls. killhal/omkredetect are overlay knobs the headless module reads at boot (so they
+  // take effect after a reboot); the mask is applied live by restarting OMK.
+  async function sbCfg(key, on) {
+    if (state.sbBusy || state.loadingSb) return;
+    await sh('sh ' + q(STRONGBOX) + ' cfg ' + key + ' ' + (on ? 1 : 0));
+    state.needReboot = true;
+    toast(t('sb.adv.savedReboot'), false, 7000);
+    await loadSb();
+  }
+  async function sbMask(on) {
+    if (state.sbBusy || state.loadingSb) return;
+    await sh('sh ' + q(STRONGBOX) + ' mask ' + (on ? 'on' : 'off'));
+    toast(t('sb.adv.maskSaved'), false, 6000);
+    await sbChanged();
+    await loadSb();
+  }
+  function sbCheckRow(labelKey, val) {
+    const v = val || 'unknown';
+    const cls = (v === 'no' || v === 'hidden') ? 'ok' : v === 'yes' ? 'bad' : 'warn';
+    return h('div', { class: 'setting-row' },
+      h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, t(labelKey))),
+      h('span', { class: 'pill ' + cls }, t('sb.v.' + v)));
+  }
+  function tabStrongbox() {
+    if (!state.sb) { loadSb(); return h('div', { class: 'card keep-active' }, checkingRow()); }
+    const sb = state.sb;
+    const on = sb.HIDE === 'on';
+    const locked = !!state.sbBusy || !!state.loadingSb;   // scan-lock: no taps while busy or scanning
+    // Health gate: only for a first enable (nothing of the hide in place yet). Once any part of it is there the
+    // switch stays free, so a half-applied hide can always be finished or undone.
+    const fresh = sb.OVERLAY !== 'yes' && sb.MASK !== 'on';
+    const hcWait = hcs.running || !hcs.rows.length;
+    const hcBad = sbHealthBlock();
+    const gated = fresh && !devUnlocked && (hcWait || hcBad > 0);
+
+    // main Hide toggle (locked + spinner while busy/scanning)
+    const cb = h('input', { type: 'checkbox' });
+    if (on) cb.checked = true;
+    if (locked || (gated && !on)) cb.disabled = true;
+    cb.addEventListener('change', () => {
+      if (!cb.checked) { sbToggle(false); return; }
+      sbNotice(() => sbToggle(true), () => { cb.checked = false; });
+    });
+    const title = h('div', { class: 'setting-title' }, t('sb.hide.title'));
+    if (locked) title.appendChild(h('span', { class: 'mini-spin sb-scan', 'aria-hidden': 'true' }));
+    const toggle = h('div', { class: 'card keep-active' },
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, title, h('small', {}, t('sb.hide.sub'))),
+        h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }))));
+    const gateNote = !gated ? null : h('div', { class: 'card lock-note keep-active' },
+      h('p', { class: 'note' }, hcs.running ? t('sb.gate.wait') : hcBad ? t('sb.gate.health', { n: hcBad }) : t('sb.gate.notRun')),
+      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('health') }, t('conflict.toHealth'))));
+
+    // status readout
+    const checks = h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, t('sb.checks.title')),
+      sbCheckRow('sb.c1', sb.PM),
+      sbCheckRow('sb.c2', sb.VINTF),
+      sbCheckRow('sb.c3', sb.SVC),
+      sbCheckRow('sb.c4', sb.KS2),
+      h('p', { class: 'note' }, t('sb.checks.note')));
+
+    // patched OMK (check 4)
+    const maskTxt = sb.MASK === 'on' ? t('sb.mask.on') : sb.MASK === 'off' ? t('sb.mask.off') : t('sb.mask.unset');
+    // sbh = confirmed (marker, or mask seen honoured by keystore2); pending = mask set but check 4 still visible
+    // (reboot, or stock OMK); unknown = can't confirm - a soft note, never a failure
+    const variant = (sb.VARIANT === 'sbh' || sb.VARIANT === 'pending') ? sb.VARIANT : 'unknown';
+    const omkCard = h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, t('sb.omk.title')),
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, t('sb.omk.variant.label'))),
+        h('span', { class: 'pill ' + (variant === 'sbh' ? 'ok' : 'warn') }, t('sb.omk.variant.' + variant))),
+      h('p', { class: 'note' }, t('sb.omk.body', { state: maskTxt })),
+      h('div', { class: 'actions' }, (() => {
+        const b = confirmBtn(t('sb.omk.install'), 'btn', () => sbNotice(() => obtainSbh()));
+        if (gated) b.disabled = true;
+        return b;
+      })()));
+
+    // advanced: each option on its own, greyed/inert when the hide is inactive
+    const advRow = (labelKey, descKey, isOn, handler) => {
+      const c = h('input', { type: 'checkbox' });
+      if (isOn) c.checked = true;
+      if (locked) c.disabled = true;
+      c.addEventListener('change', () => handler(c.checked));
+      return h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, t(labelKey)), h('small', {}, t(descKey))),
+        h('label', { class: 'switch' }, c, h('span', { class: 'slider' })));
+    };
+    const advBody = h('div', {},
+      advRow('sb.adv.hal', 'sb.adv.halDesc', sb.KILLHAL === '1', (v) => sbCfg('killhal', v)),
+      advRow('sb.adv.mask', 'sb.adv.maskDesc', sb.MASK === 'on', (v) => sbMask(v)),
+      advRow('sb.adv.redetect', 'sb.adv.redetectDesc', sb.OMKREDETECT === '1', (v) => sbCfg('omkredetect', v)),
+      h('p', { class: 'note' }, t('sb.adv.note')));
+    if (!on) { advBody.classList.add('greyed'); advBody.setAttribute('inert', ''); advBody.setAttribute('aria-disabled', 'true'); }
+    const adv = h('details', { class: 'grp' }, h('summary', {}, t('sb.adv.title')), advBody);
+
+    // diagnostic
+    const diag = h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, t('sb.diag.title')),
+      h('p', { class: 'note' }, t('sb.diag.body')),
+      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => sbReport() }, t('sb.diag.save'))));
+
+    // Half set (the mask without the overlay, or the other way round): the switch reads "off", and switching it on
+    // finishes the job. For the other direction there was no way out; this clears whatever part is there.
+    const half = !on && (sb.MASK === 'on' || sb.OVERLAY === 'yes');
+    const halfNote = !half ? null : h('div', { class: 'card lock-note keep-active' },
+      h('p', { class: 'note' }, t('sb.half.note', { mask: maskTxt, ov: t(sb.OVERLAY === 'yes' ? 'sb.half.there' : 'sb.half.missing') })),
+      h('div', { class: 'actions' }, (() => { const b = confirmBtn(t('sb.half.clear'), 'btn', () => sbToggle(false)); if (locked) b.disabled = true; return b; })()));
+    // an ordinary OMK update (the module manager's Update button) waits for the reboot while the hide is on
+    const stagedNote = sb.STAGED !== 'stock' ? null : h('div', { class: 'card lock-note keep-active' }, h('p', { class: 'note' }, t('sb.staged.stock')));
+    return h('div', {}, stagedNote, halfNote, gateNote, toggle, checks, omkCard, adv, diag);
+  }
+
   // ---------- shell ----------
   const TABS = [
-    ['main', tabMain], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
+    ['main', tabMain], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['strongbox', tabStrongbox], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
     ['filter', tabFilter], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
   ];
+  // Simple mode shows these; the rest appear with Settings > Advanced (or while one of them is the open tab).
+  const SIMPLE_TABS = ['main', 'health', 'keybox', 'settings'];
   let active = 'main';
 
   const isLocked = () => !!state.omk && (state.omk.status === 'restart' || state.omk.status === 'missing');
@@ -3152,7 +3495,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     nav.textContent = '';
     const hsum = hcSummary();
     const tabName = (id) => t('tab.' + id) + (id === 'health' && !hcs.running && hsum.trouble ? ' ' + (hsum.n.bad ? '❌' + hsum.n.bad : '⚠️' + hsum.n.warn) : '');
-    TABS.forEach(([id]) => nav.appendChild(h('button', { class: id === active ? 'on' : '', onclick: () => { active = id; render(); } }, tabName(id))));
+    TABS.filter(([id]) => state.advanced || SIMPLE_TABS.includes(id) || id === active)
+      .forEach(([id]) => nav.appendChild(h('button', { class: id === active ? 'on' : '', onclick: () => { active = id; render(); } }, tabName(id))));
+    if (!state.advanced) nav.appendChild(h('button', { class: 'more', onclick: () => goTab('settings', 'advCard') }, t('tab.more')));
     nav.scrollLeft = keepX;
     // OMK status at the right of the title: one short pill, only when something needs attention (nothing while it is active)
     const hs = document.getElementById('hstat');
@@ -3180,7 +3525,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // Locked until OMK has started once (just installed, reboot pending) or while it is not installed:
     // everything that edits OMK is greyed out and inert. The status cards and Settings stay usable.
     const lockedByConflict = !isLocked() && conflictLocked();
-    if ((isLocked() || lockedByConflict) && active !== 'settings' && active !== 'integrity' && active !== 'health') {
+    if ((isLocked() || lockedByConflict) && active !== 'settings' && active !== 'integrity' && active !== 'health' && active !== 'strongbox') {
       if (content.classList.contains('card')) greyOut(content);
       else Array.from(content.children).forEach((ch) => { if (!ch.classList.contains('keep-active')) greyOut(ch); });
       if (active !== 'main' && lockedByConflict) {

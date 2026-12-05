@@ -33,6 +33,7 @@
 | [状态](docs/zh-CN/status.md) | OMK 的五种状态及表情、未运行与错误的区别、管理器中的状态、推荐模块 |
 | [标签页](docs/zh-CN/tabs.md) | 各标签页的功能 |
 | [Keybox](docs/zh-CN/keybox.md) | Keybox 库、来源、检查、风险 |
+| [隐藏 StrongBox](docs/zh-CN/strongbox.md) | 可选功能：它改变什么、风险、如何开启和关闭、开启期间 Oh My Keymint 的更新 |
 | [说明](docs/zh-CN/notes.md) | 安全说明、重启、热安装、开机时运行的内容 |
 | [故障排查](docs/zh-CN/troubleshooting.md) | 所有错误代码（UPD、INS、LNK、CFG、KBX、DEV、HC）及处理方法 |
 | [构建与发布](docs/zh-CN/build.md) | CI、发布、测试 |

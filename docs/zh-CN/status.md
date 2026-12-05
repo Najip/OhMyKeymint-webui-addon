@@ -25,6 +25,8 @@ KernelSU / Magisk 中该模块的描述以一行状态开头，例如：
 
 `[✅ Active · OMK v1.2.3 · 🟢 RKP-Mfr-Auto-Match] WebUI addon for Oh My Keymint.`
 
+[隐藏 StrongBox](strongbox.md) 开启期间，当手机处于或即将处于「只隐藏一半」时，这一行还会给出警告：`⚠️ StrongBox half hidden: omk-sbh is not running` 和 `⚠️ stock OMK update waiting: StrongBox would show again`。
+
 它会在安装后、每次开机后不久（`service.sh`），以及打开 WebUI 或点击刷新状态时更新。如果发现更新的 OMK 版本，会加上简短的 `⬆️ OMK-update: vX` 提示（本插件的更新则显示 `⬆️ WebUI-update: vX（通道）`，两者不会混淆）。
 
 ### 检查更新

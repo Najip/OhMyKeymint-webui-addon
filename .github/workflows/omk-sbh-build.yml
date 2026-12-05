@@ -1,5 +1,12 @@
-# Stub on main so "Build omk-sbh" appears in the Actions list. The real build (OMK submodule +
-# StrongBox-mask patch) lives on branch feat/omk-sbh; pick that branch in the Run-workflow dropdown.
+# Build a patched OhMyKeymint (omk-sbh): qwq233 OMK submodule + the StrongBox-mask flag.
+# Mirrors qwq233's own ci.yml build steps, with a pre-build check that the patch still applies
+# and (only) opens an issue if upstream broke the feature we depend on.
+#
+# Runs three ways:
+#   - schedule (daily): track OMK's latest FULL release and build its omk-sbh if not built yet.
+#   - workflow_dispatch with omk_ref: build that exact OMK ref (tag/branch/commit).
+#   - workflow_dispatch blank: build the pinned submodule commit (reproducible manual build).
+# The check job resolves the target and skips the expensive build when omk-sbh-<sha> already exists.
 name: Build omk-sbh
 
 on:
@@ -10,19 +17,228 @@ on:
         type: string
         default: ""
       publish:
-        description: "Also publish an omk-sbh-<ref> release"
+        description: "Publish an omk-sbh-<ref> release (needed for the addon's Hide StrongBox to fetch it)"
+        type: boolean
+        default: true
+      force:
+        description: "Build even if the omk-sbh-<ref> release already exists"
         type: boolean
         default: false
+  schedule:
+    # daily, off the hour (UTC); tracks OMK's latest full release
+    - cron: "23 18 * * *"
 
 permissions:
   contents: write
   issues: write
 
 jobs:
+  # Resolve which OMK commit to build and whether its omk-sbh release already exists. Cheap: no submodule,
+  # no toolchain. The daily run stops here on days when nothing new has shipped.
+  #
+  # The main repo intentionally does NOT host the built omk-sbh binary: this whole workflow is gated to run only
+  # on FORKS. Anyone who wants the patched build forks the repo and runs it on their own fork (it publishes to the
+  # fork's own releases). The source (submodule + patch) stays public so a fork can always self-build.
+  check:
+    if: github.repository != 'Najip/OhMyKeymint-webui-addon'
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.r.outputs.ref }}
+      sha: ${{ steps.r.outputs.sha }}
+      build: ${{ steps.r.outputs.build }}
+    steps:
+      - name: Checkout (superproject only)
+        uses: actions/checkout@v4
+
+      - name: Resolve target + check if already built
+        id: r
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if [ -n "${{ inputs.omk_ref }}" ]; then
+            REF="${{ inputs.omk_ref }}"
+            SHA="$(gh api "repos/qwq233/OhMyKeymint/commits/${REF}" --jq '.sha[0:7]')"
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            # OMK's newest non-draft, non-prerelease release
+            REF="$(gh api repos/qwq233/OhMyKeymint/releases --jq '[.[]|select(.draft==false and .prerelease==false)][0].tag_name')"
+            SHA="$(gh api "repos/qwq233/OhMyKeymint/commits/${REF}" --jq '.sha[0:7]')"
+          else
+            # pinned submodule gitlink (no checkout of the submodule needed)
+            REF=""
+            SHA="$(git ls-tree HEAD external/OhMyKeymint | awk '{print substr($3,1,7)}')"
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.force }}" != "true" ] && gh release view "omk-sbh-${SHA}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "omk-sbh-${SHA} already published; nothing to build."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "Will build omk-sbh-${SHA} (ref='${REF:-pinned}')."
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Run from feat/omk-sbh
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Move OMK submodule to the resolved ref
+        if: needs.check.outputs.ref != ''
         run: |
-          echo "::error::Select branch 'feat/omk-sbh' in the Run-workflow dropdown. The real build lives there; main only registers this entry."
+          cd external/OhMyKeymint
+          git fetch --tags origin "${{ needs.check.outputs.ref }}"
+          git checkout "${{ needs.check.outputs.ref }}"
+          git submodule update --init --recursive
+
+      - name: Pre-build feature check (does the patch still apply?)
+        id: featcheck
+        run: |
+          cd external/OhMyKeymint
+          if git apply --check "$GITHUB_WORKSPACE/patches/mask_strongbox_feature.patch" 2> "$RUNNER_TEMP/patch_err.txt"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open an issue on a breaking change, then stop
+        if: steps.featcheck.outputs.ok == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OMK_REF="$(git -C external/OhMyKeymint rev-parse --short HEAD)"
+          TITLE="StrongBox-mask patch no longer applies to OMK ${OMK_REF}"
+          {
+            echo "The \`mask_strongbox_feature\` patch failed to apply to OhMyKeymint \`${OMK_REF}\`."
+            echo "Upstream likely changed \`strongbox_keymint_present\` or the \`MainConfig\` struct, so the"
+            echo "StrongBox-hide feature is broken for this OMK version. The build was skipped."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/patch_err.txt" || true
+            echo '```'
+            echo
+            echo "Fix: update \`patches/mask_strongbox_feature.patch\` for the new source, then re-run."
+          } > "$RUNNER_TEMP/issue_body.md"
+          EXISTING="$(gh issue list --state open --search "${TITLE} in:title" --json title --jq '.[].title' || true)"
+          if printf '%s\n' "$EXISTING" | grep -qxF "$TITLE"; then
+            echo "Issue already open; not duplicating."
+          else
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/issue_body.md" || true
+          fi
+          echo "::error::StrongBox-mask patch does not apply to this OMK version; see the issue."
           exit 1
+
+      - name: Apply the StrongBox-mask patch
+        run: |
+          cd external/OhMyKeymint
+          git apply "$GITHUB_WORKSPACE/patches/mask_strongbox_feature.patch"
+          git --no-pager diff --stat
+
+      - name: Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: nightly
+          target: aarch64-linux-android
+          components: rustfmt, clippy
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Android NDK, cmake, bindgen, protoc
+        run: |
+          yes | sdkmanager --install "ndk;30.0.16248370" "build-tools;37.0.0" "cmake;4.1.2" --sdk_root="$ANDROID_SDK_ROOT" > /dev/null 2>&1 || true
+          cargo install bindgen-cli
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc-multilib protobuf-compiler
+
+      - name: Build BoringSSL
+        run: |
+          git clone https://boringssl.googlesource.com/boringssl
+          cd boringssl
+          "$ANDROID_SDK_ROOT/cmake/4.1.2/bin/cmake" -GNinja -B build \
+            -DRUST_BINDINGS=aarch64-linux-android \
+            -DCMAKE_SYSROOT="$ANDROID_SDK_ROOT/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot/" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_SDK_ROOT/ndk/30.0.16248370/build/cmake/android.toolchain.cmake" \
+            -DCMAKE_C_FLAGS=-mno-outline-atomics \
+            -DCMAKE_CXX_FLAGS=-mno-outline-atomics \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-33
+          ninja -j"$(nproc)" -C build
+
+      - name: Configure Cargo and build patched OMK
+        env:
+          BORINGSSL_BUILD_DIR: ${{ github.workspace }}/boringssl/build
+          CARGO_HUSKY_DONT_INSTALL_HOOKS: '1'
+        run: |
+          cd external/OhMyKeymint
+          python scripts/setup_cargo_config.py --force \
+            --ndk-root "$ANDROID_SDK_ROOT/ndk/30.0.16248370" --host-tag linux-x86_64
+          printf '\n[patch.crates-io]\nbssl-sys = { path = "%s/boringssl/rust/bssl-sys" }\n' "$GITHUB_WORKSPACE" >> .cargo/config.toml
+          python -m pip install --upgrade pip
+          pip install toml
+          unset RUSTFLAGS
+          python build.py --release
+
+      - name: Collect outputs
+        id: collect
+        run: |
+          cd external/OhMyKeymint
+          OMK_REF="${{ needs.check.outputs.sha }}"
+          ZIP="$(ls target/OhMyKeymint-*.zip | head -1)"
+          # 1) Flashable module TREE. upload-artifact zips whatever it is given, so to get a
+          #    download that is itself a flashable module zip (module files at the root, not a
+          #    zip-inside-a-zip) we upload the UNPACKED tree, not the pre-made .zip.
+          MOD="$GITHUB_WORKSPACE/module_out"; rm -rf "$MOD"; mkdir -p "$MOD"
+          unzip -o -q "$ZIP" -d "$MOD"
+          # Build marker: lets the addon tell this patched build from stock OMK (they are metadata-identical).
+          # The addon checks only that this file exists; the text is for humans reading the module dir.
+          printf 'omk-sbh %s (StrongBox mask) built %s\n' "$OMK_REF" "$(date -u +%FT%TZ)" > "$MOD/omk-sbh"
+          # 2) Loose files for releases / the override slot: the patched keymint, its hash, the
+          #    patch and the source note, plus a ready-made flashable .zip as a single asset.
+          FILES="$GITHUB_WORKSPACE/files"; rm -rf "$FILES"; mkdir -p "$FILES"
+          # Re-zip from the marked tree so the release/flash zip carries the marker too. Zipped from inside
+          # $MOD so module.prop stays at the zip root (a flashable module, not a zip-inside-a-zip).
+          ( cd "$MOD" && zip -r9 -q "$FILES/omk-sbh-${OMK_REF}.zip" . )
+          ( cd "$FILES" && sha256sum "omk-sbh-${OMK_REF}.zip" | awk '{print $1}' > "omk-sbh-${OMK_REF}.zip.sha256" )
+          cp "$MOD/libs/arm64-v8a/keymint" "$FILES/keymint"
+          ( cd "$FILES" && sha256sum keymint | awk '{print $1}' > keymint.sha256 )
+          cp "$GITHUB_WORKSPACE/patches/mask_strongbox_feature.patch" "$FILES/"
+          cp "$GITHUB_WORKSPACE/docs/omk-sbh.md" "$FILES/README-omk-sbh.md"
+          echo "omk_ref=${OMK_REF}" >> "$GITHUB_OUTPUT"
+          echo "---- module_out ----"; ls -la "$MOD"; echo "---- files ----"; ls -la "$FILES"
+
+      - name: Upload flashable module (download = directly flashable zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: omk-sbh-${{ steps.collect.outputs.omk_ref }}-module
+          path: module_out
+          retention-days: 30
+
+      - name: Upload keymint + patch + source note
+        uses: actions/upload-artifact@v4
+        with:
+          name: omk-sbh-${{ steps.collect.outputs.omk_ref }}-files
+          path: files
+          retention-days: 30
+
+      - name: Publish release
+        if: github.event_name != 'workflow_dispatch' || inputs.publish == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Release assets are served as-is (never re-zipped), so the .zip here is directly flashable.
+          # Published as a PRE-RELEASE so it never takes the repo's "Latest" slot - only the WebUI addon and
+          # stock OMK get full releases. The Hide StrongBox flow fetches omk-sbh by exact tag, so pre-release is fine.
+          gh release create "omk-sbh-${{ steps.collect.outputs.omk_ref }}" files/* \
+            --prerelease \
+            --title "omk-sbh ${{ steps.collect.outputs.omk_ref }}" \
+            --notes "Patched OhMyKeymint build (StrongBox mask). Derivative of qwq233/OhMyKeymint; see README-omk-sbh.md and mask_strongbox_feature.patch." \
+            || { gh release upload "omk-sbh-${{ steps.collect.outputs.omk_ref }}" files/* --clobber && gh release edit "omk-sbh-${{ steps.collect.outputs.omk_ref }}" --prerelease; }

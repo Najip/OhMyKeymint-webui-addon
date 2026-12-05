@@ -79,6 +79,9 @@ nav button.on {
   border-color: transparent; color: var(--accent); position: sticky; left: 0; right: 0; z-index: 1;
 }
 
+/* Simple mode: the way to the rest of the tabs (Settings > Advanced mode) */
+nav button.more { border-style: dashed; background: transparent; }
+
 /* cards */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin: 0 0 12px; }
 .card-title { font-size: 14px; font-weight: 700; margin: 0 0 8px; }
@@ -99,6 +102,7 @@ nav button.on {
 .field small, small { color: var(--text-muted); font-size: 12px; line-height: 1.4; }
 .setting-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .setting-row .text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.setting-title { font-weight: 600; }
 input[type=text], input[type=search], input[type=url], textarea, select {
   width: 100%; background: var(--surface-alt); color: var(--text); border: 1px solid var(--btn-border, var(--border));
   border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 14px; outline: none;
@@ -291,7 +295,8 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .soon-sub { margin-top: 6px; font-size: 13px; color: var(--text-muted); text-shadow: 0 0 10px var(--bg); }
 .switch.off-locked { opacity: 0.3; filter: grayscale(1); pointer-events: none; }
 .greyed-text { opacity: 0.45; }
-.switch input:disabled + .slider { cursor: default; }
+/* a switch that cannot be used right now looks it (it only lost its hand cursor before, which a phone never shows) */
+.switch input:disabled + .slider { cursor: default; opacity: 0.45; }
 
 /* debug log */
 .log-box {
@@ -318,6 +323,7 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .inline-load { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: 13px; padding: 6px 0; }
 .mini-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent, var(--text)); animation: boot-spin .8s linear infinite; flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) { .bg-spin, .mini-spin { animation-duration: 3s; } }
+.sb-scan { display: inline-block; vertical-align: middle; margin-left: 8px; width: 14px; height: 14px; }
 
 /* hidden developer options (Settings > Debug log) */
 .dev-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
@@ -397,12 +403,24 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .rec-pair li { font-size: 13px; color: var(--text-muted); margin: 2px 0; }
 
 /* Experimental build warning (canary / pre-release): red popup over the page */
-.exp-win { border: 2px solid var(--bad); background: linear-gradient(rgba(198, 40, 40, 0.10), rgba(198, 40, 40, 0.10)), var(--surface); overflow-y: auto; }
+.exp-win { border: 2px solid var(--bad); background: linear-gradient(rgba(198, 40, 40, 0.10), rgba(198, 40, 40, 0.10)), var(--surface); overflow-y: auto; overscroll-behavior: contain; }
 .exp-title { color: var(--bad); }
 .exp-win .note { color: var(--text); margin: 8px 0; }
 .exp-list { margin: 4px 0 8px; padding-left: 20px; font-size: 14px; }
-.exp-math { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; font-size: 14px; font-weight: 600; }
-.exp-math-in { width: 4.5em; text-align: center; font-size: 16px; }
+/* Hide StrongBox terms: a box of its own that scrolls inside the window; the tick below it is locked until its end */
+.tos-scroll { max-height: 36vh; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--btn-border, var(--border)); border-radius: 12px; padding: 10px 12px; margin: 6px 0 4px; font-size: 14px; line-height: 1.45; }
+.tos-scroll h4 { margin: 12px 0 4px; font-size: 14px; font-weight: 700; }
+.tos-scroll p { margin: 0 0 6px; }
+.tos-hint { margin: 2px 0 6px; }
+.sb-warn-ack.tos-locked { opacity: 0.45; }
+/* short screens (phone held sideways): the window itself has to scroll too, so a swipe that reaches the end of the
+   terms carries on into the window instead of stopping there */
+@media (max-height: 560px) { .tos-scroll { overscroll-behavior: auto; } }
+.exp-math { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 2px 0 10px; font-size: 14px; font-weight: 600; }
+/* the sum stays on one line; the answer box keeps its size and moves below it on a narrow screen */
+.exp-math span { white-space: nowrap; }
+.exp-math-in { flex: 0 0 5em; width: 5em; text-align: center; font-size: 16px; }
 .exp-go { background: var(--bad); border-color: var(--bad); color: #fff; }
 .exp-go:disabled { opacity: 0.45; }
 .exp-win .sb-warn-ack input { accent-color: var(--bad); }

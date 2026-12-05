@@ -21,11 +21,18 @@ LOG="$HOME_DIR/update.log"
 PROG="$HOME_DIR/update.progress"
 BASE="https://github.com/Najip/OhMyKeymint-webui-addon/releases/download/"
 WHAT=self
-case "$1" in omk-*)
-  WHAT=omk
-  ZIP="$TMPD/omk_original_update.zip"
-  BASE="https://github.com/qwq233/OhMyKeymint/releases/download/"
-  LOG="$HOME_DIR/omk_update.log" ;;
+case "$1" in
+  omk-*)
+    WHAT=omk
+    ZIP="$TMPD/omk_original_update.zip"
+    BASE="https://github.com/qwq233/OhMyKeymint/releases/download/"
+    LOG="$HOME_DIR/omk_update.log" ;;
+  sbh-*)
+    # the patched OMK (omk-sbh): an Oh My Keymint build with mask_strongbox_feature, published on THIS
+    # addon's own releases (default BASE above), not qwq233's. Installs like OMK: replaced at next boot.
+    WHAT=sbh
+    ZIP="$TMPD/omk_sbh_update.zip"
+    LOG="$HOME_DIR/omk_update.log" ;;
 esac
 
 # Downloader. Stock Android has no curl or wget for shell scripts, so the first choice is our own tiny downloader
@@ -78,6 +85,13 @@ sha_of() {
 
 is_ours() {
   [ -f "$1" ] || return 1
+  if [ "$WHAT" = sbh ]; then
+    # patched OMK build: must still be an Oh My Keymint module; author is the upstream name or Najip's build
+    p=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r') || return 1
+    printf '%s\n' "$p" | grep -q '^id=oh_my_keymint$' || return 1
+    printf '%s\n' "$p" | grep -qE '^author=(James Clef|qwq233|Najip)$'
+    return
+  fi
   if [ "$WHAT" = omk ]; then
     p=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r') || return 1
     printf '%s\n' "$p" | grep -q '^id=oh_my_keymint$' || return 1
@@ -88,6 +102,7 @@ is_ours() {
   unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | grep -q '^id=omk_control$'
 }
 OURS_TXT="this module (id omk_control)"; [ "$WHAT" = omk ] && OURS_TXT="the original Oh My Keymint (id, author and update link checked)"
+[ "$WHAT" = sbh ] && OURS_TXT="the patched Oh My Keymint (omk-sbh: id and author checked)"
 
 manager() {
   if [ -n "$OMK_TEST_MANAGER" ]; then echo "$OMK_TEST_MANAGER"; return; fi
@@ -125,7 +140,7 @@ fetch() {
 install_zip() {
   z="${1:-$ZIP}"
   is_ours "$z" || { echo "! The file is not $OURS_TXT" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
-  [ "$WHAT" = omk ] && { install_omk "$z"; return; }
+  case "$WHAT" in omk|sbh) install_omk "$z"; return ;; esac
   m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
   : > "$HOME_DIR/auto_update"
@@ -173,6 +188,8 @@ install_omk() {
 case "$1" in
   omk-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog omk-update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   omk-install) r=$(install_zip "$2"); echo "$r"; dlog omk-update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  sbh-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog sbh-update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  sbh-install) r=$(install_zip "$2"); echo "$r"; dlog sbh-update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   install) r=$(install_zip "$2"); echo "$r"; dlog update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
   remove)  [ -d "$LIVE" ] && : > "$LIVE/remove" && echo "UPD_RESULT=ok" || echo "UPD_RESULT=failed" ;;

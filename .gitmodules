@@ -1,0 +1,3 @@
+[submodule "external/OhMyKeymint"]
+	path = external/OhMyKeymint
+	url = https://github.com/qwq233/OhMyKeymint.git

@@ -1,0 +1,52 @@
+diff --git a/src/config.rs b/src/config.rs
+index 8aadd03..f930ff4 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -649,6 +649,12 @@ pub struct MainConfig {
+     /// Delete client keys created under a previous keybox identity when the active keybox
+     /// changes. On by default so a rotated keybox never leaves keys bound to a stale identity.
+     pub retire_stale_keybox_bound_keys: bool,
++    /// Report StrongBox as absent to keystore2 even when the hardware is present, so apps see a
++    /// TEE-only device. This covers Duck's check 4 (keystore2 getSecurityLevel); it pairs with the
++    /// StrongBox-Hider module, which hides checks 1-3 (feature flag, VINTF, servicemanager). Off by
++    /// default. See strongbox_keymint_present() in src/plat/keymint_profile.rs.
++    #[serde(default)]
++    pub mask_strongbox_feature: bool,
+ }
+ 
+ impl Default for MainConfig {
+@@ -658,6 +664,7 @@ impl Default for MainConfig {
+             log_level: "debug".to_string(),
+             force_skip_system_biometric_hat_verification: false,
+             retire_stale_keybox_bound_keys: true,
++            mask_strongbox_feature: false,
+         }
+     }
+ }
+diff --git a/src/plat/keymint_profile.rs b/src/plat/keymint_profile.rs
+index 931a35b..9469470 100644
+--- a/src/plat/keymint_profile.rs
++++ b/src/plat/keymint_profile.rs
+@@ -30,7 +30,21 @@ pub(crate) struct KeyMintHardwareProfile {
+ 
+ pub(crate) fn strongbox_keymint_present() -> bool {
+     static STRONGBOX_PRESENT: OnceLock<bool> = OnceLock::new();
+-    *STRONGBOX_PRESENT.get_or_init(detect_strongbox_keymint_present)
++    // mask_strongbox_feature (config): when set, report StrongBox KeyMint as absent WITHOUT running
++    // detection/hardware probe, so keystore2 getSecurityLevel(STRONGBOX) returns HARDWARE_TYPE_UNAVAILABLE
++    // and only TEE is offered. Pairs with the StrongBox-Hider module (Duck checks 1-3). Off by default.
++    *STRONGBOX_PRESENT.get_or_init(|| {
++        let mask_enabled = crate::config::config()
++            .read()
++            .map(|config| config.main.mask_strongbox_feature)
++            .unwrap_or(false);
++        if mask_enabled {
++            log::info!("StrongBox feature mask enabled; reporting StrongBox KeyMint as absent");
++            false
++        } else {
++            detect_strongbox_keymint_present()
++        }
++    })
+ }
+ 
+ pub(crate) fn resolve_hardware_profile(security_level: SecurityLevel) -> KeyMintHardwareProfile {

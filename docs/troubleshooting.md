@@ -193,3 +193,9 @@ More: [Oh My Keymint FAQ: Can I use OMK with other root or KeyStore modules?](ht
 Press **Remove unknown settings** on the Health card. It backs up the file to `/data/adb/omk_control/backup`, keeps only the settings OMK documents (your app list and switches stay), then restarts OMK's injector, Play Store and Play services. No reboot is needed. Then press **Check integrity**.
 
 The module also does this by itself at every boot and every install or update of this addon (only with the original OMK; forks are never touched, and config.toml is never changed). The log is `/data/adb/omk_control/guard.log`.
+
+### HC-14
+**Hide StrongBox is half set: the option in Oh My Keymint is on, but the extra module that hides the other three places is not installed.** Apps get two different answers about StrongBox. Open the **StrongBox** tab (the button on the Health row leads there) and switch **Hide StrongBox** on to finish it, or press **Clear it** to remove what is there, then reboot. See [Hide StrongBox](strongbox.md#half-hidden).
+
+### HC-15
+**Hide StrongBox is half set: the extra module is installed, but the option in Oh My Keymint is off.** Apps still see StrongBox in the keystore. Open the **StrongBox** tab, install the patched build (omk-sbh) if it is not installed, switch **Hide StrongBox** on, then reboot. To give up on it instead, press **Clear it**. See [Hide StrongBox](strongbox.md#half-hidden).
