@@ -3237,7 +3237,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'text' }, title, h('small', {}, t('sb.hide.sub'))),
         h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }))));
 
-    // what Duck checks (status readout)
+    // status readout
     const checks = h('div', { class: 'card' },
       h('div', { class: 'card-title' }, t('sb.checks.title')),
       sbCheckRow('sb.c1', sb.PM),
