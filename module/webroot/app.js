@@ -2441,6 +2441,222 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return box;
   }
 
+  // ---------- file picker ----------
+  // Our own picker for a keybox file, in place of Android's. Android's picker goes by the type the phone stored for a
+  // file, so a keybox.xml saved by Telegram or a browser as a generic binary is greyed out there (and with no filter it
+  // offers every file on the phone). This one lists the shared storage itself (filepick.sh): folders and .xml files,
+  // real keyboxes marked by their content, with sorting, search, the usual places and a search for keyboxes. It opens
+  // in the folder used last time, the first time in Download. Only files a file manager shows without root.
+  const FILEPICK = '/data/adb/modules/omk_control/filepick.sh';
+  const FP_SHOWN = 300;   // rows drawn at once: a folder with thousands of files stays quick on an older phone
+  const fpSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
+  const fpDate = (sec) => {
+    const d = new Date(sec * 1000), p = (x) => String(x).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  };
+  // The bytes of a file (base64 from the shell) as text: UTF-8, or UTF-16 when the file starts with that byte mark.
+  function fpText(b64text) {
+    const bin = atob(String(b64text).replace(/\s+/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    let enc = 'utf-8';
+    if (bytes.length > 1 && bytes[0] === 0xFF && bytes[1] === 0xFE) enc = 'utf-16le';
+    else if (bytes.length > 1 && bytes[0] === 0xFE && bytes[1] === 0xFF) enc = 'utf-16be';
+    return new TextDecoder(enc).decode(bytes);
+  }
+  // filepick.sh lines: E|<type>|<size>|<time>|<path> for an entry, K|<path> for a file that holds a keybox
+  function fpParse(out) {
+    const items = [], kb = new Set();
+    String(out || '').split('\n').forEach((l) => {
+      if (l.startsWith('K|')) { kb.add(l.slice(2)); return; }
+      const m = /^E\|(directory|regular[^|]*)\|(\d+)\|(\d+)\|(.+)$/.exec(l);
+      if (m) items.push({ dir: m[1] === 'directory', size: +m[2], time: +m[3], path: m[4], name: m[4].replace(/^.*\//, '') });
+    });
+    items.forEach((it) => { it.kb = kb.has(it.path); });
+    return items;
+  }
+  // opts.onPick(text, name): resolves false when the file was not taken (the picker then stays open);
+  // opts.fallback(): opens Android's own picker
+  async function openFilePicker(opts) {
+    const st = { base: '', dir: '', places: [], items: [], sel: null, all: false, key: 'date', desc: true, found: false, busy: false, shown: FP_SHOWN, q: '' };
+    const run = (args) => sh('sh ' + q(FILEPICK) + ' ' + args);
+    const kv = (out, k) => { const m = new RegExp('^' + k + '=(.*)$', 'm').exec(String(out || '')); return m ? m[1] : ''; };
+
+    const places = h('div', { class: 'fp-places' });
+    const crumbs = h('div', { class: 'fp-crumbs' });
+    const search = h('input', { type: 'search', class: 'fp-search', placeholder: t('fp.search'), autocapitalize: 'off', spellcheck: 'false' });
+    const sortSel = h('select', { 'aria-label': t('fp.sort.label') });
+    ['date', 'name', 'size'].forEach((k) => sortSel.appendChild(h('option', { value: k }, t('fp.sort.' + k))));
+    const dirBtn = h('button', { type: 'button', class: 'sort-dir-btn' });
+    const allBtn = h('button', { type: 'button', class: 'btn small fp-all' });
+    const list = h('div', { class: 'fp-list' });
+    const picked = h('div', { class: 'fp-picked dim' });
+    const go = h('button', { type: 'button', class: 'btn primary', disabled: 'disabled' }, t('fp.import'));
+    const sysBtn = h('button', { type: 'button', class: 'btn' }, t('fp.system'));
+    const closeBtn = h('button', { type: 'button', class: 'btn small', 'aria-label': t('btn.close') }, '✕');
+    const overlay = h('div', { class: 'fp-overlay', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'fp-head' }, h('div', { class: 'card-title' }, t('fp.title')), closeBtn),
+      places, crumbs,
+      h('div', { class: 'fp-tools' }, search, h('div', { class: 'sort-row' }, sortSel, dirBtn, allBtn)),
+      list,
+      h('div', { class: 'fp-foot' }, picked, h('div', { class: 'actions' }, go, sysBtn)));
+
+    const dim = (on) => document.querySelectorAll('body > .top, body > .container').forEach((el) => {
+      el.classList.toggle('upd-dim', on);
+      if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+    });
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const remember = () => { if (st.dir) run('save ' + q(st.dir) + ' ' + q(st.key + '-' + (st.desc ? 'desc' : 'asc'))); };
+    function close() {
+      document.removeEventListener('keydown', onKey);
+      overlay.remove(); dim(false);
+      remember();
+    }
+    const fullPath = (it) => (st.found ? it.path : st.dir + '/' + it.name);
+    const note = (text) => { list.textContent = ''; list.appendChild(h('p', { class: 'dim fp-note' }, text)); };
+
+    function drawFoot() {
+      go.disabled = !st.sel || st.busy;
+      picked.textContent = st.sel ? st.sel.name : t('fp.pick');
+      picked.classList.toggle('dim', !st.sel);
+    }
+    function drawCrumbs() {
+      crumbs.textContent = '';
+      if (st.found) { crumbs.appendChild(h('span', { class: 'fp-crumb on' }, t('fp.found'))); return; }
+      const rel = st.dir.slice(st.base.length).split('/').filter(Boolean);
+      const seg = (label, path, last) => h('button', { type: 'button', class: 'fp-crumb' + (last ? ' on' : ''), onclick: () => { if (!last) load(path); } }, label);
+      crumbs.appendChild(seg(t('fp.storage'), st.base, !rel.length));
+      rel.forEach((name, i) => {
+        crumbs.appendChild(h('span', { class: 'fp-sep' }, '›'));
+        crumbs.appendChild(seg(name, st.base + '/' + rel.slice(0, i + 1).join('/'), i === rel.length - 1));
+      });
+      crumbs.scrollLeft = crumbs.scrollWidth;
+    }
+    function drawPlaces() {
+      places.textContent = '';
+      st.places.forEach((p) => places.appendChild(h('button', { type: 'button', class: 'btn small' + (!st.found && st.dir === p.path ? ' primary' : ''), onclick: () => load(p.path) }, t('fp.place.' + p.id))));
+      places.appendChild(h('button', { type: 'button', class: 'btn small' + (st.found ? ' primary' : ''), onclick: findAll }, '🔍 ' + t('fp.found')));
+    }
+    function visible() {
+      const needle = st.q.trim().toLowerCase();
+      const inAndroid = !st.found && st.dir === st.base + '/Android';
+      const cmpName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      return st.items.filter((it) => {
+        if (!st.all && it.name.startsWith('.')) return false;                        // hidden files only with "All files"
+        if (inAndroid && it.dir && (it.name === 'data' || it.name === 'obb')) return false;   // the apps' private folders
+        return !needle || it.name.toLowerCase().includes(needle);
+      }).sort((a, b) => {
+        if (a.dir !== b.dir) return a.dir ? -1 : 1;                                    // folders first
+        if (st.key === 'size' && a.dir) return cmpName(a, b);                          // a folder has no size to sort by
+        const v = st.key === 'name' ? cmpName(a, b) : st.key === 'size' ? a.size - b.size : a.time - b.time;
+        return (st.desc ? -v : v) || cmpName(a, b);
+      });
+    }
+    function drawList() {
+      list.textContent = '';
+      if (!st.found && st.dir !== st.base) {
+        const up = st.dir.slice(0, st.dir.lastIndexOf('/')) || st.base;
+        list.appendChild(h('button', { type: 'button', class: 'fp-row fp-up', onclick: () => load(up) }, h('span', { class: 'fp-ic' }, '↩'), h('span', { class: 'fp-name' }, t('fp.up'))));
+      }
+      const rows = visible();
+      if (!rows.length) {
+        list.appendChild(h('p', { class: 'dim fp-note' }, st.q.trim() ? t('fp.noMatch') : st.found ? t('fp.noFound') : st.all ? t('fp.emptyAll') : t('fp.empty')));
+        return;
+      }
+      const dayAgo = Date.now() / 1000 - 86400;
+      rows.slice(0, st.shown).forEach((it) => {
+        const sub = it.dir ? fpDate(it.time) : fpSize(it.size) + ' · ' + fpDate(it.time);
+        const where = st.found ? it.path.slice(st.base.length + 1, it.path.length - it.name.length - 1) : '';
+        const row = h('button', { type: 'button', class: 'fp-row' + (st.sel === it ? ' on' : '') + (it.dir || it.kb ? '' : ' fp-plain') },
+          h('span', { class: 'fp-ic' }, it.dir ? '📁' : it.kb ? '🔑' : '📄'),
+          h('span', { class: 'fp-text' },
+            h('span', { class: 'fp-name' }, it.name),
+            h('small', { class: 'dim' }, sub + (where ? ' · ' + where : ''))),
+          it.kb ? h('span', { class: 'pill ok' }, t('fp.badge')) : null,
+          !it.dir && it.time > dayAgo ? h('span', { class: 'pill info' }, t('fp.new')) : null);
+        row.addEventListener('click', () => {
+          if (st.busy) return;
+          if (it.dir) { load(fullPath(it)); return; }
+          st.sel = st.sel === it ? null : it;
+          drawList(); drawFoot();
+        });
+        list.appendChild(row);
+      });
+      if (rows.length > st.shown) {
+        list.appendChild(h('button', { type: 'button', class: 'btn small fp-more', onclick: () => { st.shown += FP_SHOWN; drawList(); } }, t('fp.more', { n: rows.length - st.shown })));
+      }
+    }
+    function draw() {
+      dirBtn.textContent = st.desc ? '↓' : '↑';
+      sortSel.value = st.key;
+      allBtn.textContent = st.all ? t('fp.allFiles') : t('fp.xmlOnly');
+      drawPlaces(); drawCrumbs(); drawList(); drawFoot();
+    }
+    async function load(dir) {
+      if (st.busy) return;
+      st.busy = true; st.found = false; st.sel = null; st.shown = FP_SHOWN; st.q = ''; search.value = '';
+      note(t('fp.loading')); drawFoot();
+      const r = await run('list ' + q(dir) + (st.all ? ' all' : ''));
+      st.busy = false;
+      const shown = kv(r.out, 'DIR');
+      if (!shown || !/^LIST=ok$/m.test(r.out || '')) { st.items = []; draw(); note(t('fp.failed')); return; }
+      st.dir = shown; st.items = fpParse(r.out);
+      draw();
+    }
+    async function findAll() {
+      if (st.busy) return;
+      st.busy = true; st.found = true; st.sel = null; st.shown = FP_SHOWN; st.q = ''; search.value = '';
+      drawPlaces(); drawCrumbs(); note(t('fp.searching')); drawFoot();
+      const r = await shBg('sh ' + q(FILEPICK) + ' find');
+      st.busy = false;
+      st.items = fpParse(r.out).filter((it) => !it.dir);
+      st.items.forEach((it) => { it.kb = true; });
+      draw();
+    }
+    go.addEventListener('click', async () => {
+      const it = st.sel;
+      if (!it || st.busy) return;
+      st.busy = true; drawFoot();
+      const r = await run('read ' + q(fullPath(it)));
+      const res = kv(r.out, 'READ');
+      let text = null;
+      if (res === 'ok') { try { text = fpText(String(r.out).split('@@DATA@@\n')[1] || ''); } catch (e) { text = null; } }
+      if (text === null) {
+        st.busy = false; drawFoot();
+        toastErr('KBX-02', res === 'toobig' ? t('fp.tooBig') : t('fp.readFailed'));
+        return;
+      }
+      if (st.found) st.dir = it.path.slice(0, it.path.length - it.name.length - 1);   // next time: the folder it came from
+      let taken;
+      try { taken = await opts.onPick(text, it.name); } catch (e) { taken = false; toastErr('KBX-02', t('keybox.badXml')); }
+      st.busy = false;
+      if (taken === false) { st.sel = null; drawList(); drawFoot(); return; }   // not a keybox: the message says so, pick another
+      close();
+    });
+    closeBtn.addEventListener('click', close);
+    sysBtn.addEventListener('click', () => { close(); opts.fallback(); });
+    search.addEventListener('input', () => { st.q = search.value; st.shown = FP_SHOWN; drawList(); });
+    sortSel.addEventListener('change', () => { st.key = sortSel.value; st.desc = st.key !== 'name'; draw(); });
+    dirBtn.addEventListener('click', () => { st.desc = !st.desc; draw(); });
+    allBtn.addEventListener('click', () => { if (st.busy) return; st.all = !st.all; if (st.found) findAll(); else load(st.dir); });
+
+    document.body.appendChild(overlay); dim(true);
+    document.addEventListener('keydown', onKey);
+    note(t('fp.loading')); drawFoot();
+    const w = await run('where');
+    st.base = kv(w.out, 'BASE');
+    if (!st.base) {
+      // the storage cannot be listed from here: say so and leave Android's picker as the way in
+      places.textContent = ''; crumbs.textContent = ''; note(t('fp.noStorage'));
+      go.style.display = 'none'; sysBtn.classList.add('primary');
+      return;
+    }
+    String(w.out).split('\n').forEach((l) => { const m = /^PLACE=([a-z]+)\|(.+)$/.exec(l); if (m) st.places.push({ id: m[1], path: m[2] }); });
+    const sm = /^(date|name|size)-(asc|desc)$/.exec(kv(w.out, 'SORT'));
+    if (sm) { st.key = sm[1]; st.desc = sm[2] === 'desc'; }
+    await load(kv(w.out, 'START') || st.base);
+  }
+
   function tabKeybox() {
     const wrap = h('div');
     const teeBox = h('div');
@@ -2705,8 +2921,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     // ---- import
     const urlIn = h('input', { type: 'url', placeholder: t('keybox.urlPlaceholder'), autocapitalize: 'off', spellcheck: 'false' });
-    // No accept filter: Android's picker greys out a keybox whose stored type is not XML (a download saved as a generic
-    // binary, even when it is named keybox.xml), so it could not be chosen. importTo checks the content anyway.
+    // "From File" opens our own picker (openFilePicker). This input is Android's picker, kept as the way in when the
+    // storage cannot be listed, and offered inside ours as "System picker". No accept filter on it: Android greys out a
+    // keybox whose stored type is not XML (a download saved as a generic binary, even when it is named keybox.xml).
+    // importTo checks the content anyway, so a file that is not a keybox is refused and nothing is stored.
     const fileIn = h('input', { type: 'file', style: 'display:none' });
     fileIn.addEventListener('change', async () => {
       const f = fileIn.files && fileIn.files[0];
@@ -2818,10 +3036,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // field below it); the repository page and the AOSP test key are TEE keyboxes, not StrongBox ones.
     function importStack(slot, guard, fileInput) {
       const go = (fn) => () => { if (guard && !guard()) return; fn(); };
-      if (slot === 'sb') return h('div', { class: 'import-stack' }, impBtn('file', t('keybox.impFile'), go(() => fileInput.click())), fileInput);
+      const pick = () => openFilePicker({ onPick: (text, name) => importTo(slot, text, name), fallback: () => fileInput.click() });
+      if (slot === 'sb') return h('div', { class: 'import-stack' }, impBtn('file', t('keybox.impFile'), go(pick)), fileInput);
       return h('div', { class: 'import-stack' },
         impBtn('repo', t('keybox.impRepo'), go(() => openRepo(slot)), t('keybox.impRecommended')),
-        impBtn('file', t('keybox.impFile'), go(() => fileInput.click())),
+        impBtn('file', t('keybox.impFile'), go(pick)),
         impBtn('aosp', t('keybox.impAosp'), go(async () => {
           let text = '';
           try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }

@@ -216,6 +216,38 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .src-editor .field { gap: 8px; }
 .repo-overlay { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; flex-direction: column; }
 .repo-frame { flex: 1; width: 100%; border: 0; background: #fff; }
+/* The WebUI's own file picker (Keybox tab > Import > From File): a full page over the WebUI. The list is the only part
+   that scrolls; the places, the path and the Import button stay where they are. */
+.fp-overlay { position: fixed; inset: 0; z-index: 55; background: var(--bg); display: flex; flex-direction: column; gap: 8px;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
+.fp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fp-head .card-title { margin: 0; }
+.fp-places { display: flex; gap: 6px; overflow-x: auto; flex: none; padding-bottom: 2px; scrollbar-width: none; }
+.fp-places .btn { flex: none; white-space: nowrap; }
+.fp-crumbs { display: flex; align-items: center; gap: 2px; overflow-x: auto; flex: none; white-space: nowrap; scrollbar-width: none; }
+.fp-crumb { border: 0; background: none; color: var(--accent); font-size: 13px; padding: 6px 4px; }
+.fp-crumb.on { color: var(--text); font-weight: 600; }
+.fp-sep { color: var(--text-muted); }
+.fp-tools { display: flex; flex-direction: column; gap: 8px; flex: none; }
+.fp-tools .sort-row { margin: 0; }
+.fp-tools .fp-all { flex: none; white-space: nowrap; }
+.fp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 4px;
+  border: 1px solid var(--border); border-radius: 12px; padding: 6px; background: var(--surface); }
+.fp-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 1px solid transparent; border-radius: 10px;
+  background: none; color: var(--text); padding: 8px; font-size: 14px; flex: none; }
+.fp-row.on { background: var(--accent-soft); border-color: var(--accent); }
+.fp-row.fp-plain .fp-name { color: var(--text-muted); }
+.fp-ic { flex: none; width: 24px; text-align: center; font-size: 17px; }
+.fp-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.fp-name { overflow-wrap: anywhere; }
+.fp-text small { font-size: 11px; overflow-wrap: anywhere; }
+.fp-row .pill { flex: none; }
+.fp-note { margin: 16px 8px; text-align: center; font-size: 13px; }
+.fp-more { align-self: center; margin: 6px 0; }
+.fp-foot { flex: none; }
+.fp-picked { font-size: 13px; overflow-wrap: anywhere; }
+.fp-foot .actions { margin-top: 8px; }
+.fp-foot .actions .btn.primary { flex: 1 1 auto; }
 .repo-close { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 8px); right: 8px; z-index: 2; width: 38px; height: 38px; border-radius: 19px; border: 1px solid var(--btn-border, var(--border)); background: var(--surface); color: var(--text); font-size: 16px; }
 
 /* OMK status: tinted hero card with a large glyph, then a label/value card.

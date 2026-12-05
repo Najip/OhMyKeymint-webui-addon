@@ -280,6 +280,7 @@ else
   cp -f "$MODPATH/diag.sh" "$LIVE_DIR/diag.sh"
   cp -f "$MODPATH/omk_guard.sh" "$LIVE_DIR/omk_guard.sh"
   cp -f "$MODPATH/keepkeys.sh" "$LIVE_DIR/keepkeys.sh"
+  cp -f "$MODPATH/filepick.sh" "$LIVE_DIR/filepick.sh"
   # The Action button is in the zip only when built with it on; otherwise drop the old copy so the button goes away.
   if [ -f "$MODPATH/action.sh" ]; then cp -f "$MODPATH/action.sh" "$LIVE_DIR/action.sh"; else rm -f "$LIVE_DIR/action.sh"; fi
   # Our own HTTPS downloader (scripts use it for every GitHub download; stock Android has no curl or wget).
