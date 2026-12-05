@@ -16,7 +16,7 @@ The first screen needs only one root shell: the two config files, this module's 
 
 ## What runs at boot
 
-The module has no native libraries and no mounts. Its boot script, `service.sh`, does four small things. It puts this WebUI back on the Oh My Keymint card if you linked it there (see below), it records which Play Integrity and Zygisk modules are switched on at boot (`pif_check.sh snapshot`, so the Main tab can tell when a restart is still needed), it waits for the boot to finish and refreshes the status line in the module description (`status.sh`, which only rewrites the `description=` line of this module's own `module.prop`). And it starts a small background monitor, `autotarget.sh`, for the **Add new apps automatically** switch (see below). Nothing else runs, and OMK itself is not touched.
+The module has no native libraries and no mounts. Its boot script, `service.sh`, does four small things. It puts this WebUI back on the Oh My Keymint card if you linked it there (see below), it records which Play Integrity and Zygisk modules are switched on at boot (`pif_check.sh snapshot`, so the Main tab can tell when a restart is still needed), it waits for the boot to finish and refreshes the status line in the module description (`status.sh`, which only rewrites the `description=` line of this module's own `module.prop`). And it starts a small background monitor, `autotarget.sh`, for the **Add new apps automatically** switch (see below). Two small safety steps can also change one of OMK's files, each with a backup first: the config guard ([HC-13](troubleshooting.md#hc-13)) and [keeping app logins](#keeping-app-logins-across-a-keybox-change). Nothing else runs.
 
 ## WebUI on the Oh My Keymint card
 
@@ -59,6 +59,18 @@ The switch in the Targets tab is **on by default**. While it is on, `autotarget.
 ## Saving before first start
 
 OMK creates `config.toml` and `injector.toml` itself on its first start and puts generated secrets in them, so this addon never creates them. Until then the editing tabs are greyed out and locked (also while OMK is not installed), and the UI says why. Status and Settings stay usable.
+
+## Keeping app logins across a keybox change
+
+By default Oh My Keymint deletes every app key that the previous keybox certified as soon as the keybox changes (its setting `retire_stale_keybox_bound_keys`, in OMK 1.2.5 and newer). Banking apps and other apps with fingerprint login then ask for login or registration again.
+
+This addon switches that setting off at every install or update, so a keybox change no longer deletes those keys:
+
+- It changes one word on one line of `config.toml` (`true` becomes `false`), and only when OMK wrote that line itself. Nothing is added, nothing else in the file is touched, and a copy of the file goes to **Tools > Backups** first. The installer says so when it did it; the log is `/data/adb/omk_control/guard.log`.
+- When OMK is not installed yet, or is older than 1.2.5, there is nothing to switch. It is then done at the first boot where the setting exists.
+- Switching it off deletes nothing. Keys made earlier keep the certificate of the keybox that was active then.
+- You can switch it back on in the **Main** tab (**Retire stale keybox-bound keys**). It then stays on until the next install or update of this addon. Mind that Oh My Keymint then deletes the keys kept meanwhile, the next time it starts or reloads the keybox.
+- Keys that were deleted before cannot be brought back, and a few apps still ask after a keybox change because they also check on their server.
 
 ## Debug log (Settings)
 

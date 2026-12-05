@@ -192,4 +192,4 @@ More: [Oh My Keymint FAQ: Can I use OMK with other root or KeyStore modules?](ht
 
 Press **Remove unknown settings** on the Health card. It backs up the file to `/data/adb/omk_control/backup`, keeps only the settings OMK documents (your app list and switches stay), then restarts OMK's injector, Play Store and Play services. No reboot is needed. Then press **Check integrity**.
 
-The module also does this by itself at every boot and every install or update of this addon (only with the original OMK; forks are never touched, and config.toml is never changed). The log is `/data/adb/omk_control/guard.log`.
+The module also does this by itself at every boot and every install or update of this addon (only with the original OMK; forks are never touched, and this step never changes config.toml). The log is `/data/adb/omk_control/guard.log`.

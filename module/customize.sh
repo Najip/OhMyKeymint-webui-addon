@@ -279,6 +279,7 @@ else
   cp -f "$MODPATH/crosswebui.sh" "$LIVE_DIR/crosswebui.sh"
   cp -f "$MODPATH/diag.sh" "$LIVE_DIR/diag.sh"
   cp -f "$MODPATH/omk_guard.sh" "$LIVE_DIR/omk_guard.sh"
+  cp -f "$MODPATH/keepkeys.sh" "$LIVE_DIR/keepkeys.sh"
   # The Action button is in the zip only when built with it on; otherwise drop the old copy so the button goes away.
   if [ -f "$MODPATH/action.sh" ]; then cp -f "$MODPATH/action.sh" "$LIVE_DIR/action.sh"; else rm -f "$LIVE_DIR/action.sh"; fi
   # Our own HTTPS downloader (scripts use it for every GitHub download; stock Android has no curl or wget).
@@ -337,6 +338,21 @@ if [ -f "$MODPATH/omk_guard.sh" ]; then
     ui_print "- Removed settings OhMyKeymint rejects from injector.toml (left by a fork?):"
     ui_print "  $GF"
     ui_print "  OhMyKeymint routes apps again (a backup is in Tools > Backups)."
+  fi
+fi
+
+# Keep app logins across a keybox change. OMK's default deletes every app key the old keybox certified, and banking
+# apps then ask for login again. That one setting is switched off at every install or update (keepkeys.sh: one word
+# on one line, backup first, nothing else in config.toml is touched). When OMK is not there yet, or is too old to
+# have the setting, the flag left by "arm" lets the boot script do it once the setting exists.
+if [ -f "$MODPATH/keepkeys.sh" ]; then
+  sh "$MODPATH/keepkeys.sh" arm >/dev/null 2>&1
+  KK=$(sh "$MODPATH/keepkeys.sh" apply install 2>/dev/null | sed -n 's/^KEEP_RESULT=//p')
+  dlog install "keep keys: ${KK:-none}"
+  if [ "$KK" = switched ]; then
+    ui_print "- Key retirement switched off in OhMyKeymint: changing the keybox"
+    ui_print "  no longer signs your apps out. (Main tab to change it; a backup"
+    ui_print "  of config.toml is in Tools > Backups)"
   fi
 fi
 

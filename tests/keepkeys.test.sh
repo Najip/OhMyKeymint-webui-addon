@@ -1,0 +1,201 @@
+#!/bin/sh
+# Fixture tests for module/keepkeys.sh: one setting in OMK's config.toml is switched off at install or update, and
+# nothing else in that file may ever change.
+cd "$(dirname "$0")/.."
+K="module/keepkeys.sh"
+fail=0
+chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+T=$(mktemp -d); export OMK_TEST_ADB="$T/adb" OMK_TEST_CFG="$T/cfg" OMK_TEST_TMP="$T/tmp"
+C="$T/cfg/config.toml"; H="$T/adb/omk_control"
+res() { sh "$K" "$@" 2>&1 | sed -n 's/^KEEP_[A-Z]*=//p' | head -n 1; }
+reset() { rm -rf "$T/adb" "$T/cfg" "$T/tmp"; mkdir -p "$T/cfg"; }
+
+# OMK's own file (version 3), with made-up secrets
+config() {  # value of the setting
+cat > "$C" <<EOF
+# Configuration format. Keep this at 3.
+version = 3
+
+[main]
+backend = "injector"
+log_level = "debug"
+force_skip_system_biometric_hat_verification = false
+retire_stale_keybox_bound_keys = $1
+
+[crypto]
+root_kek_seed = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+kak_seed = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+shared_secret_seed = "aa\\\\bb  cc"
+shared_secret_nonce = "00"
+
+[trust]
+os_version = "auto"
+verified_boot_state = true
+device_locked = true
+
+[device]
+brand = "Example"
+overrideTelephonyProperties = false
+imei = ""
+EOF
+}
+backups() { ls "$H/backup" 2>/dev/null | grep -c '^config\.toml\.'; }
+
+# --- switched on: it is switched off, and that is the only change
+reset; config true; cp "$C" "$T/before"; chmod 600 "$C"; ino=$(ls -i "$C" | cut -d' ' -f1)
+chk "state: on" '[ "$(res state)" = on ]'
+chk "arm leaves the flag" '[ "$(res arm)" = yes ] && [ -f "$H/keepkeys_pending" ]'
+chk "apply: switched" '[ "$(res apply install)" = switched ]'
+chk "the setting is off now" 'grep -q "^retire_stale_keybox_bound_keys = false$" "$C" && [ "$(res state)" = off ]'
+chk "exactly one line differs" '[ "$(diff "$T/before" "$C" | grep -c "^[<>]")" = 2 ]'
+chk "every other line is as it was (secrets too)" '[ "$(grep -v retire_stale "$T/before")" = "$(grep -v retire_stale "$C")" ]'
+chk "true is still true elsewhere" 'grep -q "^verified_boot_state = true$" "$C" && grep -q "^device_locked = true$" "$C"'
+chk "same file, not a new one (owner, mode and label stay)" '[ "$(ls -i "$C" | cut -d" " -f1)" = "$ino" ]'
+chk "mode unchanged" '[ "$(ls -l "$C" | cut -c1-10)" = "-rw-------" ]'
+chk "one backup, and it is the file as it was" '[ "$(backups)" = 1 ] && cmp -s "$T/before" "$H/backup/$(ls "$H/backup")"'
+chk "the flag is gone" '[ ! -f "$H/keepkeys_pending" ]'
+chk "nothing left behind next to the config" '[ "$(ls "$T/cfg")" = config.toml ]'
+chk "no temp copy left" '[ -z "$(ls -A "$T/tmp" 2>/dev/null)" ]'
+chk "a line in the log" 'grep -q "switched retire_stale_keybox_bound_keys off" "$H/guard.log"'
+
+# --- a second run changes nothing
+cp "$C" "$T/after"
+chk "apply again: off" '[ "$(res apply install)" = off ]'
+chk "file untouched, no second backup" 'cmp -s "$T/after" "$C" && [ "$(backups)" = 1 ]'
+
+# --- the user's choice stands: switched back on, the boot run leaves it (no flag), the next install switches it
+config true; cp "$C" "$T/before"
+chk "boot without the flag: not armed" '[ "$(res boot)" = notarmed ]'
+chk "still on, untouched" 'cmp -s "$T/before" "$C"'
+sh "$K" arm >/dev/null
+chk "boot with the flag: switched" '[ "$(res boot)" = switched ] && [ "$(res state)" = off ]'
+
+# --- already off: nothing written, flag cleared
+reset; config false; cp "$C" "$T/before"; sh "$K" arm >/dev/null
+chk "already off" '[ "$(res apply install)" = off ]'
+chk "untouched, no backup, flag gone" 'cmp -s "$T/before" "$C" && [ "$(backups)" = 0 ] && [ ! -f "$H/keepkeys_pending" ]'
+
+# --- no config yet (OMK not installed or never started): nothing is created, the flag waits
+reset; rmdir "$T/cfg"; sh "$K" arm >/dev/null
+chk "no config: noconfig" '[ "$(res apply install)" = noconfig ] && [ "$(res state)" = noconfig ]'
+chk "nothing created for OMK" '[ ! -e "$T/cfg" ]'
+chk "the flag waits for a later boot" '[ -f "$H/keepkeys_pending" ]'
+
+# --- an older OMK (config version 2, no such setting): nothing is added
+reset; config true; grep -v retire_stale "$C" | sed 's/^version = 3/version = 2/' > "$T/v2"; cp "$T/v2" "$C"; sh "$K" arm >/dev/null
+chk "older OMK: absent" '[ "$(res apply install)" = absent ]'
+chk "nothing added, no backup, flag waits" 'cmp -s "$T/v2" "$C" && [ "$(backups)" = 0 ] && [ -f "$H/keepkeys_pending" ]'
+# ... then OMK is updated and writes the setting itself: the next boot switches it
+config true
+chk "after the OMK update: the boot run switches it" '[ "$(res boot)" = switched ] && [ ! -f "$H/keepkeys_pending" ]'
+
+# --- only the [main] table counts
+one() {  # name, expected result, file text
+  reset; printf '%s' "$3" > "$C"; cp "$C" "$T/before"
+  r=$(res apply install); want=$2
+  chk "$1: $want" '[ "$r" = "$want" ]'
+  chk "$1: untouched" 'cmp -s "$T/before" "$C" && [ "$(backups)" = 0 ]'
+}
+one "same name in another table" absent '[main]
+log_level = "debug"
+
+[other]
+retire_stale_keybox_bound_keys = true
+'
+one "before any table" absent 'retire_stale_keybox_bound_keys = true
+[main]
+log_level = "debug"
+'
+one "in a sub-table" absent '[main.extra]
+retire_stale_keybox_bound_keys = true
+'
+one "commented out" absent '[main]
+# retire_stale_keybox_bound_keys = true
+#retire_stale_keybox_bound_keys = true
+'
+one "a longer name" absent '[main]
+retire_stale_keybox_bound_keys_too = true
+'
+one "twice in the table" odd '[main]
+retire_stale_keybox_bound_keys = true
+retire_stale_keybox_bound_keys = true
+'
+one "not a plain true" odd '[main]
+retire_stale_keybox_bound_keys = "true"
+'
+one "capital True" odd '[main]
+retire_stale_keybox_bound_keys = True
+'
+one "no value" odd '[main]
+retire_stale_keybox_bound_keys =
+'
+
+# --- other ways to write the same line: blanks, a comment, Windows line ends, no last line end
+reset; printf '  [main]  # keymint\n\tretire_stale_keybox_bound_keys\t=   true   # delete old keys\n[crypto]\nseed = "true"\n' > "$C"
+chk "blanks and a comment: switched" '[ "$(res apply install)" = switched ]'
+chk "the blanks and the comment stay" '[ "$(sed -n 2p "$C")" = "$(printf "\tretire_stale_keybox_bound_keys\t=   false   # delete old keys")" ]'
+chk "the rest stays" '[ "$(sed -n 1p "$C")" = "  [main]  # keymint" ] && [ "$(sed -n 4p "$C")" = "seed = \"true\"" ]'
+
+reset; printf '[main]\r\nlog_level = "debug"\r\nretire_stale_keybox_bound_keys = true\r\n[crypto]\r\nseed = "x"\r\n' > "$C"
+chk "Windows line ends: switched" '[ "$(res apply install)" = switched ]'
+chk "the line ends stay" '[ "$(tr -d "\r" < "$C" | wc -c)" = "$(( $(wc -c < "$C") - 5 ))" ] && [ "$(wc -l < "$C")" = 5 ]'
+chk "and it reads as off" '[ "$(res state)" = off ]'
+
+reset; printf '[main]\nretire_stale_keybox_bound_keys = true' > "$C"
+chk "no last line end: switched" '[ "$(res apply install)" = switched ] && [ "$(res state)" = off ]'
+
+reset; printf '[main]\nretire_stale_keybox_bound_keys=true\n' > "$C"
+chk "no blanks around =: switched" '[ "$(res apply install)" = switched ] && grep -q "^retire_stale_keybox_bound_keys=false$" "$C"'
+
+# --- when the file cannot be written, it stays as it was
+if [ "$(id -u)" != 0 ]; then
+  reset; config true; cp "$C" "$T/before"; chmod 400 "$C"; sh "$K" arm >/dev/null
+  chk "read-only file: failed" '[ "$(res apply install)" = failed ]'
+  chk "untouched, flag waits" 'cmp -s "$T/before" "$C" && [ -f "$H/keepkeys_pending" ]'
+  chmod 600 "$C"
+fi
+
+# --- the write itself: the config is never empty while it is written, and a write that fails leaves it as it was
+reset; config true; cp "$C" "$T/before"; sh "$K" arm >/dev/null; mkdir -p "$T/bin"; REAL_CAT=$(command -v cat)
+# a stand-in for cat that looks at the config at the moment the new text is about to be written
+cat > "$T/bin/cat" <<FAKE
+#!/bin/sh
+case "\$1" in */.keepkeys.tmp)
+  if [ ! -f "$T/seen" ]; then
+    : > "$T/seen"; [ -s "$C" ] || : > "$T/was_empty"
+    [ -f "$T/break_it" ] && exit 1
+  fi ;;
+esac
+exec $REAL_CAT "\$@"
+FAKE
+chmod +x "$T/bin/cat"
+r=$(PATH="$T/bin:$PATH" sh "$K" apply install 2>&1 | sed -n 's/^KEEP_RESULT=//p')
+chk "written: switched" '[ "$r" = switched ] && [ -f "$T/seen" ] && [ "$(res state)" = off ]'
+chk "the config was not emptied before the write" '[ ! -f "$T/was_empty" ]'
+config true; cp "$C" "$T/before"; sh "$K" arm >/dev/null; rm -f "$T/seen"; : > "$T/break_it"
+r=$(PATH="$T/bin:$PATH" sh "$K" apply install 2>&1 | sed -n 's/^KEEP_RESULT=//p')
+chk "a write that fails: failed" '[ "$r" = failed ] && [ -f "$T/seen" ]'
+chk "the file is exactly as it was" 'cmp -s "$T/before" "$C"'
+chk "the flag waits, no temp copy left" '[ -f "$H/keepkeys_pending" ] && [ -z "$(ls -A "$T/tmp" 2>/dev/null)" ]'
+
+# --- the installer step: it says so when it switched the setting, and stays quiet otherwise
+sed -n '/^# Keep app logins across a keybox change/,/^# Apply the keystore injector choice/p' module/customize.sh > "$T/step.sh"
+run_step() { ( ui_print() { echo "$1"; }; dlog() { :; }; MODPATH=module; . "$T/step.sh" ) 2>&1; }
+chk "the installer has the step" 'grep -q "keepkeys.sh\" apply install" "$T/step.sh"'
+reset; config true; out=$(run_step)
+chk "installer: switched, and said so" 'echo "$out" | grep -q "Key retirement switched off" && [ "$(res state)" = off ]'
+out=$(run_step)
+chk "installer again: quiet, still off, no flag left" '[ -z "$out" ] && [ "$(res state)" = off ] && [ ! -f "$H/keepkeys_pending" ]'
+reset; rmdir "$T/cfg"; out=$(run_step)
+chk "installer before OMK is there: quiet, the flag waits" '[ -z "$out" ] && [ -f "$H/keepkeys_pending" ] && [ ! -e "$T/cfg" ]'
+# ... OMK starts for the first time and writes its config with the default: the boot script switches it
+mkdir -p "$T/cfg"; config true
+sed -n '/keepkeys.sh/p' module/service.sh | grep -v '^ *#' > "$T/boot.sh"
+( MODDIR=module; . "$T/boot.sh" ) >/dev/null 2>&1
+chk "first boot with OMK: switched by the boot script" '[ "$(res state)" = off ] && [ ! -f "$H/keepkeys_pending" ]'
+config true; ( MODDIR=module; . "$T/boot.sh" ) >/dev/null 2>&1
+chk "later boots leave the user's choice alone" '[ "$(res state)" = on ]'
+
+chk "usage" 'sh "$K" nonsense >/dev/null 2>&1; [ $? = 2 ]'
+rm -rf "$T"
+exit $fail

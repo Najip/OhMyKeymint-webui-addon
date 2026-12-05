@@ -18,6 +18,9 @@ HC_CHANGES=/data/adb/omk_control/health_changes
   # Settings the original OMK rejects (left by a fork, e.g. after switching back): without this, OMK routes no app.
   # Only for the original OMK; a fork's file is never touched. Backup first; see omk_guard.sh.
   [ -f "$MODDIR/omk_guard.sh" ] && sh "$MODDIR/omk_guard.sh" boot
+  # Keep app logins across a keybox change: only while the flag from the last install is still there (OMK was not
+  # installed, or too old to have the setting, when this addon was installed). See keepkeys.sh.
+  [ -f "$MODDIR/keepkeys.sh" ] && sh "$MODDIR/keepkeys.sh" boot
   sleep 40
   sh "$MODDIR/status.sh"
   sleep 120

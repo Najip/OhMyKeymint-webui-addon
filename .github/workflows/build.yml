@@ -150,6 +150,7 @@ jobs:
           sh tests/crosswebui.test.sh
           sh tests/health_fix.test.sh
           sh tests/omk_guard.test.sh
+          sh tests/keepkeys.test.sh
 
       - name: Build downloader (module/bin/dl.jar)
         run: |

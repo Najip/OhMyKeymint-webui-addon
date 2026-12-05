@@ -192,4 +192,4 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 在健康卡片上点 **删除未知设置**。它会把文件备份到 `/data/adb/omk_control/backup`，只保留 OMK 文档中列出的设置（应用列表和开关保持不变），然后重启 OMK 的 injector、Play 商店和 Play 服务，无需重启手机。之后点 **检查完整性**。
 
-本模块在每次开机以及每次安装或更新本插件时也会自动执行（仅限原版 OMK；分支版从不改动，config.toml 也从不更改）。日志在 `/data/adb/omk_control/guard.log`。
+本模块在每次开机以及每次安装或更新本插件时也会自动执行（仅限原版 OMK；分支版从不改动，这一步也从不更改 config.toml）。日志在 `/data/adb/omk_control/guard.log`。

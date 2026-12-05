@@ -42,5 +42,5 @@ Shows the Device ID, the keys and their algorithms, certificate count, whether a
 
 - The AOSP key is the public software test key (not a Google hardware chain) and the bundled one is expired (its EC leaf certificate ended on 2026-01-08). It is there as a format sample and for testing, not as a working key.
 - Keyboxes from public repositories are shared by many people and can be revoked at any time.
-- With `retire_stale_keybox_bound_keys` on (OMK default), changing the effective keybox deletes keys attested under the old identity, so apps may need to re-register. The Keybox tab shows the current setting.
+- Oh My Keymint's default (`retire_stale_keybox_bound_keys` on) deletes keys attested under the old identity when the effective keybox changes, so apps ask for login again. This addon switches that setting off at every install or update, see [Notes](notes.md#keeping-app-logins-across-a-keybox-change). The Keybox tab shows the current setting.
 - Replacing is atomic (temp file in the same folder, then one rename) and the old file is backed up first. Backups contain private keys, so the backup folder is mode 700.
