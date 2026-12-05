@@ -39,11 +39,17 @@
     return !!rel && !rel.draft && !rel.prerelease && !/-/.test(String(rel.tag_name || ''));
   }
 
+  // omk-sbh-* are the patched-OMK pre-releases this addon publishes for the Hide StrongBox feature.
+  // They are NOT addon releases, so every self-update channel must ignore them.
+  function isSbh(rel) {
+    return /^omk-sbh-/i.test(String((rel && rel.tag_name) || ''));
+  }
+
   // From the list GitHub returns (newest first): the highest full release; if tags do not parse, the first one.
   function pickLatestFull(list) {
     var best = null, bestV = null, first = null;
     (list || []).forEach(function (rel) {
-      if (!isFull(rel)) return;
+      if (isSbh(rel) || !isFull(rel)) return;
       if (!first) first = rel;
       var v = parse(rel.tag_name);
       if (v && (!bestV || cmp(v, bestV) > 0)) { best = rel; bestV = v; }
@@ -61,7 +67,7 @@
   function pickLatestPre(list) {
     var best = null, bestV = null, first = null;
     (list || []).forEach(function (rel) {
-      if (!rel || rel.draft || isCanary(rel)) return;
+      if (!rel || rel.draft || isCanary(rel) || isSbh(rel)) return;
       if (!first) first = rel;
       var v = parse(rel.tag_name);
       if (v && (!bestV || cmp(v, bestV) > 0)) { best = rel; bestV = v; }
@@ -98,7 +104,7 @@
     return a && b ? cmp(a, b, ignorePre) < 0 : null;
   }
 
-  var api = { parse: parse, cmp: cmp, isFull: isFull, pickLatestFull: pickLatestFull, isCanary: isCanary, pickLatestPre: pickLatestPre, canaryInfo: canaryInfo, canaryNewer: canaryNewer, isNewer: isNewer };
+  var api = { parse: parse, cmp: cmp, isFull: isFull, pickLatestFull: pickLatestFull, isCanary: isCanary, pickLatestPre: pickLatestPre, canaryInfo: canaryInfo, canaryNewer: canaryNewer, isNewer: isNewer, isSbh: isSbh };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OMKVer = api;
 })(typeof window !== 'undefined' ? window : this);
