@@ -1065,6 +1065,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function refreshManagerStatus() {
     return sh('sh /data/adb/modules/omk_control/status.sh');
   }
+  // The same, but never in the page's way. Nothing on screen needs its result, and the manager freezes the page while
+  // a command runs, so this one is started detached; requests close together (opening the WebUI makes up to three)
+  // become one run.
+  let statusTimer = null;
+  function statusSoon() {
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { sh('( sh /data/adb/modules/omk_control/status.sh ) </dev/null >/dev/null 2>&1 &'); }, 1200);
+  }
 
   // Newest FULL release of a repo (no drafts, no pre-releases, no "-" tags), or null.
   async function latestFullRelease(repo) {
@@ -1111,7 +1119,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0 };
     // "OMK-update" on the card, so it cannot be mistaken for an update of this WebUI ("WebUI-update").
     const note = newer ? '⬆️ OMK-update: ' + tag : '';
-    await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
+    await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"'));
+    statusSoon();
     if (quiet) { if (newer) softRender(); return; }
     render();
     toast(newer ? t('omk.update.newer', { tag }) : t('omk.update.current'));
@@ -1139,7 +1148,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // "WebUI-update" plus the chosen channel, so it is not mistaken for an OhMyKeymint update ("OMK-update").
     const CH = { release: 'Release', pre: 'Pre-release', canary: 'Canary' };
     const snote = sl && sl.newer ? '⬆️ WebUI-update: ' + sl.tag + ' (' + CH[updChannel()] + ')' : '';
-    await sh('N=/data/adb/omk_control/self_update.note; ' + (snote ? "printf '%s\\n' " + q(snote) + ' > "$N"' : 'rm -f "$N"') + '; sh /data/adb/modules/omk_control/status.sh');
+    await sh('N=/data/adb/omk_control/self_update.note; ' + (snote ? "printf '%s\\n' " + q(snote) + ' > "$N"' : 'rm -f "$N"'));
+    statusSoon();
   }
   async function checkSelfUpdate(quiet) {
     quiet = quiet === true;
@@ -3204,7 +3214,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     perfMark('first screen drawn', performance.now());
     // The rest loads while the page is already open (spinner at the bottom right), then the page is redrawn once.
     // The manager's module description is refreshed last, it is not needed on screen.
-    bg(loadSlow().then(() => { softRender(); perfMark('everything loaded', performance.now()); }).then(() => refreshManagerStatus()));
+    bg(loadSlow().then(() => { softRender(); perfMark('everything loaded', performance.now()); }).then(() => statusSoon()));
     // OMK's own update link (raw file, not the GitHub API): an OMK update the module manager shows also shows here.
     if (state.omk && state.omk.status !== 'missing') bg(timed('background: OMK update link', checkUpdate(true)));
     bg(timed('background: companion module', loadCross()));
