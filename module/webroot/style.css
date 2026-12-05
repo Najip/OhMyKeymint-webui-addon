@@ -403,10 +403,20 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .rec-pair li { font-size: 13px; color: var(--text-muted); margin: 2px 0; }
 
 /* Experimental build warning (canary / pre-release): red popup over the page */
-.exp-win { border: 2px solid var(--bad); background: linear-gradient(rgba(198, 40, 40, 0.10), rgba(198, 40, 40, 0.10)), var(--surface); overflow-y: auto; }
+.exp-win { border: 2px solid var(--bad); background: linear-gradient(rgba(198, 40, 40, 0.10), rgba(198, 40, 40, 0.10)), var(--surface); overflow-y: auto; overscroll-behavior: contain; }
 .exp-title { color: var(--bad); }
 .exp-win .note { color: var(--text); margin: 8px 0; }
 .exp-list { margin: 4px 0 8px; padding-left: 20px; font-size: 14px; }
+/* Hide StrongBox terms: a box of its own that scrolls inside the window; the tick below it is locked until its end */
+.tos-scroll { max-height: 36vh; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--btn-border, var(--border)); border-radius: 12px; padding: 10px 12px; margin: 6px 0 4px; font-size: 14px; line-height: 1.45; }
+.tos-scroll h4 { margin: 12px 0 4px; font-size: 14px; font-weight: 700; }
+.tos-scroll p { margin: 0 0 6px; }
+.tos-hint { margin: 2px 0 6px; }
+.sb-warn-ack.tos-locked { opacity: 0.45; }
+/* short screens (phone held sideways): the window itself has to scroll too, so a swipe that reaches the end of the
+   terms carries on into the window instead of stopping there */
+@media (max-height: 560px) { .tos-scroll { overscroll-behavior: auto; } }
 .exp-math { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 2px 0 10px; font-size: 14px; font-weight: 600; }
 /* the sum stays on one line; the answer box keeps its size and moves below it on a narrow screen */
 .exp-math span { white-space: nowrap; }

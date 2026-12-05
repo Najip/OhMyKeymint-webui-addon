@@ -3310,33 +3310,50 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function sbNotice(go, cancel) {
     if (sbAccepted()) { go(); return; }
     let sum = sbSum();
-    const cb = h('input', { type: 'checkbox' });
+    // The terms sit in their own scrolling box, like any terms of use, and the tick stays locked until that box has
+    // been scrolled to its end: reading them is the point, a tap on the tick alone is not.
+    const cb = h('input', { type: 'checkbox', disabled: 'disabled' });
+    const terms = h('div', { class: 'tos-scroll', tabindex: '0', role: 'document' }, h('p', {}, t('sb.tos.lead')));
+    for (let i = 1; i <= 7; i++) terms.append(h('h4', {}, i + '. ' + t('sb.tos.h.' + i)), h('p', {}, t('sb.tos.p.' + i)));
+    terms.append(h('p', { class: 'dim' }, t('sb.tos.end')));
+    const hint = h('p', { class: 'dim small-label tos-hint' }, '↓ ' + t('sb.tos.scroll'));
+    const ackRow = h('label', { class: 'sb-warn-ack tos-locked' }, cb, h('span', {}, t('sb.tos.ack')));
+    let read = false;
+    // at the end (a few pixels of slack for rounding), or nothing to scroll because the screen is tall enough
+    const unlock = () => {
+      if (read || terms.scrollTop + terms.clientHeight < terms.scrollHeight - 8) return;
+      read = true; cb.disabled = false; ackRow.classList.remove('tos-locked'); hint.style.visibility = 'hidden';
+      window.removeEventListener('resize', unlock);
+    };
+    const shut = () => { window.removeEventListener('resize', unlock); sbWinOpen(false); };
     const ans = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', class: 'exp-math-in' });
     const qEl = h('span', {}, t('sb.tos.math', { q: sum.q }));
     const ok = h('button', { class: 'btn primary exp-go', disabled: 'disabled' }, t('exp.continue'));
     const sync = () => { ok.disabled = !(cb.checked && parseInt(ans.value.trim(), 10) === sum.want); };
     cb.addEventListener('change', sync); ans.addEventListener('input', sync);
     const again = h('button', { class: 'btn small', onclick: () => { sum = sbSum(); qEl.textContent = t('sb.tos.math', { q: sum.q }); ans.value = ''; sync(); } }, t('sb.tos.again'));
-    const no = h('button', { class: 'btn', onclick: () => { sbWinOpen(false); if (cancel) cancel(); } }, t('btn.cancel'));
+    const no = h('button', { class: 'btn', onclick: () => { shut(); if (cancel) cancel(); } }, t('btn.cancel'));
     ok.addEventListener('click', async () => {
       if (ok.disabled) return;
       ok.disabled = true;
       sbAcked = true;
       const w = await sh('sh ' + q(STRONGBOX) + ' ack');
       if (state.sb && /^SB_ACK=ok$/m.test(String(w.out || ''))) state.sb.ACK = 'yes';
-      sbWinOpen(false);
+      shut();
       go();
     });
+    terms.addEventListener('scroll', unlock);
+    // turning the phone can leave the box at its end, or with nothing left to scroll, without a scroll event
+    window.addEventListener('resize', unlock);
     sbWin.box.textContent = '';
     sbWin.box.append(
-      h('div', { class: 'card-title exp-title' }, '\u26A0\uFE0F ' + t('sb.tos.title')),
-      h('p', { class: 'note' }, t('sb.tos.lead')),
-      h('ul', { class: 'exp-list' }, h('li', {}, t('sb.tos.li1')), h('li', {}, t('sb.tos.li2')), h('li', {}, t('sb.tos.li3')), h('li', {}, t('sb.tos.li4'))),
-      h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('sb.tos.ack'))),
+      h('div', { class: 'card-title exp-title' }, '⚠️ ' + t('sb.tos.title')),
+      terms, hint, ackRow,
       h('label', { class: 'exp-math' }, qEl, ans),
       h('div', { class: 'actions' }, ok, no, again),
       h('p', { class: 'dim small-label' }, t('sb.tos.once')));
     sbWinOpen(true);
+    requestAnimationFrame(unlock);
   }
   async function sbReport() {
     toast(t('sb.diag.running'));
