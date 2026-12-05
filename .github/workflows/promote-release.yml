@@ -155,9 +155,8 @@ jobs:
             if [[ "$SRC_REF" == v* ]]; then
               BASE_VER="${SRC_REF%%-*}"
             else
-              PROP_VER="$(grep -E '^version=' module/module.prop | head -n1 | cut -d= -f2-)"
-              BASE_VER="${PROP_VER%%-*}"
-              [[ "$BASE_VER" == v* ]] || BASE_VER="v${BASE_VER:-0.1.0}"
+              # a CI build: the same rule as build.yml (one patch above the newest full release)
+              BASE_VER="$(bash .github/scripts/base_version.sh)"
             fi
 
             while git rev-parse -q --verify "refs/tags/${BASE_VER}" >/dev/null 2>&1; do
