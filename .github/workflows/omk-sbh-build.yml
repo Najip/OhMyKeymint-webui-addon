@@ -10,15 +10,6 @@
 name: Build omk-sbh
 
 on:
-  # Temporary while this lives on the feature branch: a push that touches the builder, patch or the
-  # pinned OMK submodule kicks a build so the first omk-sbh release exists. Once merged to main, the
-  # daily cron + manual dispatch take over and this push block can go.
-  push:
-    branches: [feat/strongbox-hide]
-    paths:
-      - '.github/workflows/omk-sbh-build.yml'
-      - 'patches/mask_strongbox_feature.patch'
-      - 'external/OhMyKeymint'
   workflow_dispatch:
     inputs:
       omk_ref:
