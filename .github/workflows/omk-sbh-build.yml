@@ -35,7 +35,12 @@ permissions:
 jobs:
   # Resolve which OMK commit to build and whether its omk-sbh release already exists. Cheap: no submodule,
   # no toolchain. The daily run stops here on days when nothing new has shipped.
+  #
+  # The main repo intentionally does NOT host the built omk-sbh binary: this whole workflow is gated to run only
+  # on FORKS. Anyone who wants the patched build forks the repo and runs it on their own fork (it publishes to the
+  # fork's own releases). The source (submodule + patch) stays public so a fork can always self-build.
   check:
+    if: github.repository != 'Najip/OhMyKeymint-webui-addon'
     runs-on: ubuntu-latest
     outputs:
       ref: ${{ steps.r.outputs.ref }}
