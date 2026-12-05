@@ -2,7 +2,7 @@
 
 [README](../../README.zh-CN.md) · [English](../troubleshooting.md) · **简体中文**
 
-WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个错误都有一个代码。点按写有 **点击查看帮助** 的错误提示（或更新窗口中的 **帮助** 按钮），会打开该代码的帮助：Oh My Keymint 本身的问题会打开 qwq233 的 [Oh My Keymint 常见问题](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md)（英文），与本 WebUI 有关的问题会打开下面对应的小节。所有代码都列在这里，并附有相同的外部链接。
+WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个错误都有一个代码。错误提示会在末尾显示它，例如 **(UPD-03)**：可在下面查找。提示使用 root 管理器自带的系统提示显示，无法点按；管理器没有系统提示时，WebUI 会显示自己的提示并写有 **点击查看帮助**。点按它，或点更新窗口中的 **帮助** 按钮，会打开该代码的帮助：Oh My Keymint 本身的问题会打开 qwq233 的 [Oh My Keymint 常见问题](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md)（英文），与本 WebUI 有关的问题会打开下面对应的小节。所有代码都列在这里，并附有相同的外部链接。
 
 仍然无法解决？开启调试日志（设置 > 调试日志），重现问题，点 **抓取快照**，再点 **反馈问题**：会打开预填的 GitHub 问题页面。请在那里反馈，不要在聊天中发送。
 

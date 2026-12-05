@@ -2,7 +2,7 @@
 
 [README](../README.md) · **English** · [简体中文](zh-CN/troubleshooting.md)
 
-Every error in the WebUI and in the health check (the **Action** button on this module's card) has a code. Tap an error message that says **Tap for help** (or the **Help** button in the update window) and it opens the help for that code: problems of Oh My Keymint itself open [Oh My Keymint's own FAQ](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md) by qwq233, everything about this WebUI opens the matching section below. Every code is listed here, with the same outside links.
+Every error in the WebUI and in the health check (the **Action** button on this module's card) has a code. An error message shows it at the end, like **(UPD-03)**: look it up below. Messages are shown as your root manager's own toast, which cannot be tapped; on a manager without one, the WebUI shows its own message that says **Tap for help**. A tap on that, or on the **Help** button in the update window, opens the help for that code: problems of Oh My Keymint itself open [Oh My Keymint's own FAQ](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md) by qwq233, everything about this WebUI opens the matching section below. Every code is listed here, with the same outside links.
 
 Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong again, tap **Capture Snapshot**, then **Report Issue**: it opens a pre-filled GitHub issue. Please report there rather than in chats.
 
