@@ -2327,6 +2327,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   const KB_LIB_SB = HOME + '/keyboxes_strongbox';
   const KB_SET = HOME + '/keybox_settings.json';   // {auto: bool, limit: n}: the library clean-up
   const KB_DAY = 86400000, KB_MAX_AGE_DAYS = 30;
+  // A saved keybox that has expired and is not in use is removed this many days after it expired, or after it was
+  // last in use when that is later (Keybox tab, "Remove expired keyboxes").
+  const KB_EXPIRED_KEEP_DAYS = 2;
   const KB_SRC_FILE = HOME + '/keybox_sources.json';
   const KB_SLOTS = [
     { id: 'tee', path: KB_TEE, titleKey: 'keybox.tee' },
@@ -2419,12 +2422,41 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const serial = Array.from(b.slice(k[i].start, k[i].end)).map((x) => ('0' + x.toString(16)).slice(-2)).join('');
       const v = derKids(b, k[i + 3]);
       const notAfter = derTime(b, v[1]);
-      return notAfter === null ? null : { serial, notBefore: derTime(b, v[0]), notAfter };
+      return notAfter === null ? null : { serial, notBefore: derTime(b, v[0]), notAfter, rkp: derHas(b, RKP_OID) };
     } catch (e) { return null; }
   }
+  // A certificate from Remote Key Provisioning carries the extension 1.3.6.1.4.1.11129.2.1.30 (the same mark
+  // RKP-Mfr-Auto-Match looks for). Such keys live for days or weeks, a factory keybox for years, so the two are
+  // warned about on different scales (kbLeft).
+  const RKP_OID = [0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x01, 0x1e];
+  function derHas(b, pat) {
+    outer: for (let i = 0; i + pat.length <= b.length; i++) {
+      for (let j = 0; j < pat.length; j++) if (b[i + j] !== pat[j]) continue outer;
+      return true;
+    }
+    return false;
+  }
+  // How long a keybox is still good, counted in calendar days of the phone's own time zone (0 = it expires today,
+  // 1 = tomorrow), and how loud to be about it:
+  //   factory keybox  yellow from 30 days left, red from 15
+  //   RKP keybox      yellow under 5 days left, red under 2
+  // The last two days (today, tomorrow) are red for both.
+  function kbLeft(info, now) {
+    const ms = info.until - now;
+    const a = new Date(now); a.setHours(0, 0, 0, 0);
+    const z = new Date(info.until); z.setHours(0, 0, 0, 0);
+    const days = Math.round((z.getTime() - a.getTime()) / KB_DAY);
+    let level = '';
+    if (ms <= 0) level = 'bad';
+    else if (info.rkp) level = ms < 2 * KB_DAY ? 'bad' : ms < 5 * KB_DAY ? 'warn' : '';
+    else level = days <= 15 ? 'bad' : days <= 30 ? 'warn' : '';
+    if (ms > 0 && days <= 1) level = 'bad';
+    return { ms, days, level };
+  }
+  const fmtDayLocal = (ms) => { const d = new Date(ms); const p = (n) => ('0' + n).slice(-2); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
   const fmtDay = (ms) => new Date(ms).toISOString().slice(0, 10);
   function kbInspect(xml) {
-    const out = { deviceId: '', keys: [], verdict: 'unreadable', until: null };
+    const out = { deviceId: '', keys: [], verdict: 'unreadable', until: null, rkp: false };
     let doc;
     try { doc = new DOMParser().parseFromString(xml, 'text/xml'); } catch (e) { return out; }
     if (doc.querySelector('parsererror')) return out;
@@ -2436,7 +2468,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const hasPriv = !!(k.querySelector('PrivateKey') && k.querySelector('PrivateKey').textContent.trim());
       if (!certs.length || !hasPriv) incomplete = true;
       if (certs.some((c) => !c)) unreadable = true;
-      certs.filter(Boolean).forEach((c) => { if (earliest === null || c.notAfter < earliest) earliest = c.notAfter; });
+      certs.filter(Boolean).forEach((c) => { if (earliest === null || c.notAfter < earliest) earliest = c.notAfter; if (c.rkp) out.rkp = true; });
       out.keys.push({ algorithm: k.getAttribute('algorithm') || '?', certs: certs.length, hasPriv, leaf: certs[0] || null });
     });
     out.until = earliest;
@@ -2712,7 +2744,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const sbBox = h('div');
     const inUse = h('div');
     const lib = { tee: [], sb: [], teeHash: '', sbHash: '' };
-    const kset = { auto: true, limit: 5 };
+    const kset = { auto: true, limit: 5, expired: true };
     let fresh = null;   // the keybox that was just added: never cleaned up in the same run
     const DIR = { tee: KB_LIB, sb: KB_LIB_SB };
     const SLOT = { tee: KB_SLOTS[0], sb: KB_SLOTS[1] };
@@ -2731,7 +2763,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (line.startsWith('@@F|')) { const p = line.split('|'); curItem = { slot: p[1] === 'sb' ? 'sb' : 'tee', name: p[2], hash: p[3], mtime: (parseInt(p[4], 10) || 0) * 1000, xml: '' }; lib[curItem.slot].push(curItem); }
         else if (line.startsWith('@@S|')) {
           curItem = null;
-          try { const j = JSON.parse(line.slice(4)); if (typeof j.auto === 'boolean') kset.auto = j.auto; if (Number.isInteger(j.limit) && j.limit >= 1 && j.limit <= 50) kset.limit = j.limit; } catch (e) { /* no settings yet: defaults */ }
+          try { const j = JSON.parse(line.slice(4)); if (typeof j.auto === 'boolean') kset.auto = j.auto; if (Number.isInteger(j.limit) && j.limit >= 1 && j.limit <= 50) kset.limit = j.limit; if (typeof j.expired === 'boolean') kset.expired = j.expired; } catch (e) { /* no settings yet: defaults */ }
         }
         else if (line.startsWith('@@A|')) { const p = line.split('|'); lib.teeHash = p[1] || ''; lib.sbHash = p[2] || ''; curItem = null; }
         else if (curItem) curItem.xml += line + '\n';
@@ -2746,16 +2778,34 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // Only keyboxes downloaded from the repo ("repo-..."): a keybox you imported or saved yourself (your own RKP keybox) is
     // never removed automatically, only with Delete. Earlier versions also removed those: a working keybox that was
     // replaced once could disappear from the library (it is then still in Tools > Backups, for a while).
+    // 3) "Remove expired keyboxes" (its own switch): a saved keybox that has expired is removed KB_EXPIRED_KEEP_DAYS days
+    // after it expired, your own ones too. Never while it is in use: the days only count while it is unused, from the
+    // day it expired or the day it was last in use, whichever is later (kbRemoveAt). Used again, it starts over.
+    const kbInUse = (it) => !!(it.hash && (it.hash === lib.teeHash || it.hash === lib.sbHash));
+    // a file date that cannot be right (before 2023 or in the future) is not used
+    const saneTime = (ms, now) => (ms > 1700000000000 && ms <= now + KB_DAY ? ms : 0);
+    const kbRemoveAt = (it, now) => Math.max(it.info.until, saneTime(it.mtime, now)) + KB_EXPIRED_KEEP_DAYS * KB_DAY;
     async function tidy() {
-      if (!kset.auto) return false;
       const now = Date.now();
-      const inUse = (it) => (it.hash && (it.hash === lib.teeHash || it.hash === lib.sbHash)) || (fresh && fresh.slot === it.slot && fresh.name === it.name);
+      const inUse = (it) => kbInUse(it) || (fresh && fresh.slot === it.slot && fresh.name === it.name);
       const fromRepo = (it) => /^repo-/.test(it.name);
-      const doomed = [];
-      ['tee', 'sb'].forEach((slot) => {
+      const doomed = [], gone = [];
+      // a clock that is off must not wipe the library: with a date before 2023 nothing counts as expired here
+      if (kset.expired && now > 1700000000000) {
+        const seen = [];
+        ['tee', 'sb'].forEach((slot) => lib[slot].forEach((it) => {
+          if (it.info.verdict !== 'expired') return;
+          // in use: stamp it (at most once a day), so its days start counting when it was last seen in use,
+          // also when the keybox is later replaced from outside this tab
+          if (inUse(it)) { if (kbInUse(it) && now - saneTime(it.mtime, now) > KB_DAY) seen.push(it); return; }
+          if (now >= kbRemoveAt(it, now)) gone.push(it);
+        }));
+        if (seen.length) await sh('touch ' + seen.map((it) => q(DIR[it.slot] + '/' + it.name)).join(' '));
+      }
+      if (kset.auto) ['tee', 'sb'].forEach((slot) => {
         // a clock that is off (before 2023 or in the future) must not wipe the library: such files are skipped for the age rule
         const old = (it) => it.mtime > 1700000000000 && it.mtime <= now + KB_DAY && now - it.mtime > KB_MAX_AGE_DAYS * KB_DAY;
-        let keep = lib[slot].filter((it) => { if (!inUse(it) && fromRepo(it) && old(it)) { doomed.push(it); return false; } return true; });
+        let keep = lib[slot].filter((it) => { if (gone.includes(it)) return false; if (!inUse(it) && fromRepo(it) && old(it)) { doomed.push(it); return false; } return true; });
         if (keep.filter(fromRepo).length > kset.limit) {
           // a file with an unreadable date counts as new, so it is the last to go
           const when = (it) => (it.mtime > 1700000000000 && it.mtime <= now + KB_DAY ? it.mtime : now);
@@ -2763,15 +2813,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           evict.forEach((it) => doomed.push(it));
         }
       });
-      if (!doomed.length) return false;
-      const r = await sh('rm -f ' + doomed.map((it) => q((it.slot === 'sb' ? KB_LIB_SB : KB_LIB) + '/' + it.name)).join(' '));
+      const all = gone.concat(doomed);
+      if (!all.length) return false;
+      const r = await sh('rm -f ' + all.map((it) => q((it.slot === 'sb' ? KB_LIB_SB : KB_LIB) + '/' + it.name)).join(' '));
       if (!r.ok) return false;
-      toast(t('keybox.tidied', { n: doomed.length }));
+      if (gone.length) toast(t('keybox.tidiedExp', { n: gone.length }));
+      if (doomed.length) toast(t('keybox.tidied', { n: doomed.length }));
       await loadLib(true);
       return true;
     }
     async function saveSettings() {
-      const json = JSON.stringify({ auto: kset.auto, limit: kset.limit });
+      const json = JSON.stringify({ auto: kset.auto, limit: kset.limit, expired: kset.expired });
       const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(json)) + ' | base64 -d > ' + q(KB_SET)),
         'keybox settings', () => fileIs(KB_SET, json));
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); }
@@ -2782,7 +2834,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const sums = {};
     function syncSettings() {
       setUIs.forEach((u) => {
-        u.cb.checked = kset.auto; u.num.value = String(kset.limit);
+        u.cb.checked = kset.auto; u.exp.checked = kset.expired; u.num.value = String(kset.limit);
         u.num.style.width = (String(kset.limit).length + 1.2) + 'ch'; // just wide enough for the number
         u.num.disabled = !kset.auto; u.minus.disabled = !kset.auto || kset.limit <= 1; u.plus.disabled = !kset.auto || kset.limit >= 50;
         u.wrap.classList.toggle('disabled', !kset.auto);
@@ -2790,6 +2842,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     function settingsBlock() {
       const cb = h('input', { type: 'checkbox' });
+      const exp = h('input', { type: 'checkbox' });
+      exp.addEventListener('change', () => { kset.expired = exp.checked; syncSettings(); saveSettings(); });
       // - [ 5 ] +  : themed stepper, only as wide as its number
       const num = h('input', { type: 'text', class: 'step-val', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '2', 'aria-label': t('keybox.limitTitle') });
       const minus = h('button', { type: 'button', class: 'step-btn', 'aria-label': '-' }, '\u2212');
@@ -2804,14 +2858,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       num.addEventListener('change', () => setLimit(num.value));
       minus.addEventListener('click', () => setLimit(kset.limit - 1));
       plus.addEventListener('click', () => setLimit(kset.limit + 1));
-      setUIs.push({ cb, num, minus, plus, wrap });
+      setUIs.push({ cb, exp, num, minus, plus, wrap });
       return h('div', { class: 'lib-settings' },
         h('div', { class: 'setting-row' },
           h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('keybox.cleanTitle')), h('small', {}, t('keybox.cleanDesc', { days: KB_MAX_AGE_DAYS }))),
           h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }))),
         h('div', { class: 'setting-row' },
           h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('keybox.limitTitle')), h('small', {}, t('keybox.limitDesc'))),
-          wrap));
+          wrap),
+        h('div', { class: 'setting-row' },
+          h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('keybox.expTitle')), h('small', {}, t('keybox.expDesc', { days: KB_EXPIRED_KEEP_DAYS }))),
+          h('label', { class: 'switch' }, exp, h('span', { class: 'slider' }))));
     }
     function libDetails(slotId, box) {
       const sum = h('summary', {}, t('keybox.libShort', { n: 0, max: kset.limit }));
@@ -2860,8 +2917,23 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       await loadLib();
       afterKeyboxChange();
     }
-    const verdictText = (info) => info.verdict === 'valid' ? t('keybox.v.valid', { date: fmtDay(info.until) })
-      : info.verdict === 'expired' ? t('keybox.v.expired', { date: fmtDay(info.until) }) : t('keybox.v.' + info.verdict);
+    // "Valid until 2027-01-31 · 56 days left", "Expires tomorrow", "Expires today", "Expired 2026-12-01"
+    const verdictText = (info) => {
+      if (info.verdict === 'expired') return t('keybox.v.expired', { date: fmtDayLocal(info.until) });
+      if (info.verdict !== 'valid') return t('keybox.v.' + info.verdict);
+      const left = kbLeft(info, Date.now());
+      if (left.days <= 0) return t('keybox.v.today');
+      if (left.days === 1) return t('keybox.v.tomorrow');
+      return t('keybox.v.valid', { date: fmtDayLocal(info.until), n: left.days });
+    };
+    // The keybox in use is about to expire or has expired: say so in words, under its line.
+    const useWarn = (info) => {
+      if (info.verdict === 'expired') return h('p', { class: 'note warn kb-warn' }, t('keybox.warn.expired'));
+      if (info.verdict !== 'valid') return null;
+      const d = kbLeft(info, Date.now()).days;
+      return d <= 1 ? h('p', { class: 'note warn kb-warn' }, t(d <= 0 ? 'keybox.warn.today' : 'keybox.warn.tomorrow')) : null;
+    };
+    const rkpPill = (info) => (info.rkp ? h('span', { class: 'pill info' }, 'RKP') : null);
     // Every import goes here: it replaces the keybox in use (TEE, or StrongBox in its own section) right away.
     // One that is expired, incomplete or unreadable is only saved in the library; the Use button can still apply it.
     async function importTo(slot, rawText, suggested) {
@@ -2884,7 +2956,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (!hash) line.appendChild(h('small', { class: 'dim' }, t(slot.id === 'sb' ? 'keybox.sbNone' : 'keybox.teeNone')));
         else if (match) {
           line.appendChild(h('small', {}, t('keybox.inUse', { name: match.name })));
-          line.appendChild(verdictPill(match.info));
+          line.appendChild(h('span', { class: 'badges' }, verdictPill(match.info), rkpPill(match.info)));
+          const w = useWarn(match.info);
+          if (w) line.appendChild(w);
         } else {
           line.appendChild(h('small', {}, t('keybox.inUseCustom')));
           // not in the library: read the file in use and show its validity too
@@ -2892,7 +2966,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           line.appendChild(holder);
           sh('cat ' + q(slot.path)).then((r) => {
             if (!r.ok) return;
-            try { holder.appendChild(verdictPill(kbInspect(r.out))); } catch (e) { /* no pill when it cannot be read */ }
+            try {
+              const info = kbInspect(r.out);
+              holder.appendChild(verdictPill(info));
+              const rk = rkpPill(info); if (rk) holder.appendChild(rk);
+              const w = useWarn(info); if (w) holder.parentNode.insertBefore(w, holder.nextSibling);
+            } catch (e) { /* no pill when it cannot be read */ }
           });
           line.appendChild(h('button', { class: 'btn small', onclick: async () => {
             const r = await sh('cat ' + q(slot.path));
@@ -2916,8 +2995,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     // ---- the library
     function verdictPill(info) {
-      const kind = info.verdict === 'valid' ? 'ok' : info.verdict === 'expired' ? 'bad' : 'warn';
+      // green, or yellow / red as the end comes near (kbLeft); red once expired
+      const kind = info.verdict === 'valid' ? ({ bad: 'bad', warn: 'warn' }[kbLeft(info, Date.now()).level] || 'ok') : info.verdict === 'expired' ? 'bad' : 'warn';
       return h('span', { class: 'pill ' + kind }, verdictText(info));
+    }
+    // An expired keybox in the library: when it goes. Nothing is said (and nothing counts) while it is in use.
+    function removalNote(it) {
+      if (!kset.expired || it.info.verdict !== 'expired' || kbInUse(it)) return null;
+      const now = Date.now();
+      if (!(now > 1700000000000)) return null;
+      const n = Math.ceil((kbRemoveAt(it, now) - now) / KB_DAY);
+      return h('small', { class: 'kb-gone' }, n <= 0 ? t('keybox.gone.next') : n === 1 ? t('keybox.gone.day') : t('keybox.gone.days', { n }));
     }
     function inspectBody(info) {
       const rows = [h('div', { class: 'kv' }, h('span', { class: 'dim' }, t('keybox.i.device')), h('span', { class: 'mono' }, info.deviceId || '-'))];
@@ -2954,7 +3042,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         } }, t('btn.save')));
         box.appendChild(h('div', { class: 'kb-item' },
           h('div', { class: 'kb-head' }, h('span', { class: 'app-pkg' }, it.name), badges),
-          h('div', { class: 'kb-meta' }, verdictPill(it.info), h('small', { class: 'dim' }, (it.info.deviceId ? it.info.deviceId + ' · ' : '') + it.size + ' B')),
+          h('div', { class: 'kb-meta' }, verdictPill(it.info), rkpPill(it.info), h('small', { class: 'dim' }, (it.info.deviceId ? it.info.deviceId + ' · ' : '') + it.size + ' B')),
+          removalNote(it),
           h('div', { class: 'presets' },
             confirmBtn(t(slotId === 'sb' ? 'keybox.useSb' : 'keybox.useTee'), 'btn small primary', () => useFor(it)),
             h('button', { class: 'btn small', onclick: () => { detail.textContent = ''; if (!detail.dataset.open) { detail.appendChild(inspectBody(it.info)); detail.dataset.open = '1'; } else delete detail.dataset.open; } }, t('keybox.inspect')),

@@ -29,11 +29,23 @@ Optional, with its own library and its own import: **From File** and a link only
 
 What it is for: Play Integrity, strong verdict included, only needs the TEE keybox (Google describes the strong verdict as hardware-backed signals plus a recent security patch; it does not mention StrongBox). StrongBox is a separate security chip some phones have, and a few apps (some banking, wallet or passkey apps) ask for a StrongBox-backed key by name. This keybox answers those requests; without one, OMK uses the TEE keybox, which most apps accept. **A StrongBox keybox is no promise for detectors.** Detectors such as Duck Detector also compare StrongBox answers with what the phone itself declares. OMK cannot add StrongBox to a phone that lacks it. Duck Detector (since eltavine/Duck-Detector-Refactoring commits cd5ffb3e and 2392f7ae, late November 2026) also asks a StrongBox-advertising phone for a StrongBox attestation key and fails it when no intermediate certificate subject in the chain contains StrongBox. A regular TEE keybox cannot satisfy that check, and adding a keybox to this section does not fix it unless the keybox's own chain really is a StrongBox one. OMK loads whatever valid file you give it and does not check this. On a phone that has StrongBox, a notice right above this section says so: red until you tick **I understand.** and press **Dismiss**, then a yellow reminder. The tick must be ticked (again each time you open the tab) before this section's file picker and link import can be used; until then they stay greyed out, and tapping them shows a reminder to tick it. This is from reading the Duck Detector code, not from testing every phone.
 
+## Validity and days left
+
+Every keybox, the one in use and each saved one, shows until when it is valid and how many days are left. The date is the earliest end date of all certificates in it, in your phone's time zone. The colour tells how near the end is, on two scales, because the two kinds of keybox live very differently:
+
+| Keybox | Yellow | Red |
+|---|---|---|
+| Factory keybox (lasts years) | 30 days left or fewer | 15 days left or fewer |
+| RKP keybox (lasts days or weeks, marked **RKP**) | fewer than 5 days left | fewer than 2 days left |
+
+On its last two days the text changes to **Expires tomorrow** and **Expires today**, always in red. For the keybox in use a warning line is added then, and again once it has expired, as apps that check the keybox stop passing from that moment. A keybox counts as RKP when one of its certificates carries the Remote Key Provisioning extension (`1.3.6.1.4.1.11129.2.1.30`).
+
 ## Automatic clean-up
 
 Inside each library dropdown:
 
 - **Clean up automatically** (on by default) removes keyboxes that have not been used for more than 30 days, then the oldest ones beyond the limit. "Used" means applied; the age counts from when a keybox was last applied or replaced (or saved, if never applied).
+- **Remove expired keyboxes** (its own switch, on by default) removes a saved keybox 2 days after it expired, your own imported ones too. Before it goes, its entry says so: "Expired and not in use: will be removed in 2 days". The keybox in use is never removed and shows no countdown. The days only count while a keybox is unused: they run from the day it expired, or from the day it was last in use when that is later, and start over when it is used again. With the phone's clock unset (a date before 2023) nothing is removed for being expired.
 - **Keep at most** (default 5, 1 to 50, a number box with up and down arrows) is counted for the TEE library and the StrongBox library separately.
 - The keybox in use and the one you just added are never removed. A file whose date looks wrong (clock not set) is not removed for age.
 - It runs when the Keybox tab is opened, not in the background. The settings are in `/data/adb/omk_control/keybox_settings.json`.

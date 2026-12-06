@@ -442,3 +442,7 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .conflict-card { border: 2px solid var(--bad); background: rgba(198, 40, 40, 0.08); }
 .conflict-card .card-title { color: var(--bad); }
 .conflict-lock { border-left-color: var(--bad); }
+
+/* keybox validity: the words under a keybox in use that is about to expire, and when an expired saved one goes */
+.kb-warn { margin: 6px 0 0; flex-basis: 100%; }
+.kb-gone { display: block; margin: 4px 0 0; color: var(--bad); font-weight: 600; }
