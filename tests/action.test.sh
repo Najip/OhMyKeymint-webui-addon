@@ -19,7 +19,7 @@ OUT=$(sh "$M/omk_control/action.sh" 2>&1)
 chk "healthy: no failures" 'echo "$OUT" | grep -q "failed" && echo "$OUT" | grep -q ", 0 failed" && ! echo "$OUT" | grep -q "^❌"'
 chk "healthy: OMK installed and running" 'echo "$OUT" | grep -q "^✅ OhMyKeymint v1.0 is installed" && echo "$OUT" | grep -q "^✅ OhMyKeymint is running"'
 chk "healthy: keybox and downloader pass" 'echo "$OUT" | grep -q "^✅ TEE keybox" && echo "$OUT" | grep -q "^✅ Built-in downloader"'
-chk "StrongBox not set: passed, says it is optional" 'echo "$OUT" | grep -q "^✅ StrongBox keybox not set: optional. Play Integrity only needs the TEE keybox"'
+chk "StrongBox not set: nothing is said about it" '! echo "$OUT" | grep -qi "strongbox"'
 cp "$T/cfg/keybox.xml" "$T/cfg/keybox_strongbox.xml"
 SB=$(sh "$M/omk_control/action.sh" 2>&1)
 chk "StrongBox set and complete: passed with 💪🏼" 'echo "$SB" | grep -q "^✅ StrongBox keybox is set and looks complete 💪🏼"'

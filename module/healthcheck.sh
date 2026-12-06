@@ -204,15 +204,17 @@ else R tee.none keybox; wrn "No TEE keybox yet: OhMyKeymint uses its bundled tem
 
 fi
 
-# 5. StrongBox keybox (optional)
+# 5. StrongBox keybox (optional). Only a check when there is one: most people have none, and "not set, optional" on
+# every run told them nothing. Without the file nothing is printed, counted or waited for. The Health tab still gets
+# its row for this place (the rows are known by their position) and does not draw it (sb.none).
 if want 5; then
 if [ -e "$CFGDIR/keybox_strongbox.xml" ]; then
   if kb_ok "$CFGDIR/keybox_strongbox.xml"; then
     R sb.ok; ok "StrongBox keybox is set and looks complete 💪🏼 Apps that ask for StrongBox by name get it too."
     echo "   Not a promise for detectors: apps like Duck Detector also check that its chain really is a StrongBox one."
+    PACE_NEXT=2.5   # the StrongBox line is long: more time to read it before the next check
   else R sb.bad keybox; bad HC-07 "StrongBox keybox file looks incomplete (import it again, or remove it to follow TEE)"; fi
-else R sb.none; ok "StrongBox keybox not set: optional. Play Integrity only needs the TEE keybox; only apps that ask for StrongBox by name would use one."; fi
-PACE_NEXT=2.5   # the StrongBox line is long: more time to read it before the next check
+else R sb.none; row info - "StrongBox keybox not set (optional)"; fi
 
 fi
 

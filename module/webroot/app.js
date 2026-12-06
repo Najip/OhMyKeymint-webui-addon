@@ -1976,6 +1976,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
   const HC_N = 12;
+  // The StrongBox keybox row (place 5) is only drawn when there is a StrongBox keybox: healthcheck.sh answers
+  // "sb.none" for that place otherwise, and nothing is shown, counted or reported for it.
+  const hcHidden = (r, i) => i === 4 && (!r || r.key === 'sb.none');
   const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
@@ -2102,7 +2105,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   function hcReport() {
     const lines = ['OhMyKeymint-webui-addon ' + (state.selfVersion || '?') + ' health check, ' + new Date(hcs.at || Date.now()).toISOString().slice(0, 16).replace('T', ' ')];
-    hcs.rows.forEach((r, i) => lines.push((HC_ICON[r.state] || '?') + ' ' + t('hc.sec.' + (i + 1)) + ': ' + r.text + (r.code ? ' [' + r.code + ']' : '')));
+    hcs.rows.forEach((r, i) => { if (!hcHidden(r, i)) lines.push((HC_ICON[r.state] || '?') + ' ' + t('hc.sec.' + (i + 1)) + ': ' + r.text + (r.code ? ' [' + r.code + ']' : '')); });
     return lines.join('\n');
   }
   // counts and the summary pill, shared by the Health tab, the line on Main and the tab name
@@ -2191,6 +2194,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const list = h('div', { class: 'hc-table' });
       for (let i = 0; i < Math.max(shown.length, hcs.running ? HC_N : 0); i++) {
         const r = shown[i];
+        if (hcHidden(r, i)) continue;
         const st = !r || (r.old && hcs.running) ? 'wait' : r.state;
         const text = r ? t('hc.r.' + r.key, { v: r.arg.includes('=') ? hcList(r.arg).map((x) => x.name).join(', ') : r.arg, n: hcList(r.arg).length }) : '';
         list.appendChild(h('div', { class: 'hc-row ' + st + (r && r.old ? ' old' : '') },

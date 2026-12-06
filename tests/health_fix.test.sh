@@ -17,6 +17,7 @@ mod playintegrityfork "Play Integrity Fork" osm0sis
 mod tricky_store "Tricky Store" 5ec1cff
 ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
 chk "12 rows" '[ "$(printf "%s\n" "$ROWS" | wc -l)" -eq 12 ]'
+chk "no StrongBox keybox: place 5 is the quiet sb.none row" '[ "$(printf "%s\n" "$ROWS" | sed -n 5p | cut -d"|" -f1-4)" = "@@ROW|info|-|sb.none" ]'
 chk "injector row: bad, HC-08, tee-off with id=name" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|bad|HC-08|inj.bad|tee-off|tricky_store=Tricky Store|"'
 chk "PIF row: bad, HC-11, pif-pick with both" 'printf "%s\n" "$ROWS" | grep "^@@ROW|bad|HC-11|pif.multi|pif-pick|" | grep -q "playintegrityfix=" '
 chk "config row: an empty injector.toml is accepted" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|ok|-|guard.ok|"'

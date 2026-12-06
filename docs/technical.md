@@ -318,7 +318,7 @@ code:
 2. OMK running
 3. both configuration files present
 4. a TEE keybox set and structurally complete
-5. the optional StrongBox keybox
+5. the optional StrongBox keybox, structurally complete when present (evaluated and shown only when one is set)
 6. exactly one keystore injector enabled
 7. exactly one Play Integrity provider enabled
 8. where this WebUI is bound
