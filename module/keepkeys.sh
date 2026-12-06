@@ -4,30 +4,41 @@
 # By default Oh My Keymint deletes every app key that the previous keybox certified as soon as the keybox changes
 # ([main] retire_stale_keybox_bound_keys = true in its config.toml, OMK 1.2.5 and newer). Banking apps and other apps
 # with fingerprint login then find their key gone and ask for login or registration again. This script switches that
-# one setting off, at every install or update of this addon:
+# one setting off ONCE for each Oh My Keymint install, the first time it sees one. After that the setting is the
+# user's: it has its own card on the Keybox tab, and nothing here changes it again.
 #
-#   arm      customize.sh: do it (again) for this install. A small flag stays until it could be done.
-#   apply    switch it off now when OMK's config.toml has it switched on. Prints KEEP_RESULT=
+#   first    install, every boot, and the WebUI when it opens: the first fix. Prints KEEP_RESULT=
+#              kept      the first fix was already done for this OMK install: nothing is read further or written,
+#                        whatever the setting says now is the user's choice
 #              switched  it was on and is off now (a backup of config.toml went to Tools > Backups first)
 #              off       already off, nothing written
-#              absent    this config has no such setting (OMK older than 1.2.5), nothing written
-#              noconfig  OMK has not made its config.toml yet, nothing written
+#              absent    this config has no such setting (OMK older than 1.2.5), nothing written; asked again later
+#              noconfig  OMK has not made its config.toml yet, nothing written; asked again later
 #              odd       the setting is there in a form this script does not know, nothing written
 #              failed    it could not be written; the file is as it was
-#   boot     service.sh: "apply" while the flag is there (OMK was not installed, or too old, at install time)
-#   state    KEEP_STATE=on|off|absent|noconfig|odd
+#   mine     the WebUI, after the user changed the setting there: from now on it is the user's choice for this OMK
+#            install, also when the first fix never got to run
+#   apply    switch it off now when it is on, whatever was done before (same results, without "kept")
+#   boot     the same as "first" (the name older boot scripts call)
+#   arm      older installers: leaves a flag, nothing reads it any more
+#   state    KEEP_STATE=on|off|absent|noconfig|odd, then KEEP_FIRST=done|pending
 #
-# This is the only change this module ever makes to config.toml outside the WebUI's own Save, and it is as small as
-# it can be: on that one line the word true becomes false, and only when the line is already there (OMK writes it
+# "This OMK install" is told by a short fingerprint of the root seed OMK generates when it first writes its config
+# (fp below). A config with another seed is another install (OMK put on a phone for the first time, or wiped and
+# installed again): the first fix runs for it once more. Kept in keepkeys_done: the fingerprint and who set the
+# setting last (addon or user). Never the seed itself.
+#
+# This is the only change this module ever makes to config.toml outside the WebUI's own writes, and it is as small
+# as it can be: on that one line the word true becomes false, and only when the line is already there (OMK writes it
 # itself). Nothing is added, no other line is touched, the secret seeds are copied as they are and never shown.
-# Switching it off deletes nothing. Once done, the user's own choice stands: switched back on in the Main tab, it
-# stays on until the next install or update of this addon.
+# Switching it off deletes nothing.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 CFG="$CFGDIR/config.toml"
 HOME_DIR="$ADB/omk_control"
 BK="$HOME_DIR/backup"
 FLAG="$HOME_DIR/${KK_FLAG:-keepkeys_pending}"
+DONE="$HOME_DIR/keepkeys_done"
 TMP="${OMK_TEST_TMP:-$HOME_DIR}/.keepkeys.tmp"
 # KK_KEY: the same switch for one other true/false setting of [main] (customize.sh uses it to take back the option of a
 # feature that went out by mistake); KK_FLAG keeps that apart from this script's own flag.
@@ -118,11 +129,43 @@ apply() {
   echo "KEEP_RESULT=switched"
 }
 
+# fp: a short fingerprint of this OMK install. OMK generates [crypto] root_kek_seed once, when it first writes its
+# config, so another seed means another install. The seed line goes straight from the file into the hash program:
+# it is never put in a variable, on a command line or in a file. Only 16 characters of the hash are kept.
+#   none    this config has no such line (yet)      nohash  no hash program here: every config counts as the same
+fp() {
+  _h=$(sed -n '/^[[:space:]]*\[crypto\]/,/^[[:space:]]*\[/{/^[[:space:]]*root_kek_seed[[:space:]]*=/p;}' "$CFG" 2>/dev/null |
+       { sha256sum 2>/dev/null || md5sum 2>/dev/null; } | cut -c1-16)
+  case "$_h" in
+    "") echo nohash ;;
+    e3b0c44298fc1c14|d41d8cd98f00b204) echo none ;;     # the hash of nothing at all
+    *) echo "$_h" ;;
+  esac
+}
+done_for_this() { [ -f "$DONE" ] && [ "$(sed -n 's/^fp=//p' "$DONE" 2>/dev/null | head -n 1)" = "$(fp)" ]; }
+mark() {  # addon|user
+  mkdir -p "$HOME_DIR" 2>/dev/null
+  { echo "fp=$(fp)"; echo "by=$1"; } > "$DONE.tmp" 2>/dev/null && mv -f "$DONE.tmp" "$DONE" 2>/dev/null
+}
+
+first() {
+  [ -r "$CFG" ] || { echo "KEEP_RESULT=noconfig"; return 0; }
+  if done_for_this; then rm -f "$FLAG"; echo "KEEP_RESULT=kept"; return 0; fi
+  _r=$(apply "$1" | sed -n 's/^KEEP_RESULT=//p' | head -n 1)
+  case "$_r" in
+    switched|off) mark addon; rm -f "$FLAG" ;;
+  esac
+  echo "KEEP_RESULT=${_r:-failed}"
+}
+
 case "$1" in
+  first) first "${2:-first}" ;;
+  boot) first boot ;;
+  mine) if [ -r "$CFG" ]; then mark user; fi; echo "KEEP_MINE=$(done_for_this && echo yes || echo no)" ;;
   arm) mkdir -p "$HOME_DIR" 2>/dev/null && : > "$FLAG"; echo "KEEP_ARMED=$([ -f "$FLAG" ] && echo yes || echo no)" ;;
   apply) apply "$2" ;;
-  boot) if [ -f "$FLAG" ]; then apply boot; else echo "KEEP_RESULT=notarmed"; fi ;;
-  state) echo "KEEP_STATE=$(state)" ;;
-  *) echo "usage: keepkeys.sh arm|apply|boot|state"; exit 2 ;;
+  state) _s=$(state); echo "KEEP_STATE=$_s"
+         if [ "$_s" != noconfig ] && done_for_this; then echo "KEEP_FIRST=done"; else echo "KEEP_FIRST=pending"; fi ;;
+  *) echo "usage: keepkeys.sh first|mine|apply|boot|state"; exit 2 ;;
 esac
 exit 0

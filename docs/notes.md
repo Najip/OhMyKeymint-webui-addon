@@ -64,12 +64,13 @@ OMK creates `config.toml` and `injector.toml` itself on its first start and puts
 
 By default Oh My Keymint deletes every app key that the previous keybox certified as soon as the keybox changes (its setting `retire_stale_keybox_bound_keys`, in OMK 1.2.5 and newer). Banking apps and other apps with fingerprint login then ask for login or registration again.
 
-This addon switches that setting off at every install or update, so a keybox change no longer deletes those keys:
+This addon switches that setting off once for each Oh My Keymint install, the first time it sees it, so a keybox change no longer deletes those keys. After that the setting is yours:
 
 - It changes one word on one line of `config.toml` (`true` becomes `false`), and only when OMK wrote that line itself. Nothing is added, nothing else in the file is touched, and a copy of the file goes to **Tools > Backups** first. The installer says so when it did it; the log is `/data/adb/omk_control/guard.log`.
-- When OMK is not installed yet, or is older than 1.2.5, there is nothing to switch. It is then done at the first boot where the setting exists.
+- The first time means: when this addon is installed or updated, at boot, or when the WebUI opens, whichever comes first with the setting there. When OMK is not installed yet, or is older than 1.2.5, there is nothing to switch, and it is done as soon as the setting exists.
+- It is done once. The addon remembers the Oh My Keymint install by a short fingerprint of the secret seed OMK made for itself (`/data/adb/omk_control/keepkeys_done`: 16 characters of a hash, never the seed). Later updates, reboots and WebUI visits leave the setting as it is. Only an Oh My Keymint with a new seed (wiped and installed again) gets the fix once more.
 - Switching it off deletes nothing. Keys made earlier keep the certificate of the keybox that was active then.
-- You can switch it back on in the **Main** tab (**Retire stale keybox-bound keys**). It then stays on until the next install or update of this addon. Mind that Oh My Keymint then deletes the keys kept meanwhile, the next time it starts or reloads the keybox.
+- You can switch it back on in the **Keybox** tab, on the card **App logins when the keybox changes**. The switch is locked until you tick the box above it, which says what switching it on does. It then stays as you set it. Mind that Oh My Keymint then deletes the keys kept meanwhile, the next time it starts or reloads the keybox.
 - Keys that were deleted before cannot be brought back, and a few apps still ask after a keybox change because they also check on their server.
 
 ## Debug log (Settings)

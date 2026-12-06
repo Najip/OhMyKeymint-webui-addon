@@ -325,15 +325,21 @@
     render();
   }
 
+  // Once per page: the first fix for an OMK install this addon has not seen yet (keepkeys.sh). It runs before
+  // config.toml is read, so the page shows the file as it then is. An install it was already done for is left alone.
+  let keepFirstAsked = false;
   async function loadCore() {
-    const p = await shParts([
+    const firstFix = keepFirstAsked ? [] : [['kk', 'sh /data/adb/modules/omk_control/keepkeys.sh first webui 2>/dev/null; true']];
+    keepFirstAsked = true;
+    const p = await shParts(firstFix.concat([
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
       ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'], ['prefs', 'cat ' + q(PREFS) + ' 2>/dev/null; true'],
       ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
-    ]);
+    ]));
     const g = (k) => p[k] || { ok: false, out: '' };
+    if (/^KEEP_RESULT=switched$/m.test(g('kk').out || '')) setTimeout(() => toast(t('retire.firstDone'), false, 9000), 800);
     state.telUser = kvOf(g('tel').out);
     state.prefs = kvOf(g('prefs').out);
     state.expAck = String(g('exp').out || '').trim() === '1';
@@ -627,7 +633,6 @@
 
   const MAIN = [
     cfgDef('main', 'log_level', { type: 'enum', options: LOG_LEVELS, defaultVal: 'debug', labelKey: 'field.keymintLog', hintKey: 'hint.logLevel', validate: logOk }),
-    cfgDef('main', 'retire_stale_keybox_bound_keys', { type: 'bool', defaultVal: true, hintKey: 'hint.retire', labelKey: 'field.retire' }),
     cfgDef('main', 'force_skip_system_biometric_hat_verification', { type: 'bool', defaultVal: false, hintKey: 'hint.biometric', labelKey: 'field.biometric' }),
   ];
 
@@ -2253,6 +2258,43 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     return out;
   }
+  // Key retirement (config.toml [main] retire_stale_keybox_bound_keys) has its own card on the Keybox tab, away from
+  // the plain settings of the Main tab: switched on, a keybox change deletes app keys and signs apps out. So it cannot
+  // be switched on by a stray tap: the tick comes first. Switching it off needs no tick. Saved at once, like a switch.
+  function retireCard() {
+    if (!state.cfgOk) return null;
+    const cur = T.getBool(state.cfg, 'main', RETIRE);
+    const title = h('div', { class: 'card-title' }, t('retire.title'));
+    if (cur === null) return h('div', { class: 'card' }, title, h('p', { class: 'note' }, t('retire.absent')));
+    const sw = h('input', { type: 'checkbox', 'aria-label': t('field.retire') });
+    sw.checked = cur;
+    const swBox = h('label', { class: 'switch' }, sw, h('span', { class: 'slider' }));
+    const ack = h('input', { type: 'checkbox', id: 'retireAck' });
+    const lock = () => { sw.disabled = !cur && !ack.checked; swBox.classList.toggle('off-locked', sw.disabled); };
+    ack.addEventListener('change', lock);
+    lock();
+    sw.addEventListener('change', async () => {
+      const want = sw.checked;
+      sw.disabled = true; ack.disabled = true;
+      const fresh = await shParts([['cfg', 'cat ' + q(CFG)]]);
+      if (fresh.cfg && fresh.cfg.ok && fresh.cfg.out.trim()) state.cfg = fresh.cfg.out;
+      if (T.getBool(state.cfg, 'main', RETIRE) === null) { render(); return; }
+      const next = T.set(state.cfg, 'main', RETIRE, want ? 'true' : 'false');
+      const r = await writeFile(CFG, next);
+      if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); render(); return; }
+      state.cfg = next;
+      // from here on the setting is the user's own for this OMK install: the first fix never touches it again
+      await sh('sh ' + q(KEEPKEYS) + ' mine');
+      if (await restart('keymint', true)) toast(t('toast.savedRestarted', { n: 1 })); else toast(t('toast.saved', { n: 1 }));
+      render();
+    });
+    return h('div', { class: 'card' }, title,
+      h('p', { class: cur ? 'note warn' : 'note' }, t(cur ? 'retire.on' : 'retire.off')),
+      cur ? null : h('label', { class: 'sb-warn-ack' }, ack, h('span', {}, t('retire.ack'))),
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('field.retire')), h('small', {}, t('retire.once'))),
+        swBox));
+  }
   function tabMain() {
     return h('div', {}, ...updatePrompts(), conflictCard(), healthLine(), omkCard(), conflictLocked() ? null : teeCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
@@ -2448,6 +2490,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // real keyboxes marked by their content, with sorting, search, the usual places and a search for keyboxes. It opens
   // in the folder used last time, the first time in Download. Only files a file manager shows without root.
   const FILEPICK = '/data/adb/modules/omk_control/filepick.sh';
+  const KEEPKEYS = '/data/adb/modules/omk_control/keepkeys.sh';
+  const RETIRE = 'retire_stale_keybox_bound_keys';
   const FP_SHOWN = 300;   // rows drawn at once: a folder with thousands of files stays quick on an older phone
   const fpSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
   const fpDate = (sec) => {
@@ -3106,8 +3150,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       document.body.appendChild(overlay);
     }
 
-    wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
-      h('p', { class: 'note warn' }, T.getBool(state.cfg, 'main', 'retire_stale_keybox_bound_keys') === false ? t('keybox.retireOff') : t('keybox.retireOn'))));
+    wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note'))));
+    const retire = retireCard();
+    if (retire) wrap.appendChild(retire);
     const importCard = h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.importTitle')),
       h('div', { class: 'dim small-label' }, t('keybox.importLabel')),
       importStack('tee', null, fileIn),

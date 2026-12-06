@@ -160,9 +160,29 @@ the installed OMK is the original (module id, author and update URL are checked)
 
 ### 4.4 The single-word edit of `config.toml`
 
-The addon makes exactly one unsolicited change to `config.toml`: at each install or update it sets
+The addon makes exactly one unsolicited change to `config.toml`: once per OMK installation it sets
 `main.retire_stale_keybox_bound_keys` to `false`, so that a keybox rotation no longer deletes the client keys of
-section 2. The edit is specified as a function on files:
+section 2.
+
+*Once per installation* is decided by a fingerprint. Let seed(*F*) be the `root_kek_seed` line of the `[crypto]`
+table of *F* (OMK generates it when it first creates the file, section 4.1), and fp(*F*) the first 16 hexadecimal
+characters of SHA-256 over that line (`none` when the line is absent). The addon keeps a record *D* =
+(fp, by) in `/data/adb/omk_control/keepkeys_done`, with by ∈ {`addon`, `user`}. The trigger `first` runs at install,
+at every boot, and once per WebUI session before the configuration is read:
+
+- if *D* exists and *D*.fp = fp(*F*), nothing is read further or written (`kept`): the current value is the user's;
+- otherwise the edit below is attempted, and *D* := (fp(*F*), `addon`) is recorded only when the resulting state is
+  `off` (results `switched` and `off`). For `absent`, `odd`, `failed` and a missing file no record is made, so the
+  next trigger tries again.
+
+When the user changes the setting in the WebUI (Keybox tab, behind an acknowledgement tick when switching it on),
+the WebUI writes the file and then records *D* := (fp(*F*), `user`). Consequences: the edit happens at most once
+per seed; a user's later choice is never overwritten by an update, a reboot or a WebUI visit; an OMK that was wiped
+and installed again (new seed, default `true`) is treated as new. The seed is piped from the file into the hash
+program and never stored, placed on a command line, or shown; the truncated digest of a 256-bit random value
+discloses nothing about it.
+
+The edit itself is specified as a function on files:
 
 Let *F* be the file as a sequence of lines. A line is a *header* if, after removing leading blanks and a trailing
 carriage return, it starts with `[`; the header *selects main* iff its text up to a `#`, right-trimmed, equals
@@ -182,9 +202,9 @@ apply(*F*), a backup equal to *F* exists, and the destination inode is unchanged
 over the old without truncation (`1<>`), which is sound because apply(*F*) is strictly longer than *F*. A failed
 write is detected by re-reading and answered by restoring the backup.
 
-**(I-7)** Nothing is added. A file without the key (an OMK older than 1.2.5) stays as it is; a flag file defers the
-edit to the first boot at which OMK itself has written the key. After a successful edit the user's later choice
-stands until the next install.
+**(I-7)** Nothing is added. A file without the key (an OMK older than 1.2.5) stays as it is and no record *D* is
+made, so the edit is attempted again at the next trigger, and happens at the first one at which OMK itself has
+written the key. After a recorded edit the user's later choice stands for as long as the seed is the same.
 
 The same function, parametrised by key, withdraws an option that an erroneously published test build may have set.
 It is not used for anything else.
