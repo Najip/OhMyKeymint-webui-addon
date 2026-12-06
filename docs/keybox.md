@@ -38,6 +38,8 @@ Every keybox, the one in use and each saved one, shows until when it is valid an
 | Factory keybox (lasts years) | 30 days left or fewer | 15 days left or fewer |
 | RKP keybox (lasts days or weeks, marked **RKP**) | fewer than 5 days left | fewer than 2 days left |
 
+The same line for the keybox in use (and for the StrongBox keybox when it has its own) is on the status card of the **Main** tab, so you see it without opening this tab.
+
 On its last two days the text changes to **Expires tomorrow** and **Expires today**, always in red. For the keybox in use a warning line is added then, and again once it has expired, as apps that check the keybox stop passing from that moment. A keybox counts as RKP when one of its certificates carries the Remote Key Provisioning extension (`1.3.6.1.4.1.11129.2.1.30`).
 
 ## Automatic clean-up

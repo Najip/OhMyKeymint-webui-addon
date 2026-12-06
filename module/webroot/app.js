@@ -1029,10 +1029,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     else detail = t('omk.d.missing');
     const glyph = h('span', { class: 'hero-glyph', 'aria-hidden': 'true' });
     glyph.innerHTML = GLYPH[st] || GLYPH.error;
+    // the keybox in use and how long it is still valid (heroKbFill); not when OMK is not installed
+    const heroKb = st === 'missing' ? null : h('div', { class: 'hero-kb', id: 'heroKb' });
+    if (heroKb) { if (state.kbUse === undefined) loadKbUse(); else heroKbFill(heroKb); }
     const hero = h('div', { class: 'status-hero ' + kind },
       h('div', { class: 'hero-text' },
         h('div', { class: 'hero-label' }, (OMK_EMOJI[st] || OMK_EMOJI.error) + ' ' + t('omk.st.' + st)),
-        h('div', { class: 'hero-sub' }, detail)),
+        h('div', { class: 'hero-sub' }, detail),
+        heroKb),
       glyph);
     hero.addEventListener('click', devTap);
 
@@ -1058,7 +1062,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.appendChild(confirmBtn(t('omk.updateTo', { tag: state.latest.tag }), 'btn primary', () => installSelfUpdate(state.latest, 'omk')));
     } else if (state.latest && state.latest.newer && !selfUi.updated) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
     if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
-    actions.appendChild(h('button', { class: 'btn', onclick: async () => { await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
+    actions.appendChild(h('button', { class: 'btn', onclick: async () => { state.kbUse = undefined; await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
     if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
     // a fork (or an OMK that cannot be verified) is a variant of OMK, not an error: a quiet note says so
     const variantNote = present && (o.variant === 'fork' || o.variant === 'unverified')
@@ -2031,6 +2035,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // A keybox was applied, restored or removed: RKP-Mfr-Auto-Match only reads it at boot or on its Hot Apply, so Hot Apply
   // it right away (in the background, only when it is installed and on), then check the keybox rows and RKP again.
   async function afterKeyboxChange() {
+    loadKbUse();   // the Main tab's status card shows the keybox in use
     const r = await shBg('sh ' + q(HC_SH) + ' fix rkp-sync');
     if (/^FIX=ok/m.test(r.out || '')) toast(t('hc.done.rkpSync'));
     if (hcs.running) return;   // a full check is on its way anyway
@@ -2738,6 +2743,43 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     await load(kv(w.out, 'START') || st.base);
   }
 
+  // "Valid until 2027-01-31 · 56 days left", "Expires tomorrow", "Expires today", "Expired 2026-12-01"
+  function verdictText(info) {
+    if (info.verdict === 'expired') return t('keybox.v.expired', { date: fmtDayLocal(info.until) });
+    if (info.verdict !== 'valid') return t('keybox.v.' + info.verdict);
+    const left = kbLeft(info, Date.now());
+    if (left.days <= 0) return t('keybox.v.today');
+    if (left.days === 1) return t('keybox.v.tomorrow');
+    return t('keybox.v.valid', { date: fmtDayLocal(info.until), n: left.days });
+  }
+  function verdictPill(info) {
+    // green, or yellow / red as the end comes near (kbLeft); red once expired
+    const kind = info.verdict === 'valid' ? ({ bad: 'bad', warn: 'warn' }[kbLeft(info, Date.now()).level] || 'ok') : info.verdict === 'expired' ? 'bad' : 'warn';
+    return h('span', { class: 'pill ' + kind }, verdictText(info));
+  }
+  // The keybox in use on the Main tab's status card: one line for the TEE keybox, one more when StrongBox has its
+  // own. Read in the background after the card is drawn (state.kbUse: undefined = not read yet, null = being read),
+  // and again after every keybox change. Nothing is shown when there is no keybox file: Health says that.
+  function heroKbFill(el) {
+    if (!el) return;
+    el.textContent = '';
+    const u = state.kbUse;
+    if (!u) return;
+    [['tee', 'hero.kb'], ['sb', 'hero.kbSb']].forEach(([id, key]) => {
+      if (!u[id]) return;
+      el.appendChild(h('div', { class: 'hero-kb-line' }, h('span', { class: 'hero-kb-lbl' }, t(key)), verdictPill(u[id]),
+        u[id].rkp ? h('span', { class: 'pill info' }, 'RKP') : null));
+    });
+  }
+  async function loadKbUse() {
+    state.kbUse = null;
+    const r = await sh('cat ' + q(KB_TEE) + ' 2>/dev/null; echo; echo "@@KB-SB@@"; cat ' + q(KB_SB) + ' 2>/dev/null; true');
+    const parts = String(r.out || '').split('@@KB-SB@@');
+    // trimmed: an XML declaration must be the very first thing in the text, or the file reads as broken
+    const read = (x) => { if (!x || !x.trim()) return null; try { return kbInspect(x.trim()); } catch (e) { return null; } };
+    state.kbUse = { tee: read(parts[0]), sb: read(parts[1]) };
+    heroKbFill(document.getElementById('heroKb'));
+  }
   function tabKeybox() {
     const wrap = h('div');
     const teeBox = h('div');
@@ -2917,15 +2959,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       await loadLib();
       afterKeyboxChange();
     }
-    // "Valid until 2027-01-31 · 56 days left", "Expires tomorrow", "Expires today", "Expired 2026-12-01"
-    const verdictText = (info) => {
-      if (info.verdict === 'expired') return t('keybox.v.expired', { date: fmtDayLocal(info.until) });
-      if (info.verdict !== 'valid') return t('keybox.v.' + info.verdict);
-      const left = kbLeft(info, Date.now());
-      if (left.days <= 0) return t('keybox.v.today');
-      if (left.days === 1) return t('keybox.v.tomorrow');
-      return t('keybox.v.valid', { date: fmtDayLocal(info.until), n: left.days });
-    };
     // The keybox in use is about to expire or has expired: say so in words, under its line.
     const useWarn = (info) => {
       if (info.verdict === 'expired') return h('p', { class: 'note warn kb-warn' }, t('keybox.warn.expired'));
@@ -2994,11 +3027,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
 
     // ---- the library
-    function verdictPill(info) {
-      // green, or yellow / red as the end comes near (kbLeft); red once expired
-      const kind = info.verdict === 'valid' ? ({ bad: 'bad', warn: 'warn' }[kbLeft(info, Date.now()).level] || 'ok') : info.verdict === 'expired' ? 'bad' : 'warn';
-      return h('span', { class: 'pill ' + kind }, verdictText(info));
-    }
     // An expired keybox in the library: when it goes. Nothing is said (and nothing counts) while it is in use.
     function removalNote(it) {
       if (!kset.expired || it.info.verdict !== 'expired' || kbInUse(it)) return null;

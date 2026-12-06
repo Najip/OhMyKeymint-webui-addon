@@ -446,3 +446,8 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 /* keybox validity: the words under a keybox in use that is about to expire, and when an expired saved one goes */
 .kb-warn { margin: 6px 0 0; flex-basis: 100%; }
 .kb-gone { display: block; margin: 4px 0 0; color: var(--bad); font-weight: 600; }
+/* the keybox in use on the Main tab's status card */
+.hero-kb:empty { display: none; }
+.hero-kb { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.hero-kb-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.hero-kb-lbl { font-size: 12px; color: var(--text-muted); }

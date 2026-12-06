@@ -6,7 +6,7 @@
 
 | 标签页 | 功能 |
 | --- | --- |
-| 主页（第一个） | 更新提示、一行健康汇总（点击打开健康标签）、OMK 状态卡片、**Play Integrity 提供模块**卡片（已安装并开启的是 PIF Inject / Play Integrity Fix / Play Integrity Fork 中的哪个、是否仍需重启、Zygisk）、**Oh My Keymint 卡片上的 WebUI**、推荐模块，然后是 Keymint `log_level`（下拉）、`force_skip_system_biometric_hat_verification`。`retire_stale_keybox_bound_keys` 不在这里：它是设置标签页的最后一张卡片 |
+| 主页（第一个） | 更新提示、一行健康汇总（点击打开健康标签）、OMK 状态卡片（含正在使用的 keybox 及其剩余天数）、**Play Integrity 提供模块**卡片（已安装并开启的是 PIF Inject / Play Integrity Fix / Play Integrity Fork 中的哪个、是否仍需重启、Zygisk）、**Oh My Keymint 卡片上的 WebUI**、推荐模块，然后是 Keymint `log_level`（下拉）、`force_skip_system_biometric_hat_verification`。`retire_stale_keybox_bound_keys` 不在这里：它是设置标签页的最后一张卡片 |
 | 健康 | 对 Oh My Keymint 配置的各项检查，每次打开 WebUI 时运行，可修复的项目带按钮，重启前可撤销，提供全部刷新（逐项）、每行的 ↻ 和复制报告（见[说明](notes.md#健康检查)） |
 | Keybox（第二个） | 会替换 TEE keybox 的导入（排在最前）、正在使用的 keybox、折叠的 TEE 库，以及独立的 StrongBox 区域（有自己的库和导入），见 [Keybox](keybox.md) |
 | Play Integrity（第三个） | 尚未实现：灰色预览，上面是大号的“即将推出”，展示计划中的内容（PIF Inject 和 Play Integrity Fork 的选项：指纹、spoofBuild / spoofProps / spoofProvider / spoofSignature / spoofVendingFinger / spoofVendingSdk、日志）。只有顶部一行有效：内置开关处于关闭且不能更改，并说明由哪个已安装的提供模块在工作，例如“已停用，改用 PIF Inject (KOWX712)”。 |
