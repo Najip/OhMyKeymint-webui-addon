@@ -5,7 +5,7 @@
 # ([main] retire_stale_keybox_bound_keys = true in its config.toml, OMK 1.2.5 and newer). Banking apps and other apps
 # with fingerprint login then find their key gone and ask for login or registration again. This script switches that
 # one setting off ONCE for each Oh My Keymint install, the first time it sees one. After that the setting is the
-# user's: it has its own card on the Keybox tab, and nothing here changes it again.
+# user's: it has its own folded card at the end of the Settings tab, and nothing here changes it again.
 #
 #   first    install, every boot, and the WebUI when it opens: the first fix. Prints KEEP_RESULT=
 #              kept      the first fix was already done for this OMK install: nothing is read further or written,

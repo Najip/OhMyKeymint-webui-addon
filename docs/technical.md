@@ -175,7 +175,8 @@ at every boot, and once per WebUI session before the configuration is read:
   `off` (results `switched` and `off`). For `absent`, `odd`, `failed` and a missing file no record is made, so the
   next trigger tries again.
 
-When the user changes the setting in the WebUI (Keybox tab, behind an acknowledgement tick when switching it on),
+When the user changes the setting in the WebUI (last card of the Settings tab, folded, behind an acknowledgement
+tick when switching it on),
 the WebUI writes the file and then records *D* := (fp(*F*), `user`). Consequences: the edit happens at most once
 per seed; a user's later choice is never overwritten by an update, a reboot or a WebUI visit; an OMK that was wiped
 and installed again (new seed, default `true`) is treated as new. The seed is piped from the file into the hash

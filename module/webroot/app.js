@@ -2258,14 +2258,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     return out;
   }
-  // Key retirement (config.toml [main] retire_stale_keybox_bound_keys) has its own card on the Keybox tab, away from
-  // the plain settings of the Main tab: switched on, a keybox change deletes app keys and signs apps out. So it cannot
-  // be switched on by a stray tap: the tick comes first. Switching it off needs no tick. Saved at once, like a switch.
+  // Key retirement (config.toml [main] retire_stale_keybox_bound_keys): switched on, a keybox change deletes app keys
+  // and signs apps out. So it lives where nobody passes by: the last card of the Settings tab, folded shut, and it
+  // cannot be switched on by a stray tap: the tick comes first. Switching it off needs no tick. Saved at once.
+  // The Keybox tab only says so while it is on.
+  let retireOpen = false;
   function retireCard() {
     if (!state.cfgOk) return null;
     const cur = T.getBool(state.cfg, 'main', RETIRE);
-    const title = h('div', { class: 'card-title' }, t('retire.title'));
-    if (cur === null) return h('div', { class: 'card' }, title, h('p', { class: 'note' }, t('retire.absent')));
+    if (cur === null) return null;
     const sw = h('input', { type: 'checkbox', 'aria-label': t('field.retire') });
     sw.checked = cur;
     const swBox = h('label', { class: 'switch' }, sw, h('span', { class: 'slider' }));
@@ -2288,12 +2289,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (await restart('keymint', true)) toast(t('toast.savedRestarted', { n: 1 })); else toast(t('toast.saved', { n: 1 }));
       render();
     });
-    return h('div', { class: 'card' }, title,
-      h('p', { class: cur ? 'note warn' : 'note' }, t(cur ? 'retire.on' : 'retire.off')),
-      cur ? null : h('label', { class: 'sb-warn-ack' }, ack, h('span', {}, t('retire.ack'))),
-      h('div', { class: 'setting-row' },
-        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('field.retire')), h('small', {}, t('retire.once'))),
-        swBox));
+    const fold = h('details', { class: 'grp' }, h('summary', {}, t('retire.title')),
+      h('div', { class: 'grp-body' },
+        h('p', { class: cur ? 'note warn' : 'note' }, t(cur ? 'retire.on' : 'retire.off')),
+        cur ? null : h('label', { class: 'sb-warn-ack' }, ack, h('span', {}, t('retire.ack'))),
+        h('div', { class: 'setting-row' },
+          h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('field.retire')), h('small', {}, t('retire.once'))),
+          swBox)));
+    fold.open = retireOpen;                      // stays as the user left it across the redraw after a change
+    fold.addEventListener('toggle', () => { retireOpen = fold.open; });
+    return h('div', { class: 'card' }, fold);
   }
   function tabMain() {
     return h('div', {}, ...updatePrompts(), conflictCard(), healthLine(), omkCard(), conflictLocked() ? null : teeCard(), pifCard(), linkCard(), recommendedCard(),
@@ -3150,9 +3155,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       document.body.appendChild(overlay);
     }
 
-    wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note'))));
-    const retire = retireCard();
-    if (retire) wrap.appendChild(retire);
+    wrap.appendChild(h('div', { class: 'card' }, h('p', { class: 'note' }, t('keybox.note')),
+      T.getBool(state.cfg, 'main', RETIRE) === true ? h('p', { class: 'note warn' }, t('retire.onNote')) : null));
     const importCard = h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('keybox.importTitle')),
       h('div', { class: 'dim small-label' }, t('keybox.importLabel')),
       importStack('tee', null, fileIn),
@@ -3341,6 +3345,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('button', { class: 'btn', onclick: () => openExternal(helpUrl('').replace(/#$/, '')) }, t('err.docs')),
         h('button', { class: 'btn', onclick: () => openExternal(UPSTREAM_URL) }, t('link.upstream')),
         h('button', { class: 'btn', onclick: () => openExternal(USER_URL) }, t('link.profile')))));
+    const retire = retireCard();
+    if (retire) wrap.appendChild(retire);
     return wrap;
   }
 

@@ -345,14 +345,14 @@ fi
 # Keep app logins across a keybox change. OMK's default deletes every app key the old keybox certified, and banking
 # apps then ask for login again. That one setting is switched off once for each OMK install, the first time this
 # addon sees it (keepkeys.sh first: one word on one line, backup first, nothing else in config.toml is touched).
-# After that it is the user's own setting (Keybox tab) and an update leaves it alone. When OMK is not there yet, or
+# After that it is the user's own setting (Settings tab) and an update leaves it alone. When OMK is not there yet, or
 # is too old to have the setting, the same step runs at every boot and when the WebUI opens, until it could be done.
 if [ -f "$MODPATH/keepkeys.sh" ]; then
   KK=$(sh "$MODPATH/keepkeys.sh" first install 2>/dev/null | sed -n 's/^KEEP_RESULT=//p')
   dlog install "keep keys: ${KK:-none}"
   if [ "$KK" = switched ]; then
     ui_print "- Key retirement switched off in OhMyKeymint: changing the keybox"
-    ui_print "  no longer signs your apps out. (Keybox tab to change it; a backup"
+    ui_print "  no longer signs your apps out. (Settings tab to change it; a backup"
     ui_print "  of config.toml is in Tools > Backups)"
   fi
 fi

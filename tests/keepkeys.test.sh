@@ -250,7 +250,7 @@ sed -n '/^# Keep app logins across a keybox change/,/^# Apply the keystore injec
 run_step() { ( ui_print() { echo "$1"; }; dlog() { :; }; MODPATH=module; . "$T/step.sh" ) 2>&1; }
 chk "the installer has the step" 'grep -q "keepkeys.sh\" first install" "$T/step.sh"'
 reset; config true; out=$(run_step)
-chk "installer: switched, and said so" 'echo "$out" | grep -q "Key retirement switched off" && echo "$out" | grep -q "Keybox tab" && [ "$(res state)" = off ]'
+chk "installer: switched, and said so" 'echo "$out" | grep -q "Key retirement switched off" && echo "$out" | grep -q "Settings tab" && [ "$(res state)" = off ]'
 out=$(run_step)
 chk "installer again: quiet, still off, no flag left" '[ -z "$out" ] && [ "$(res state)" = off ] && [ ! -f "$H/keepkeys_pending" ]'
 config true; cp "$C" "$T/before"; out=$(run_step)
