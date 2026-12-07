@@ -1,0 +1,6 @@
+id=sbhide_vintf
+name=sbhide VINTF (scoped, Zygisk)
+version=v0.1-test
+versionCode=1
+author=Najip
+description=Per-app StrongBox VINTF hide via ZygiskNext. Scoped to the detector app in this test build; other apps keep real StrongBox.
