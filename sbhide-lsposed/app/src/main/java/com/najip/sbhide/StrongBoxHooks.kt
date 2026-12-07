@@ -35,7 +35,7 @@ class StrongBoxHooks : IXposedHookLoadPackage {
         }
         hook(pm, cl, "hasSystemFeature", arrayOf(String::class.java), featHook)
         hook(pm, cl, "hasSystemFeature",
-            arrayOf(String::class.java, Int::class.javaPrimitiveType), featHook)
+            arrayOf(String::class.java, Int::class.java), featHook)
 
         // ---- check 2: VINTF via declared instances ----
         val sm = "android.os.ServiceManager"
