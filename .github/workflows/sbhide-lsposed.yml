@@ -6,6 +6,10 @@ on:
     paths:
       - 'sbhide-lsposed/**'
       - '.github/workflows/sbhide-lsposed.yml'
+  pull_request:
+    paths:
+      - 'sbhide-lsposed/**'
+      - '.github/workflows/sbhide-lsposed.yml'
   workflow_dispatch:
 
 permissions:

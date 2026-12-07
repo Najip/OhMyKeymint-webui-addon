@@ -1,0 +1,57 @@
+name: sbhide-vintf-zygisk
+
+on:
+  push:
+    branches: [feat/vintf-zygisk]
+    paths:
+      - 'sbhide-vintf-zygisk/**'
+      - '.github/workflows/sbhide-vintf-zygisk.yml'
+  pull_request:
+    paths:
+      - 'sbhide-vintf-zygisk/**'
+      - '.github/workflows/sbhide-vintf-zygisk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zygisk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check project present (stub on other refs is a no-op)
+        id: check
+        run: |
+          if [ -f sbhide-vintf-zygisk/build.sh ]; then
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=no" >> "$GITHUB_OUTPUT"
+            echo "::notice::sbhide-vintf-zygisk not present on this ref; nothing to build"
+          fi
+
+      - name: Set up NDK
+        id: setup-ndk
+        if: steps.check.outputs.build == 'yes'
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+          local-cache: true
+
+      - name: Build native payload (arm64)
+        if: steps.check.outputs.build == 'yes'
+        run: ANDROID_NDK_HOME="${{ steps.setup-ndk.outputs.ndk-path }}" bash sbhide-vintf-zygisk/build.sh
+
+      - name: Package flashable module
+        if: steps.check.outputs.build == 'yes'
+        run: |
+          mkdir -p out
+          ( cd sbhide-vintf-zygisk/module && zip -r9 ../../out/sbhide-vintf-zygisk.zip . )
+          unzip -l out/sbhide-vintf-zygisk.zip
+
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.build == 'yes'
+        with:
+          name: sbhide-vintf-zygisk
+          path: out/sbhide-vintf-zygisk.zip
