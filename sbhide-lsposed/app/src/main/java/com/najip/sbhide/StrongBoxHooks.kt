@@ -89,6 +89,25 @@ class StrongBoxHooks : IXposedHookLoadPackage {
         } catch (t: Throwable) {
             XposedBridge.log("sbhide: ks2 hook skipped (tune on-device): $t")
         }
+
+        // ---- check 4 (real path): Duck GENERATES StrongBox keys, so stop them
+        // from being created -> every request comes back TEE. Java-layer hook.
+        val sbHook = object : XC_MethodHook() {
+            override fun beforeHookedMethod(p: MethodHookParam) {
+                if (p.args.isNotEmpty() && p.args[0] == true) p.args[0] = false
+            }
+        }
+        for (c in arrayOf(
+            "android.security.keystore.KeyGenParameterSpec\$Builder",
+            "android.security.keystore.KeyProtection\$Builder")) {
+            try {
+                XposedHelpers.findAndHookMethod(
+                    c, cl, "setIsStrongBoxBacked",
+                    Boolean::class.javaPrimitiveType, sbHook)
+            } catch (t: Throwable) {
+                XposedBridge.log("sbhide: no $c.setIsStrongBoxBacked : $t")
+            }
+        }
     }
 
     private fun hook(cls: String, cl: ClassLoader, name: String,
