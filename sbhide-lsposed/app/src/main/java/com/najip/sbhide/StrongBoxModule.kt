@@ -1,6 +1,7 @@
 package com.najip.sbhide
 
 import android.util.Log
+import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedInterface.Hooker
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageLoadedParam
@@ -65,7 +66,7 @@ class StrongBoxModule : XposedModule() {
                 if (c.getArg(0) == 2 && sseCtor != null)
                     throw sseCtor.newInstance(-68, "strongbox unavailable") as Throwable
                 else c.proceed()
-            })
+            }, passthrough = true)
 
         // ---- check 4 (generation path): block StrongBox key creation -> every request comes back TEE ----
         val noSb = Hooker { c ->
@@ -85,12 +86,16 @@ class StrongBoxModule : XposedModule() {
     }
 
     private fun hookM(cl: ClassLoader, className: String, method: String,
-                      params: Array<Class<*>>, hooker: Hooker) {
+                      params: Array<Class<*>>, hooker: Hooker, passthrough: Boolean = false) {
         try {
             val c = cl.loadClass(className)
             val m = try { c.getDeclaredMethod(method, *params) }
                     catch (e: NoSuchMethodException) { c.getMethod(method, *params) }
-            hook(m).intercept(hooker)
+            val b = hook(m)
+            // Default mode (PROTECTIVE) swallows a hooker's throw and runs the original anyway; the
+            // keystore2 hook opts into PASSTHROUGH so its "unavailable" throw reaches the caller.
+            if (passthrough) b.setExceptionMode(ExceptionMode.PASSTHROUGH)
+            b.intercept(hooker)
         } catch (t: Throwable) {
             log(Log.INFO, TAG, "skip $className.$method: $t")
         }
