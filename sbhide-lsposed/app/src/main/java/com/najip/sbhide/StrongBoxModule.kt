@@ -1,6 +1,5 @@
 package com.najip.sbhide
 
-import android.os.ServiceSpecificException
 import android.util.Log
 import io.github.libxposed.api.XposedInterface.Hooker
 import io.github.libxposed.api.XposedModule
@@ -55,11 +54,16 @@ class StrongBoxModule : XposedModule() {
 
         // ---- check 4: keystore2 getSecurityLevel(STRONGBOX=2) -> service-specific exception -68 ----
         // Mirror exactly what a TEE-only / masked service returns; this covers android.security.KeyStore2,
-        // which relays through this AIDL proxy.
+        // which relays through this AIDL proxy. ServiceSpecificException is not in the public SDK, so it is
+        // built reflectively (the class exists in the framework at runtime).
+        val sseCtor = try {
+            cl.loadClass("android.os.ServiceSpecificException")
+                .getConstructor(Int::class.javaPrimitiveType!!, String::class.java)
+        } catch (t: Throwable) { log(Log.INFO, TAG, "no ServiceSpecificException: $t"); null }
         hookM(cl, "android.system.keystore2.IKeystoreService\$Stub\$Proxy", "getSecurityLevel",
             arrayOf(Int::class.javaPrimitiveType!!), Hooker { c ->
-                if (c.getArg(0) == 2)
-                    throw ServiceSpecificException(-68, "strongbox unavailable")
+                if (c.getArg(0) == 2 && sseCtor != null)
+                    throw sseCtor.newInstance(-68, "strongbox unavailable") as Throwable
                 else c.proceed()
             })
 
