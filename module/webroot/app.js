@@ -501,9 +501,10 @@
       } else if (d.type === 'pick') {
         cur = T.get(text, d.section, d.key);
         const sel = h('select', {}, ...d.picks.map((p) => h('option', { value: p }, t('pick.' + p))), h('option', { value: '__custom' }, t('pick.custom')));
-        const inp = h('input', { type: 'text', class: 'pick-input', placeholder: d.placeholder || '', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+        const inp = h('input', { type: 'text', class: 'pick-input', placeholder: d.placeholder || '', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', inputmode: 'numeric' });
         const initial = cur === null ? d.defaultVal : cur;
         if (d.picks.includes(initial)) sel.value = initial; else { sel.value = '__custom'; inp.value = initial; }
+        if (isDateField(d)) attachDateNorm(inp);
         cueEl = h('small', { class: 'cue' });
         const sync = () => { inp.style.display = sel.value === '__custom' ? '' : 'none'; cueEl.textContent = cueFor(d, sel.value); };
         sel.addEventListener('change', sync);
@@ -514,6 +515,7 @@
       } else {
         cur = T.get(text, d.section, d.key);
         ctrl = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+        if (isDateField(d)) attachDateNorm(ctrl);
         ctrl.value = cur === null ? '' : cur;
         if (d.prop !== undefined) {
           // Empty means "use the system value": show it as the placeholder and as a small Default line. Typing a value
@@ -624,6 +626,25 @@
   const osOk = (v) => (/^(auto|\d{1,2})$/.test(v) ? '' : 'val.os');
   const patchOk = (v) => (/^(auto|latest|\d{4}-\d{2}-\d{2})$/.test(v) ? '' : 'val.patch');
   const bootPatchOk = (v) => (/^(auto|latest|\d{4}-\d{2}-\d{2}|\d{1,10})$/.test(v) ? '' : 'val.bootPatch');
+  // Date fields (security_patch, the patchlevels): while typing, 20261205 becomes 2026-12-05. A year and month with
+  // no day means the 5th of that month; a bare year means today in that year. Nothing is written until you save.
+  function normDate(v) {
+    const s = v.trim();
+    if (/^\d{8}$/.test(s)) return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8);
+    if (/^\d{4}-\d{2}$/.test(s)) return s + '-05';
+    if (/^\d{4}$/.test(s)) {
+      const n = new Date();
+      return s + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0');
+    }
+    return v;
+  }
+  const isDateField = (d) => d.section === 'trust' && ['security_patch', 'os_patchlevel', 'vendor_patchlevel', 'boot_patchlevel'].includes(d.key);
+  function attachDateNorm(inp) {
+    inp.addEventListener('input', () => {
+      const v = normDate(inp.value);
+      if (v !== inp.value) inp.value = v;
+    });
+  }
   const vbOk = (v) => (/^(auto|random|[0-9a-fA-F]{64})$/.test(v) ? '' : 'val.vb');
   const latestDate = () => { const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-05'; };
   const osMajor = () => String(state.props['ro.build.version.release'] || '').split('.')[0];
