@@ -1,21 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Modern libxposed module: the entry is declared in META-INF/xposed/java_init.list, not via
+         manifest meta-data. LSPosed reads the name from android:label and the description from
+         android:description. -->
     <application
         android:allowBackup="false"
-        android:label="SB Hide">
-
-        <!-- LSPosed/Xposed module markers -->
-        <meta-data
-            android:name="xposedmodule"
-            android:value="true" />
-        <meta-data
-            android:name="xposeddescription"
-            android:value="Per-app StrongBox hide: masks Duck's 4 checks only for apps you scope in LSPosed Manager. Everything else keeps real StrongBox." />
-        <!-- 93 = modern LSPosed. Raise if you target only newest. -->
-        <meta-data
-            android:name="xposedminversion"
-            android:value="93" />
-    </application>
+        android:label="@string/app_name"
+        android:description="@string/module_description" />
 
 </manifest>

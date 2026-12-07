@@ -10,10 +10,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // Classic Xposed API (XposedBridge / XposedHelpers / XC_MethodHook).
-        // If this host is ever unreachable, vendor api-82.jar into app/libs and
-        // use: compileOnly files('libs/api-82.jar')
-        maven { url 'https://api.xposed.info/' }
     }
 }
 rootProject.name = 'sbhide'
