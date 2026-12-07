@@ -5,4 +5,6 @@
 # or when there is no backup. The backup is taken by strongbox.sh before each omk-sbh swap. This mounts nothing.
 MODDIR="${0%/*}"
 [ -f "$MODDIR/strongbox.sh" ] && sh "$MODDIR/strongbox.sh" restore-config >/dev/null 2>&1
+# Re-apply the SUSFS StrongBox VINTF hide if it was switched on; a no-op when off. Mounts nothing.
+[ -f "$MODDIR/strongbox.sh" ] && sh "$MODDIR/strongbox.sh" vintf apply >/dev/null 2>&1
 exit 0

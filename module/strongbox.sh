@@ -38,6 +38,7 @@ KS2SVC=android.system.keystore2.IKeystoreService/default
 SBACK="$HOME_DIR/strongbox_ack"   # the risk notice was read and accepted once in the WebUI (kept across updates)
 FEAT=android.hardware.strongbox_keystore
 SB_SVC=android.hardware.security.keymint.IKeyMintDevice/strongbox
+SUS=ksu_susfs; command -v ksu_susfs >/dev/null 2>&1 || SUS=/data/adb/ksu/bin/ksu_susfs
 
 # --- the root manager's own module installer (never a manual mount) ---
 manager() {
@@ -176,6 +177,22 @@ staged_state() {
   if [ -n "$_new" ] && [ -n "$_cur" ] && [ "$_new" -gt "$_cur" ]; then echo stock; else echo unknown; fi
 }
 
+# check 2 (VINTF) via SUSFS. Hide the StrongBox vintf fragments so libvintf stops declaring StrongBox;
+# a detector that re-reads the manifest at runtime then sees none. GLOBAL across apps while applied, and a
+# runtime apply clears on reboot - the flag + post-fs-data re-apply it each boot. Pairs with the scoped
+# per-app module for the other checks. Uses the device's own SUSFS; this mounts nothing.
+vintf_frags() {
+  for d in /vendor/etc/vintf/manifest /odm/etc/vintf/manifest /vendor/etc/vintf /odm/etc/vintf; do
+    for f in "$d"/*strongbox*.xml; do [ -f "$f" ] && echo "$f"; done
+  done
+}
+vintf_apply() {
+  command -v ksu_susfs >/dev/null 2>&1 || [ -x "$SUS" ] || { echo 0; return; }
+  n=0
+  for f in $(vintf_frags); do "$SUS" add_sus_path "$f" >/dev/null 2>&1 && n=$((n + 1)); done
+  echo "$n"
+}
+
 quick() {
   _m=$(mask_state)
   if overlay_present; then echo "OVERLAY=yes"; else echo "OVERLAY=no"; fi
@@ -210,6 +227,7 @@ case "$1" in
     echo "KILLHAL=$(sb_get killhal)"
     echo "OMKREDETECT=$(sb_get omkredetect)"
     echo "VARIANT=$(sb_variant "$m" "$k" "$ks")"
+    echo "VINTFHIDE=$([ "$(sb_get vintf)" = 1 ] && echo on || echo off)"
     [ -f "$SBACK" ] && echo "ACK=yes" || echo "ACK=no"
     ;;
   ack)
@@ -222,6 +240,14 @@ case "$1" in
     printf '%s\n' "$out"
     p=$(printf '%s\n' "$out" | sed -n 's/^Saved: //p' | tail -n1)
     [ -n "$p" ] && echo "SB_REPORT=$p" || echo "SB_REPORT=done"
+    ;;
+  vintf)
+    case "$2" in
+      on)       sb_set vintf 1; echo "SB_VINTF_HIDDEN=$(vintf_apply)"; restart_omk_play; echo "SB_VINTF=on" ;;
+      off)      sb_set vintf 0; echo "SB_VINTF=off"; echo "SB_VINTF_NOTE=reboot clears this boot's hide" ;;
+      apply)    [ "$(sb_get vintf)" = 1 ] && echo "SB_VINTF_HIDDEN=$(vintf_apply)" || echo "SB_VINTF=off" ;;
+      status|*) echo "SB_VINTF=$([ "$(sb_get vintf)" = 1 ] && echo on || echo off)"; echo "SB_VINTF_FRAGS=$(vintf_frags | wc -l)" ;;
+    esac
     ;;
   mask)
     case "$2" in
