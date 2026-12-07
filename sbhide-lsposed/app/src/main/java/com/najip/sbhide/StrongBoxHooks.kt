@@ -72,22 +72,24 @@ class StrongBoxHooks : IXposedHookLoadPackage {
         })
 
         // ---- check 4: keystore2 getSecurityLevel(STRONGBOX=2) -> unavailable ----
-        // Hidden + version-sensitive: this is the one to verify/tune on-device.
+        // Duck asks IKeystoreService directly (binder txn 1). Mirror exactly what a
+        // TEE-only / masked service returns: a service-specific exception, code -68.
+        // Hooking the AIDL proxy also covers android.security.KeyStore2, which relays it.
         try {
+            val sse = XposedHelpers.findClass("android.os.ServiceSpecificException", cl)
             XposedHelpers.findAndHookMethod(
-                "android.security.keystore2.KeyStore2", cl, "getSecurityLevel",
-                Int::class.javaPrimitiveType, object : XC_MethodHook() {
+                "android.system.keystore2.IKeystoreService\$Stub\$Proxy", cl,
+                "getSecurityLevel", Int::class.javaPrimitiveType,
+                object : XC_MethodHook() {
                     override fun beforeHookedMethod(p: MethodHookParam) {
-                        if (p.args[0] == 2) {                       // SECURITY_LEVEL_STRONGBOX
-                            val ex = XposedHelpers.findClass(
-                                "android.security.KeyStoreException", cl)
-                            // ResponseCode HARDWARE_TYPE_UNAVAILABLE = -68
-                            p.throwable = XposedHelpers.newInstance(ex, -68) as Throwable
+                        if (p.args[0] == 2) {                       // STRONGBOX
+                            p.throwable = XposedHelpers.newInstance(
+                                sse, -68, "strongbox unavailable") as Throwable
                         }
                     }
                 })
         } catch (t: Throwable) {
-            XposedBridge.log("sbhide: ks2 hook skipped (tune on-device): $t")
+            XposedBridge.log("sbhide: ks2 proxy hook skipped (tune on-device): $t")
         }
 
         // ---- check 4 (real path): Duck GENERATES StrongBox keys, so stop them
