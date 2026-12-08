@@ -28,6 +28,26 @@ KS_UID=1017
 
 mkdir -p "$HOME_DIR" 2>/dev/null
 
+SELF_DIR="${0%/*}"
+LKM="$SELF_DIR/sbhide_lkm.sh"
+
+# Run the bundled kernel helper (check 2 / VINTF). No-op under the test fixtures and when absent.
+lkm() {
+  [ -n "$OMK_TEST_ADB" ] && return 0
+  [ -f "$LKM" ] || return 0
+  sh "$LKM" "$@" >/dev/null 2>&1
+}
+
+# Resolve the chosen packages to uids (or the word "all"), independent of the companion.
+target_uids() {
+  _tu=""
+  for _p in $(read_targets); do
+    if [ "$_p" = all ]; then echo all; return; fi
+    _r=$(uid_of "$_p"); [ -n "$_r" ] && _tu="$_tu $_r"
+  done
+  printf '%s' "$_tu" | sed 's/^ *//;s/ *$//'
+}
+
 # installed | disabled | pending | absent
 companion() {
   _live="$ADB/modules/$SBID"; _pend="$ADB/modules_update/$SBID"
@@ -94,6 +114,7 @@ case "$1" in
     echo "SB_TARGETS=$_tgt"
     echo "SB_SCOPE=$_scope"
     echo "SB_HW=$(sb_hw)"
+    [ -z "$OMK_TEST_ADB" ] && [ -f "$LKM" ] && sh "$LKM" status 2>/dev/null
     ;;
   get)
     echo "SB_TARGETS=$(read_targets | tr '\n' ',' | sed 's/,$//')"
@@ -102,15 +123,19 @@ case "$1" in
     printf '%s\n' "$2" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | sort -u > "$TARGETS.tmp" 2>/dev/null
     mv -f "$TARGETS.tmp" "$TARGETS" 2>/dev/null
     write_scope
+    lkm load "$(target_uids)"
     echo "SB_RESULT=set"
     sh "$0" status
     ;;
   off|clear)
     rm -f "$TARGETS" "$SCOPE" 2>/dev/null
+    lkm unload
     echo "SB_RESULT=off"
     ;;
   apply)
-    if write_scope; then echo "SB_RESULT=applied"; else echo "SB_RESULT=nocompanion"; fi
+    _ok=0; write_scope && _ok=1
+    lkm load "$(target_uids)"
+    if [ "$_ok" = 1 ]; then echo "SB_RESULT=applied"; else echo "SB_RESULT=nocompanion"; fi
     ;;
   checks)
     # Report the four StrongBox signals Duck cross-checks, and WHERE StrongBox is declared so a system-wide
@@ -130,6 +155,11 @@ case "$1" in
       done
     done
     _c2files=$(printf '%s' "$_c2files" | sed 's/^,//')
+    # The kernel helper leaves the fragments on disk (root still sees them) but hides them from the
+    # scoped apps, so report hidden when it is loaded and apps are chosen.
+    if [ -z "$OMK_TEST_ADB" ] && [ -f "$LKM" ] && sh "$LKM" status 2>/dev/null | grep -q '^LKM_STATE=loaded'; then
+      [ -s "$TARGETS" ] && _c2=hidden
+    fi
     _c3=absent; _c3svc=""
     _svc=$( (service list 2>/dev/null; lshal 2>/dev/null) | grep -iE 'keymint.*strongbox|strongbox.*keymint|IKeyMintDevice/strongbox' | head -n 1 )
     [ -n "$_svc" ] && { _c3=present; _c3svc=$(printf '%s' "$_svc" | sed 's/^[[:space:]]*//' | cut -c1-80); }

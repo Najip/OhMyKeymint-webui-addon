@@ -2,5 +2,9 @@
 .DS_Store
 module/bin/
 
+# Kernel helper build outputs, bundled by CI from the source in lkm/
+module/lkm/ko/
+module/lkm/lkmloader
+
 # Internal notes: only the encrypted .aes is committed; the plaintext stays local
 docs/internal/notes.md

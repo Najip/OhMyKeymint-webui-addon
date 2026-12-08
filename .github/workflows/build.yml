@@ -46,13 +46,88 @@ permissions:
   contents: write
 
 jobs:
+  # Build the check-2 kernel helper once per GKI KMI. A leg that has no matching DDK image or
+  # fails to compile is tolerated (continue-on-error): the module simply ships without that KMI's
+  # object and the loader reports no-ko on such a device.
+  build-lkm:
+    name: LKM ${{ matrix.kmi }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        kmi:
+          - android12-5.10
+          - android13-5.10
+          - android13-5.15
+          - android14-5.15
+          - android14-6.1
+          - android15-6.6
+          - android16-6.12
+    container:
+      image: ghcr.io/ylarod/ddk-min:${{ matrix.kmi }}-20260828
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the object
+        run: |
+          cd lkm/kernel
+          CONFIG_KSU=m CC=clang make
+          mkdir -p /github/workspace/ko
+          cp sbhide_vintf.ko "/github/workspace/ko/${{ matrix.kmi }}.ko"
+          llvm-strip -d "/github/workspace/ko/${{ matrix.kmi }}.ko" || true
+          ls -la /github/workspace/ko
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ko-${{ matrix.kmi }}
+          path: /github/workspace/ko/*.ko
+
+  # Build the bundled loader (maxsteeel/lkmloader): patches vermagic and resolves kallsyms symbols
+  # at load so a generic GKI object loads on an OEM kernel.
+  build-loader:
+    name: loader (aarch64)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Build it
+        run: |
+          curl -fsSL https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz -o zig.tar.xz
+          tar -xJf zig.tar.xz
+          export PATH="$PWD/zig-linux-x86_64-0.13.0:$PATH"
+          git clone --depth 1 https://github.com/maxsteeel/lkmloader
+          make -C lkmloader TARGET=aarch64
+          mkdir -p "$GITHUB_WORKSPACE/loader"
+          cp lkmloader/lkmloader-aarch64 "$GITHUB_WORKSPACE/loader/lkmloader"
+          ls -la "$GITHUB_WORKSPACE/loader"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lkmloader
+          path: loader/lkmloader
+
   build:
+    needs: [build-lkm, build-loader]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Download built objects and loader
+        uses: actions/download-artifact@v4
+        with:
+          path: _lkm_artifacts
+
+      - name: Bundle into the module
+        run: |
+          mkdir -p module/lkm/ko
+          find _lkm_artifacts -name '*.ko' -exec cp {} module/lkm/ko/ \; 2>/dev/null || true
+          if [ -f _lkm_artifacts/lkmloader/lkmloader ]; then
+            cp _lkm_artifacts/lkmloader/lkmloader module/lkm/lkmloader
+            chmod 755 module/lkm/lkmloader
+          fi
+          echo "bundled objects:"; ls -la module/lkm/ko/ 2>/dev/null || echo "(none)"
+          ls -la module/lkm/lkmloader 2>/dev/null || echo "(no loader)"
 
       - name: Determine mode and version
         id: meta
@@ -153,6 +228,7 @@ jobs:
           sh tests/keepkeys.test.sh
           sh tests/filepick.test.sh
           sh tests/strongbox.test.sh
+          sh tests/sbhide_lkm.test.sh
 
       - name: Build downloader (module/bin/dl.jar)
         run: |
