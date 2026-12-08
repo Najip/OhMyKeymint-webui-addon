@@ -22,6 +22,9 @@ HC_CHANGES=/data/adb/omk_control/health_changes
   # installed after the addon, installed again, or updated to a version that has the setting). An install it was
   # already done for is left alone, whatever the user set since. See keepkeys.sh.
   [ -f "$MODDIR/keepkeys.sh" ] && sh "$MODDIR/keepkeys.sh" first boot
+  # Hide StrongBox: re-resolve the chosen apps to uids and refresh the companion's scope (an app's uid can change
+  # across a reinstall). No-op when the feature is unused or the companion is not installed. See strongbox.sh.
+  [ -f "$MODDIR/strongbox.sh" ] && sh "$MODDIR/strongbox.sh" apply
   sleep 40
   sh "$MODDIR/status.sh"
   sleep 120

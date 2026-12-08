@@ -1,0 +1,109 @@
+#!/system/bin/sh
+# Backend for the Hide StrongBox control.
+#
+# The hiding itself is done by a separate keystore2 companion module (id sbhide_ks2). This script is how
+# the WebUI tells that companion which apps to hide StrongBox from. The chosen apps are kept here as
+# package names, because an app keeps its package name across a reinstall but its uid can change; their
+# uids are resolved and written to the companion's scope file whenever the list changes and again at boot.
+# The companion reads that file live, so a change takes effect without a reboot.
+#
+#   status      prints SB_COMPANION / SB_ON / SB_TARGETS / SB_SCOPE
+#   get         prints SB_TARGETS=
+#   set CSV     store the chosen packages (comma-separated, or the word "all"), write the scope, then status
+#   off         clear the list and the scope (hiding off)
+#   apply       re-resolve the stored packages and rewrite the scope (called at boot and after a change)
+#
+# SB_COMPANION: installed | disabled | pending | absent   (the sbhide_ks2 module)
+# SB_ON:        1 when the companion is installed and the scope is not empty, else 0
+# SB_TARGETS:   the chosen packages, comma-separated
+# SB_SCOPE:     what is written to the companion right now (uids, or the word "all")
+
+ADB="${OMK_TEST_ADB:-/data/adb}"
+HOME_DIR="$ADB/omk_control"
+TARGETS="$HOME_DIR/strongbox_targets"
+SBID="sbhide_ks2"
+SBDIR="${OMK_TEST_SBDIR:-/data/misc/keystore/sbhide}"
+SCOPE="$SBDIR/hide_strongbox"
+KS_UID=1017
+
+mkdir -p "$HOME_DIR" 2>/dev/null
+
+# installed | disabled | pending | absent
+companion() {
+  _live="$ADB/modules/$SBID"; _pend="$ADB/modules_update/$SBID"
+  if [ -f "$_pend/module.prop" ]; then echo pending; return; fi
+  if [ -f "$_live/module.prop" ] && [ ! -f "$_live/remove" ]; then
+    [ -f "$_live/disable" ] && echo disabled || echo installed
+    return
+  fi
+  echo absent
+}
+
+# a package's uid (root): owner of its data dir, else dumpsys. Prints nothing if it cannot be resolved.
+uid_of() {
+  if [ -n "$OMK_TEST_UIDS" ] && [ -f "$OMK_TEST_UIDS" ]; then
+    sed -n "s/^$1 //p" "$OMK_TEST_UIDS" 2>/dev/null | head -n 1
+    return
+  fi
+  _u=$(stat -c %u "/data/data/$1" 2>/dev/null)
+  case "$_u" in ''|*[!0-9]*) _u="" ;; esac
+  [ -z "$_u" ] && _u=$(dumpsys package "$1" 2>/dev/null | sed -n 's/.*userId=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+  printf '%s' "$_u"
+}
+
+read_targets() { [ -f "$TARGETS" ] && grep -v '^[[:space:]]*$' "$TARGETS" 2>/dev/null; }
+
+# write the companion scope file from the stored packages; removes it when the list resolves to nothing.
+write_scope() {
+  [ "$(companion)" = absent ] && return 1
+  mkdir -p "$SBDIR" 2>/dev/null
+  chown "$KS_UID:$KS_UID" "$SBDIR" 2>/dev/null
+  chmod 0771 "$SBDIR" 2>/dev/null
+  _uids=""
+  for _p in $(read_targets); do
+    if [ "$_p" = all ]; then _uids=all; break; fi
+    _r=$(uid_of "$_p"); [ -n "$_r" ] && _uids="$_uids $_r"
+  done
+  _uids=$(printf '%s' "$_uids" | sed 's/^ *//;s/ *$//')
+  if [ -z "$_uids" ]; then rm -f "$SCOPE" 2>/dev/null; return 0; fi
+  printf '%s\n' "$_uids" > "$SCOPE"
+  chown "$KS_UID:$KS_UID" "$SCOPE" 2>/dev/null
+  chmod 0644 "$SCOPE" 2>/dev/null
+  chcon u:object_r:system_file:s0 "$SCOPE" 2>/dev/null
+  return 0
+}
+
+case "$1" in
+  status)
+    _comp=$(companion)
+    _scope=$(cat "$SCOPE" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g;s/^ *//;s/ *$//')
+    _tgt=$(read_targets | tr '\n' ',' | sed 's/,$//')
+    _on=0; [ -n "$_scope" ] && [ "$_comp" = installed ] && _on=1
+    echo "SB_COMPANION=$_comp"
+    echo "SB_ON=$_on"
+    echo "SB_TARGETS=$_tgt"
+    echo "SB_SCOPE=$_scope"
+    ;;
+  get)
+    echo "SB_TARGETS=$(read_targets | tr '\n' ',' | sed 's/,$//')"
+    ;;
+  set)
+    printf '%s\n' "$2" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | sort -u > "$TARGETS.tmp" 2>/dev/null
+    mv -f "$TARGETS.tmp" "$TARGETS" 2>/dev/null
+    write_scope
+    echo "SB_RESULT=set"
+    sh "$0" status
+    ;;
+  off|clear)
+    rm -f "$TARGETS" "$SCOPE" 2>/dev/null
+    echo "SB_RESULT=off"
+    ;;
+  apply)
+    if write_scope; then echo "SB_RESULT=applied"; else echo "SB_RESULT=nocompanion"; fi
+    ;;
+  *)
+    echo "usage: strongbox.sh status|get|set CSV|off|apply" >&2
+    exit 2
+    ;;
+esac
+exit 0

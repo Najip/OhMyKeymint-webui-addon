@@ -2,7 +2,7 @@
 # Local build: ./build.sh  ->  OhMyKeymint-webui-addon-<version>.zip (same layout CI builds)
 set -e
 cd "$(dirname "$0")"
-node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js && node tests/version.test.js && node tests/submit.test.js && node tests/autotarget.test.js && sh tests/omk_check.test.sh && sh tests/pif_check.test.sh && sh tests/customize_pif.test.sh && sh tests/link.test.sh && sh tests/selfupdate.test.sh && sh tests/debuglog.test.sh && sh tests/tee_setup.test.sh && sh tests/customize_tee.test.sh && sh tests/customize_link.test.sh && sh tests/customize_hot.test.sh && sh tests/action.test.sh && sh tests/uninstall.test.sh && sh tests/status.test.sh && sh tests/crosswebui.test.sh && sh tests/health_fix.test.sh
+node tests/toml.test.js && node tests/i18n.test.js && node tests/data.test.js && node tests/version.test.js && node tests/submit.test.js && node tests/autotarget.test.js && sh tests/omk_check.test.sh && sh tests/pif_check.test.sh && sh tests/customize_pif.test.sh && sh tests/link.test.sh && sh tests/selfupdate.test.sh && sh tests/debuglog.test.sh && sh tests/tee_setup.test.sh && sh tests/customize_tee.test.sh && sh tests/customize_link.test.sh && sh tests/customize_hot.test.sh && sh tests/action.test.sh && sh tests/uninstall.test.sh && sh tests/status.test.sh && sh tests/crosswebui.test.sh && sh tests/health_fix.test.sh && sh tests/strongbox.test.sh
 sh .github/scripts/build_dl.sh || echo "note: no Android build-tools here, the zip is built without bin/dl.jar (downloads then fall back to curl / busybox wget)"
 ver=$(sed -n 's/^version=//p' module/module.prop)
 out="OhMyKeymint-webui-addon-${ver}.zip"
