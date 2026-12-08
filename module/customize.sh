@@ -358,20 +358,17 @@ if [ -f "$MODPATH/keepkeys.sh" ]; then
   fi
 fi
 
-# The earlier way of hiding StrongBox (a flag in OMK's own config plus a small helper module) has been retired in
-# favour of the separate companion. If an older build left that flag set, it is taken back here the way its own switch
-# did: the flag in OMK's config goes back to false (keepkeys.sh: one word on one line, backup first) and the old helper
-# module is marked for removal at the next reboot. Nothing else is touched; on a device that never had it, this is a
-# no-op, so it runs on every build.
+# The earlier way of hiding StrongBox's keystore2 check used a flag in OMK's own config (the 6666 patched fork's
+# "Hide StrongBox support"). That is retired in favour of the separate keystore2 companion (sbhide_ks2). If an older
+# build left that flag set, it is taken back here the way its own switch did: the flag in OMK's config goes back to
+# false (keepkeys.sh: one word on one line, backup first). The overlay helper module (sbhide_test, Duck checks 1-3)
+# is a supported companion now and is LEFT IN PLACE. Nothing else is touched; on a device that never had the flag,
+# this is a no-op, so it runs on every build.
 if [ -f "$MODPATH/keepkeys.sh" ]; then
-  SBU=""
   SBR=$(KK_KEY=mask_strongbox_feature KK_FLAG=sbclean_pending sh "$MODPATH/keepkeys.sh" apply install 2>/dev/null | sed -n 's/^KEEP_RESULT=//p')
-  [ "$SBR" = switched ] && SBU=1
-  SBOV="$ADB/modules/sbhide_test"
-  if [ -f "$SBOV/module.prop" ] && [ ! -e "$SBOV/remove" ]; then : > "$SBOV/remove" 2>/dev/null && SBU=1; fi
-  dlog install "old hide strongbox taken back: option=${SBR:-none} module=$([ -e "$SBOV/remove" ] && echo removing || echo none)"
-  if [ -n "$SBU" ]; then
-    ui_print "- The earlier Hide StrongBox method was switched off and cleaned up."
+  dlog install "patched-omk hide strongbox flag taken back: option=${SBR:-none}"
+  if [ "$SBR" = switched ]; then
+    ui_print "- The earlier patched-OMK Hide StrongBox toggle was switched off; the companion handles it now."
     ui_print "  Reboot once to finish."
   fi
 fi

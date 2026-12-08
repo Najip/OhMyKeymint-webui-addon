@@ -278,7 +278,7 @@ out=$(run_undo)
 chk "undo: said so" 'echo "$out" | grep -q "Hide StrongBox" && echo "$out" | grep -q "Reboot once"'
 chk "undo: the option is false, and only that line changed" 'grep -q "^mask_strongbox_feature = false$" "$C" && [ "$(diff "$T/before" "$C" | grep -c "^[<>]")" = 2 ]'
 chk "undo: the other setting was left alone" 'grep -q "^retire_stale_keybox_bound_keys = false$" "$C"'
-chk "undo: the helper module is marked for removal, not deleted" '[ -e "$OV/remove" ] && [ -f "$OV/module.prop" ]'
+chk "undo: the overlay companion is left in place" '[ ! -e "$OV/remove" ] && [ -f "$OV/module.prop" ]'
 chk "undo: a backup of the config was kept" '[ "$(backups)" = 1 ]'
 chk "undo: the other flag was not touched" '[ ! -f "$H/keepkeys_pending" ] && [ ! -f "$H/sbclean_pending" ]'
 cp "$C" "$T/after"; out=$(run_undo)
@@ -295,7 +295,7 @@ chk "never had it: quiet and untouched" '[ -z "$out" ] && cmp -s "$T/before" "$C
 reset; config false; sed 's/^\[main\]$/[main]\nmask_strongbox_feature = true/' "$C" > "$C.x" && mv "$C.x" "$C"
 mkdir -p "$OV" "$T/withsb"; echo "id=sbhide_test" > "$OV/module.prop"; cp module/keepkeys.sh "$T/withsb/"; : > "$T/withsb/strongbox.sh"
 out=$(run_undo "$T/withsb")
-chk "even with the new feature present: the retired flag is still taken back" 'echo "$out" | grep -q "Hide StrongBox" && grep -q "^mask_strongbox_feature = false$" "$C" && [ -e "$OV/remove" ]'
+chk "even with the new feature present: the flag is taken back, the overlay is kept" 'echo "$out" | grep -q "Hide StrongBox" && grep -q "^mask_strongbox_feature = false$" "$C" && [ ! -e "$OV/remove" ]'
 
 chk "usage" 'sh "$K" nonsense >/dev/null 2>&1; [ $? = 2 ]'
 rm -rf "$T"
