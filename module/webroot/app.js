@@ -35,6 +35,9 @@
   // Apps the user switched off here: the new-app monitor does not switch them on again when they are reinstalled.
   const AUTO_SKIP = HOME + '/auto_skip.list';
   const SB_ACK = HOME + '/strongbox_ack';
+  // Hide StrongBox risk popup: confirmed once (I understand + a harder sum), then this file is written and the popup
+  // is not shown again. Separate from SB_ACK above, which is the StrongBox keybox warning.
+  const SBHIDE_ACK = HOME + '/strongbox_hide_ack';
   // Canary and pre-release builds open with a red "experimental build" popup. Once it is confirmed (I understand plus a
   // small sum) this file is written (it holds the version it was confirmed on) and the popup is not shown again.
   const EXP_ACK = HOME + '/experimental_ack';
@@ -50,6 +53,7 @@
   const USER_URL = 'https://github.com/Najip';
   const OMK_RELEASES = UPSTREAM_URL + '/releases/latest';
   const MFR_URL = 'https://github.com/Najip/RKP-Mfr-Auto-Match';
+  const SB_REPO = 'https://github.com/Najip/StrongBox-Hider';
   const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
   const state = { loading: { tee: true, pif: true }, selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
@@ -59,6 +63,7 @@
   const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
+  const STRONGBOX_SH = '/data/adb/modules/omk_control/strongbox.sh';
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
 
   // ---------- shell bridge ----------
@@ -3526,9 +3531,152 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', {}, top, h('div', { class: 'soon' }, preview, label));
   }
 
+  // ---------- Hide StrongBox (keystore2 companion) ----------
+  // The hiding is done by a separate companion module (sbhide_ks2). This tab stores the chosen apps and keeps the
+  // companion's scope in step (module/strongbox.sh). Turning it on the first time needs a risk popup with a harder
+  // sum, so it is not switched on by accident.
+  function sbRiskGate(onOk) {
+    const box = h('div', { class: 'upd-win exp-win', role: 'alertdialog', 'aria-modal': 'true' });
+    const overlay = h('div', { class: 'upd-overlay' }, box);
+    const dim = (on) => document.querySelectorAll('body > .top, body > .container').forEach((el) => {
+      el.classList.toggle('upd-dim', on); if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+    });
+    const close = () => { overlay.remove(); dim(false); };
+    // Harder than the experimental-build sum: a two-digit number times a one-digit one.
+    const a = 11 + Math.floor(Math.random() * 18), b = 3 + Math.floor(Math.random() * 7);
+    const op = '×', want = a * b;
+    const cb = h('input', { type: 'checkbox' });
+    const ans = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', class: 'exp-math-in' });
+    const go = h('button', { class: 'btn primary exp-go', disabled: 'disabled' }, t('exp.continue'));
+    const sync = () => { go.disabled = !(cb.checked && parseInt(ans.value.trim(), 10) === want); };
+    cb.addEventListener('change', sync); ans.addEventListener('input', sync);
+    go.addEventListener('click', async () => {
+      if (go.disabled) return;
+      go.disabled = true;
+      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(SBHIDE_ACK), 'strongbox_hide_ack', '[ -f ' + q(SBHIDE_ACK) + ' ]');
+      if (!w.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: w.err })); go.disabled = false; return; }
+      close(); onOk();
+    });
+    box.append(
+      h('div', { class: 'card-title exp-title' }, '⚠️ ' + t('sb.risk.title')),
+      h('p', { class: 'note' }, t('sb.risk.desc')),
+      h('ul', { class: 'exp-list' }, h('li', {}, t('sb.risk.li1')), h('li', {}, t('sb.risk.li2')), h('li', {}, t('sb.risk.li3'))),
+      h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('exp.ack'))),
+      h('label', { class: 'exp-math' }, h('span', {}, t('exp.math', { a, op, b })), ans),
+      h('div', { class: 'actions' }, go));
+    document.body.appendChild(overlay);
+    dim(true);
+  }
+
+  function tabStrongbox() {
+    const wrap = h('div');
+    const statusCard = h('div', { class: 'card keep-active' });
+    const pickerCard = h('div', { class: 'card' });
+    wrap.append(statusCard, pickerCard);
+
+    const sb = { companion: '', on: '0', scope: '' };
+    let acked = false;
+    let list = [];
+    let baseline = '[]';
+    const dirty = h('span', { class: 'unsaved' });
+    const refreshDirty = () => { dirty.textContent = JSON.stringify(list) === baseline ? '' : t('targets.unsaved'); };
+
+    const renderStatus = () => {
+      statusCard.textContent = '';
+      statusCard.append(h('div', { class: 'card-title' }, t('sb.title')), h('p', { class: 'note' }, t('sb.note')));
+      let pill, extra = [];
+      if (sb.companion === 'installed') pill = h('span', { class: 'pill ok' }, '🟢 ' + t('sb.comp.on'));
+      else if (sb.companion === 'disabled') pill = h('span', { class: 'pill warn' }, '⏸️ ' + t('sb.comp.off'));
+      else if (sb.companion === 'pending') pill = h('span', { class: 'pill info' }, '🔄 ' + t('sb.comp.pending'));
+      else { pill = h('span', { class: 'pill warn' }, '🟡 ' + t('sb.comp.absent')); extra.push(h('button', { class: 'btn primary', onclick: () => openExternal(SB_REPO + '/releases') }, t('sb.get'))); }
+      statusCard.append(h('div', { class: 'actions' }, pill, ...extra), h('p', { class: 'setting-desc' }, t('sb.compNote')));
+      if (sb.companion === 'installed' && sb.on === '1') statusCard.append(h('p', { class: 'setting-desc' }, t('sb.activeOn', { n: list.length })));
+    };
+
+    const countEl = h('span', {}, t('targets.loading'));
+    const searchIn = h('input', { type: 'text', placeholder: t('sb.searchPh'), autocapitalize: 'off', spellcheck: 'false' });
+    const container = h('div', { class: 'app-list' });
+    let search = '';
+    searchIn.addEventListener('input', () => { search = searchIn.value.trim().toLowerCase(); drawPicker(); });
+
+    function drawPicker() {
+      if (appCache === null) { container.textContent = ''; countEl.textContent = t('targets.couldNotList'); return; }
+      const map = new Map();
+      appCache.forEach((a) => { if (a.type === 'user' || list.includes(a.pkg)) map.set(a.pkg, a); });
+      list.forEach((p) => { if (!map.has(p)) map.set(p, { pkg: p, type: 'user', missing: true }); });
+      const items = Array.from(map.values())
+        .filter((a) => !search || a.pkg.toLowerCase().includes(search) || (a.label || '').toLowerCase().includes(search))
+        .sort((a, b) => { const x = list.includes(a.pkg), y = list.includes(b.pkg); if (x !== y) return x ? -1 : 1; return (a.label || a.pkg).localeCompare(b.label || b.pkg); });
+      countEl.textContent = t('targets.count', { n: items.length, e: list.length });
+      container.textContent = '';
+      if (!items.length) { container.appendChild(h('div', { class: 'setting-desc' }, t('targets.noMatch'))); return; }
+      items.forEach((a) => {
+        const cbx = h('input', { type: 'checkbox' });
+        cbx.checked = list.includes(a.pkg);
+        cbx.addEventListener('change', () => {
+          const i = list.indexOf(a.pkg);
+          if (cbx.checked && i < 0) list.push(a.pkg);
+          if (!cbx.checked && i >= 0) list.splice(i, 1);
+          refreshDirty();
+          countEl.textContent = t('targets.count', { n: items.length, e: list.length });
+        });
+        const badges = [];
+        if (a.missing) badges.push(h('span', { class: 'pill warn' }, t('targets.notInstalled')));
+        container.appendChild(h('div', { class: 'app-item' }, appIcon(a),
+          h('div', { class: 'info' }, a.label && a.label !== a.pkg ? h('div', { class: 'app-name' }, a.label) : null,
+            h('div', { class: a.label && a.label !== a.pkg ? 'app-pkg app-sub' : 'app-pkg' }, a.pkg),
+            badges.length ? h('div', { class: 'badges' }, ...badges) : null),
+          h('label', { class: 'switch' }, cbx, h('span', { class: 'slider' }))));
+      });
+    }
+
+    const parseStatus = (out) => {
+      const get = (k) => { const m = new RegExp('^' + k + '=(.*)$', 'm').exec(out || ''); return m ? m[1].trim() : ''; };
+      sb.companion = get('SB_COMPANION'); sb.on = get('SB_ON'); sb.scope = get('SB_SCOPE');
+      const tgt = get('SB_TARGETS');
+      list = tgt ? tgt.split(',').filter(Boolean) : [];
+      baseline = JSON.stringify(list);
+    };
+
+    const doSave = async () => {
+      const r = await sh('sh ' + q(STRONGBOX_SH) + ' set ' + q(list.join(',')));
+      if (!r.ok) { toastErr('SB-01', t('toast.writeFailed', { err: r.err || '?' })); return; }
+      parseStatus(r.out);
+      renderStatus();
+      refreshDirty();
+      toast(t('sb.saved'));
+    };
+
+    const saveBtn = h('button', { class: 'btn primary', onclick: () => {
+      if (list.length && !acked) { sbRiskGate(() => { acked = true; doSave(); }); return; }
+      doSave();
+    } }, t('targets.save'));
+
+    pickerCard.append(
+      h('div', { class: 'card-title' }, t('sb.pick')),
+      h('div', { class: 'setting-desc', style: 'margin:-4px 0 8px' }, t('sb.pickDesc')),
+      searchIn,
+      h('div', { class: 'setting-desc', style: 'margin:6px 0' }, countEl),
+      container,
+      h('div', { class: 'actions' }, saveBtn, dirty));
+
+    const load = async () => {
+      const r = await sh('sh ' + q(STRONGBOX_SH) + ' status 2>/dev/null; [ -f ' + q(SBHIDE_ACK) + ' ] && echo ACKED=1');
+      acked = /^ACKED=1$/m.test(r.out || '');
+      parseStatus(r.out);
+      renderStatus();
+      await loadApps();
+      drawPicker();
+    };
+
+    renderStatus();
+    load();
+    return wrap;
+  }
+
   // ---------- shell ----------
   const TABS = [
-    ['main', tabMain], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
+    ['main', tabMain], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['strongbox', tabStrongbox], ['trust', tabTrust], ['device', tabDevice],
     ['filter', tabFilter], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
   ];
   let active = 'main';
@@ -3571,7 +3719,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // Locked until OMK has started once (just installed, reboot pending) or while it is not installed:
     // everything that edits OMK is greyed out and inert. The status cards and Settings stay usable.
     const lockedByConflict = !isLocked() && conflictLocked();
-    if ((isLocked() || lockedByConflict) && active !== 'settings' && active !== 'integrity' && active !== 'health') {
+    if ((isLocked() || lockedByConflict) && active !== 'settings' && active !== 'integrity' && active !== 'health' && active !== 'strongbox') {
       if (content.classList.contains('card')) greyOut(content);
       else Array.from(content.children).forEach((ch) => { if (!ch.classList.contains('keep-active')) greyOut(ch); });
       if (active !== 'main' && lockedByConflict) {
