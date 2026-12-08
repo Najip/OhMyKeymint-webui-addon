@@ -26,6 +26,8 @@ HC_CHANGES=/data/adb/omk_control/health_changes
   # across a reinstall). No-op when the feature is unused or the companion is not installed. See strongbox.sh.
   [ -f "$MODDIR/strongbox.sh" ] && sh "$MODDIR/strongbox.sh" apply
   sleep 40
+  # Re-arm once PackageManager is warm: a first-pass uid-resolution miss must not leave #4 unscoped.
+  [ -f "$MODDIR/strongbox.sh" ] && sh "$MODDIR/strongbox.sh" apply
   sh "$MODDIR/status.sh"
   sleep 120
   sh "$MODDIR/status.sh"

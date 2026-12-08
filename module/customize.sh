@@ -283,6 +283,8 @@ else
   cp -f "$MODPATH/filepick.sh" "$LIVE_DIR/filepick.sh"
   cp -f "$MODPATH/strongbox.sh" "$LIVE_DIR/strongbox.sh"
   cp -f "$MODPATH/sbhide_lkm.sh" "$LIVE_DIR/sbhide_lkm.sh"
+  cp -f "$MODPATH/sbhide_sys.sh" "$LIVE_DIR/sbhide_sys.sh"
+  cp -f "$MODPATH/post-fs-data.sh" "$LIVE_DIR/post-fs-data.sh"
   # The bundled kernel helper objects + loader (check 2 / VINTF). Present only in CI-built zips.
   if [ -d "$MODPATH/lkm" ]; then mkdir -p "$LIVE_DIR/lkm"; cp -rf "$MODPATH/lkm/." "$LIVE_DIR/lkm/" 2>/dev/null; [ -f "$LIVE_DIR/lkm/lkmloader" ] && chmod 0755 "$LIVE_DIR/lkm/lkmloader"; fi
   # The Action button is in the zip only when built with it on; otherwise drop the old copy so the button goes away.

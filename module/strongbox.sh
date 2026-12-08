@@ -30,12 +30,20 @@ mkdir -p "$HOME_DIR" 2>/dev/null
 
 SELF_DIR="${0%/*}"
 LKM="$SELF_DIR/sbhide_lkm.sh"
+SYS="$SELF_DIR/sbhide_sys.sh"
 
 # Run the bundled kernel helper (check 2 / VINTF). No-op under the test fixtures and when absent.
 lkm() {
   [ -n "$OMK_TEST_ADB" ] && return 0
   [ -f "$LKM" ] || return 0
   sh "$LKM" "$@" >/dev/null 2>&1
+}
+
+# Run the system-side helper (check 1 feature mask / check 3 HAL stop). Same guards.
+sys() {
+  [ -n "$OMK_TEST_ADB" ] && return 0
+  [ -f "$SYS" ] || return 0
+  sh "$SYS" "$@" >/dev/null 2>&1
 }
 
 # Resolve the chosen packages to uids (or the word "all"), independent of the companion.
@@ -89,13 +97,20 @@ write_scope() {
   mkdir -p "$SBDIR" 2>/dev/null
   chown "$KS_UID:$KS_UID" "$SBDIR" 2>/dev/null
   chmod 0771 "$SBDIR" 2>/dev/null
+  # No targets at all -> feature off -> clear the scope.
+  if ! { [ -s "$TARGETS" ] && grep -q '[^[:space:]]' "$TARGETS" 2>/dev/null; }; then
+    rm -f "$SCOPE" 2>/dev/null; return 0
+  fi
   _uids=""
   for _p in $(read_targets); do
     if [ "$_p" = all ]; then _uids=all; break; fi
     _r=$(uid_of "$_p"); [ -n "$_r" ] && _uids="$_uids $_r"
   done
   _uids=$(printf '%s' "$_uids" | sed 's/^ *//;s/ *$//')
-  if [ -z "$_uids" ]; then rm -f "$SCOPE" 2>/dev/null; return 0; fi
+  # Targets exist but none resolved yet (early boot before PackageManager is warm): keep the current
+  # scope rather than wiping it. A later apply rewrites it once the uids resolve. This is what kept
+  # Keystore2 flipping back to true after a reboot.
+  [ -z "$_uids" ] && return 0
   printf '%s\n' "$_uids" > "$SCOPE"
   chown "$KS_UID:$KS_UID" "$SCOPE" 2>/dev/null
   chmod 0644 "$SCOPE" 2>/dev/null
@@ -124,17 +139,20 @@ case "$1" in
     mv -f "$TARGETS.tmp" "$TARGETS" 2>/dev/null
     write_scope
     lkm load "$(target_uids)"
+    sys killhal
     echo "SB_RESULT=set"
     sh "$0" status
     ;;
   off|clear)
     rm -f "$TARGETS" "$SCOPE" 2>/dev/null
     lkm unload
+    sys starthal
     echo "SB_RESULT=off"
     ;;
   apply)
     _ok=0; write_scope && _ok=1
     lkm load "$(target_uids)"
+    sys killhal
     if [ "$_ok" = 1 ]; then echo "SB_RESULT=applied"; else echo "SB_RESULT=nocompanion"; fi
     ;;
   checks)

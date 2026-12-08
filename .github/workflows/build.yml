@@ -229,6 +229,7 @@ jobs:
           sh tests/filepick.test.sh
           sh tests/strongbox.test.sh
           sh tests/sbhide_lkm.test.sh
+          sh tests/sbhide_sys.test.sh
 
       - name: Build downloader (module/bin/dl.jar)
         run: |
