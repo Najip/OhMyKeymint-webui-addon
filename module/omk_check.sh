@@ -127,6 +127,30 @@ if [ "$mfr" = installed ]; then
   [ -n "$mfr_err" ] && mfr="error"
 fi
 
+# Optional pair: the StrongBox hide companion (StrongBox-Hider keystore2 module, id sbhide_ks2). It does the Hide
+# StrongBox work for the tab of the same name. Only module.prop is read here. installed/disabled/pending/missing,
+# and fork when it is switched on but carries another author's update source.
+SBH_ID="sbhide_ks2"
+SBH_LIVE="$ADB/modules/$SBH_ID"
+SBH_PEND="$ADB/modules_update/$SBH_ID"
+sbh="missing"; sbh_version=""; sbh_uj=""; sbh_file=""; sbh_err=""
+if [ -f "$SBH_PEND/module.prop" ]; then sbh="pending"; sbh_file="$SBH_PEND/module.prop"
+elif [ -f "$SBH_LIVE/module.prop" ] && [ ! -f "$SBH_LIVE/remove" ]; then
+  sbh="installed"; sbh_file="$SBH_LIVE/module.prop"
+  [ -f "$SBH_LIVE/disable" ] && sbh="disabled"
+fi
+if [ -n "$sbh_file" ]; then
+  sbh_version=$(prop version "$sbh_file"); sbh_uj=$(prop updateJson "$sbh_file")
+  if [ "$sbh" = installed ]; then
+    case "$(printf '%s' "$sbh_uj" | tr 'A-Z' 'a-z')" in
+      https://raw.githubusercontent.com/najip/strongbox-hider/*) ;;
+      "") ;;
+      *) sbh_err=fork ;;
+    esac
+    [ "$sbh_err" = fork ] && sbh="error"
+  fi
+fi
+
 echo "OMK_STATE=$state"
 echo "OMK_SOURCE=$source"
 echo "OMK_VERSION=$version"
@@ -143,4 +167,7 @@ echo "MFR_VERSION=$mfr_version"
 echo "MFR_VERSION_CODE=$mfr_code"
 echo "MFR_UPDATE_JSON=$mfr_uj"
 echo "MFR_ERROR=$mfr_err"
+echo "SBHIDE_STATE=$sbh"
+echo "SBHIDE_VERSION=$sbh_version"
+echo "SBHIDE_ERROR=$sbh_err"
 exit 0
