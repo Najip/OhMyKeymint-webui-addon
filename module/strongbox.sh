@@ -53,6 +53,16 @@ uid_of() {
 
 read_targets() { [ -f "$TARGETS" ] && grep -v '^[[:space:]]*$' "$TARGETS" 2>/dev/null; }
 
+# Does this device really have StrongBox? Survives our own hide: the package feature first, then the StrongBox
+# permission XML, which is still on disk even when the feature is spoofed off. OMK_TEST_SBHW overrides it in tests.
+sb_hw() {
+  [ -n "$OMK_TEST_SBHW" ] && { echo "$OMK_TEST_SBHW"; return; }
+  case "$(pm has-feature android.hardware.strongbox_keystore 2>/dev/null || cmd package has-feature android.hardware.strongbox_keystore 2>/dev/null)" in
+    *true*) echo 1; return ;;
+  esac
+  if ls /vendor/etc/permissions /system/etc/permissions /odm/etc/permissions 2>/dev/null | grep -qi strongbox; then echo 1; else echo 0; fi
+}
+
 # write the companion scope file from the stored packages; removes it when the list resolves to nothing.
 write_scope() {
   [ "$(companion)" = absent ] && return 1
@@ -83,6 +93,7 @@ case "$1" in
     echo "SB_ON=$_on"
     echo "SB_TARGETS=$_tgt"
     echo "SB_SCOPE=$_scope"
+    echo "SB_HW=$(sb_hw)"
     ;;
   get)
     echo "SB_TARGETS=$(read_targets | tr '\n' ',' | sed 's/,$//')"

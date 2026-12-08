@@ -3583,7 +3583,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     const renderStatus = () => {
       statusCard.textContent = '';
-      statusCard.append(h('div', { class: 'card-title' }, t('sb.title')), h('p', { class: 'note' }, t('sb.note')));
+      statusCard.append(h('div', { class: 'card-title' }, t('sb.title')));
+      if (sb.hw === '0') { statusCard.append(h('p', { class: 'note' }, t('sb.noHw'))); return; }
+      statusCard.append(h('p', { class: 'note' }, t('sb.note')));
       let pill, extra = [];
       if (sb.companion === 'installed') pill = h('span', { class: 'pill ok' }, '🟢 ' + t('sb.comp.on'));
       else if (sb.companion === 'disabled') pill = h('span', { class: 'pill warn' }, '⏸️ ' + t('sb.comp.off'));
@@ -3632,7 +3634,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     const parseStatus = (out) => {
       const get = (k) => { const m = new RegExp('^' + k + '=(.*)$', 'm').exec(out || ''); return m ? m[1].trim() : ''; };
-      sb.companion = get('SB_COMPANION'); sb.on = get('SB_ON'); sb.scope = get('SB_SCOPE');
+      sb.companion = get('SB_COMPANION'); sb.on = get('SB_ON'); sb.scope = get('SB_SCOPE'); sb.hw = get('SB_HW');
       const tgt = get('SB_TARGETS');
       list = tgt ? tgt.split(',').filter(Boolean) : [];
       baseline = JSON.stringify(list);
@@ -3652,19 +3654,25 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       doSave();
     } }, t('targets.save'));
 
-    pickerCard.append(
-      h('div', { class: 'card-title' }, t('sb.pick')),
-      h('div', { class: 'setting-desc', style: 'margin:-4px 0 8px' }, t('sb.pickDesc')),
-      searchIn,
-      h('div', { class: 'setting-desc', style: 'margin:6px 0' }, countEl),
-      container,
-      h('div', { class: 'actions' }, saveBtn, dirty));
+    const renderPicker = () => {
+      pickerCard.textContent = '';
+      pickerCard.append(
+        h('div', { class: 'card-title' }, t('sb.pick')),
+        h('div', { class: 'setting-desc', style: 'margin:-4px 0 8px' }, t('sb.pickDesc')),
+        searchIn,
+        h('div', { class: 'setting-desc', style: 'margin:6px 0' }, countEl),
+        container,
+        h('div', { class: 'actions' }, saveBtn, dirty));
+    };
 
     const load = async () => {
       const r = await sh('sh ' + q(STRONGBOX_SH) + ' status 2>/dev/null; [ -f ' + q(SBHIDE_ACK) + ' ] && echo ACKED=1');
       acked = /^ACKED=1$/m.test(r.out || '');
       parseStatus(r.out);
       renderStatus();
+      // Nothing to hide on a device without StrongBox: keep the tab, but show a note and no picker (method 2).
+      if (sb.hw === '0') { pickerCard.textContent = ''; pickerCard.append(h('p', { class: 'setting-desc' }, t('sb.noHw'))); return; }
+      renderPicker();
       await loadApps();
       drawPicker();
     };

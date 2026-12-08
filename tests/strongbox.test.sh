@@ -66,6 +66,10 @@ sed -i 's/duckdetector 10497/duckdetector 10499/' "$T/uids"
 sh "$S" apply >/dev/null 2>&1
 chk "apply: scope uses the new uid" 'grep -qw 10499 "$SCOPE"'
 
+# --- device StrongBox-support flag (SB_HW), overridable for the test ---
+chk "hw flag honours override 0" '[ "$(OMK_TEST_SBHW=0 sh "$S" status | sed -n "s/^SB_HW=//p")" = 0 ]'
+chk "hw flag honours override 1" '[ "$(OMK_TEST_SBHW=1 sh "$S" status | sed -n "s/^SB_HW=//p")" = 1 ]'
+
 # --- usage ---
 chk "usage"                     'sh "$S" nonsense >/dev/null 2>&1; [ $? = 2 ]'
 
