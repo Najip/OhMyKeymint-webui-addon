@@ -112,6 +112,38 @@ case "$1" in
   apply)
     if write_scope; then echo "SB_RESULT=applied"; else echo "SB_RESULT=nocompanion"; fi
     ;;
+  checks)
+    # Report the four StrongBox signals Duck cross-checks, and WHERE StrongBox is declared so a system-wide
+    # hide can target exactly those files/services. present = still visible; absent = gone; hidden = present
+    # but masked to scoped apps (keystore2). 1 PackageManager, 2 VINTF, 3 ServiceManager, 4 keystore2 level.
+    _c1=absent
+    case "$(pm has-feature android.hardware.strongbox_keystore 2>/dev/null || cmd package has-feature android.hardware.strongbox_keystore 2>/dev/null)" in
+      *true*) _c1=present ;;
+    esac
+    _c1src=$(grep -rl -i strongbox /vendor/etc/permissions /system/etc/permissions /odm/etc/permissions /product/etc/permissions 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+    [ "$_c1" = absent ] && [ -n "$_c1src" ] && _c1=present
+    _c2=absent; _c2files=""
+    for _d in /vendor/etc/vintf /odm/etc/vintf /system/etc/vintf /vendor/etc/vintf/manifest /odm/etc/vintf/manifest; do
+      for _f in "$_d"/*.xml; do
+        [ -f "$_f" ] || continue
+        grep -qi strongbox "$_f" 2>/dev/null && { _c2=present; _c2files="$_c2files,$_f"; }
+      done
+    done
+    _c2files=$(printf '%s' "$_c2files" | sed 's/^,//')
+    _c3=absent; _c3svc=""
+    _svc=$( (service list 2>/dev/null; lshal 2>/dev/null) | grep -iE 'keymint.*strongbox|strongbox.*keymint|IKeyMintDevice/strongbox' | head -n 1 )
+    [ -n "$_svc" ] && { _c3=present; _c3svc=$(printf '%s' "$_svc" | sed 's/^[[:space:]]*//' | cut -c1-80); }
+    _c4=present
+    _comp=$(companion); _scope=$(cat "$SCOPE" 2>/dev/null | tr '\n' ' ' | sed 's/  */ /g;s/^ *//;s/ *$//')
+    [ "$_comp" = installed ] && [ -n "$_scope" ] && _c4=hidden
+    echo "SBCHK1=$_c1"
+    echo "SBCHK2=$_c2"
+    echo "SBCHK3=$_c3"
+    echo "SBCHK4=$_c4"
+    echo "SBCHK1_SRC=$_c1src"
+    echo "SBCHK2_FILES=$_c2files"
+    echo "SBCHK3_SVC=$_c3svc"
+    ;;
   *)
     echo "usage: strongbox.sh status|get|set CSV|off|apply" >&2
     exit 2

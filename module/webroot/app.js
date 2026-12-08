@@ -3578,8 +3578,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function tabStrongbox() {
     const wrap = h('div');
     const statusCard = h('div', { class: 'card keep-active' });
+    const checksCard = h('div', { class: 'card' });
     const pickerCard = h('div', { class: 'card' });
-    wrap.append(statusCard, pickerCard);
+    wrap.append(statusCard, checksCard, pickerCard);
 
     const sb = { companion: '', on: '0', scope: '' };
     let acked = false;
@@ -3602,6 +3603,23 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       else { pill = h('span', { class: 'pill warn' }, '🟡 ' + t('sb.comp.absent')); extra.push(h('button', { class: 'btn primary', onclick: () => openExternal(SB_REPO + '/releases') }, t('sb.get'))); }
       statusCard.append(h('div', { class: 'actions' }, pill, ...extra), h('p', { class: 'setting-desc' }, t('sb.compNote')));
       if (sb.companion === 'installed' && sb.on === '1') statusCard.append(h('p', { class: 'setting-desc' }, t('sb.activeOn', { n: list.length })));
+    };
+
+    // The four signals Duck cross-checks. Absent/Hidden is good; Present means that source still shows StrongBox.
+    const renderChecks = (out) => {
+      const get = (k) => { const m = new RegExp('^' + k + '=(.*)$', 'm').exec(out || ''); return m ? m[1].trim() : ''; };
+      const rows = [['1', t('sb.chk.pm'), get('SBCHK1')], ['2', t('sb.chk.vintf'), get('SBCHK2')],
+        ['3', t('sb.chk.sm'), get('SBCHK3')], ['4', t('sb.chk.ks2'), get('SBCHK4')]];
+      checksCard.textContent = '';
+      checksCard.append(h('div', { class: 'card-title' }, t('sb.chk.title')));
+      rows.forEach(([n, label, val]) => {
+        const good = val === 'absent' || val === 'hidden';
+        const txt = val === 'present' ? t('sb.chk.present') : val === 'hidden' ? t('sb.chk.hidden') : val === 'absent' ? t('sb.chk.absent') : '—';
+        checksCard.append(h('div', { class: 'actions', style: 'justify-content:space-between;align-items:center;margin:4px 0' },
+          h('span', { class: 'setting-desc', style: 'margin:0' }, n + '. ' + label),
+          h('span', { class: 'pill ' + (good ? 'ok' : 'warn') }, (good ? '🟢 ' : '🔴 ') + txt)));
+      });
+      checksCard.append(h('p', { class: 'setting-desc' }, t('sb.chk.hint')));
     };
 
     const countEl = h('span', {}, t('targets.loading'));
@@ -3696,7 +3714,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       parseStatus(r.out);
       renderStatus();
       // Nothing to hide on a device without StrongBox: keep the tab, but show a note and no picker (method 2).
-      if (sb.hw === '0') { pickerCard.textContent = ''; pickerCard.append(h('p', { class: 'setting-desc' }, t('sb.noHw'))); return; }
+      if (sb.hw === '0') { checksCard.textContent = ''; pickerCard.textContent = ''; pickerCard.append(h('p', { class: 'setting-desc' }, t('sb.noHw'))); return; }
+      renderChecks((await sh('sh ' + q(STRONGBOX_SH) + ' checks 2>/dev/null')).out);
       renderPicker();
       await loadApps();
       drawPicker();
