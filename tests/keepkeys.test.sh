@@ -266,8 +266,8 @@ chk "first boot with OMK: switched by the boot script" '[ "$(res state)" = off ]
 config true; ( MODDIR=module; . "$T/boot.sh" ) >/dev/null 2>&1
 chk "later boots leave the user's choice alone" '[ "$(res state)" = on ]'
 
-# --- taking back what the mistaken test build (v0.1.1-pre.1, Hide StrongBox) may have switched on
-sed -n '/^# v0.1.1-pre.1 went out by mistake/,/^# Apply the keystore injector choice/p' module/customize.sh > "$T/undo.sh"
+# --- taking back what the retired patched Hide StrongBox method may have switched on
+sed -n '/^# The earlier way of hiding StrongBox/,/^# Apply the keystore injector choice/p' module/customize.sh > "$T/undo.sh"
 run_undo() { ( ui_print() { echo "$1"; }; dlog() { :; }; MODPATH=${1:-module}; ADB="$T/adb"; . "$T/undo.sh" ) 2>&1; }
 chk "the installer has the step" 'grep -q "KK_KEY=mask_strongbox_feature" "$T/undo.sh"'
 OV="$T/adb/modules/sbhide_test"
@@ -291,11 +291,11 @@ chk "undo, option only: key retirement and its flag are a separate matter" 'grep
 # a phone that never had it: nothing happens
 reset; config true; cp "$C" "$T/before"; out=$(run_undo)
 chk "never had it: quiet and untouched" '[ -z "$out" ] && cmp -s "$T/before" "$C" && [ "$(backups)" = 0 ] && [ ! -e "$T/adb/modules" ]'
-# a build that has the feature keeps its own switch: this step stays out of the way
-reset; config false; sed 's/^\[main\]$/[main]\nmask_strongbox_feature = true/' "$C" > "$C.x" && mv "$C.x" "$C"; cp "$C" "$T/before"
+# the retired flag is taken back on every build now; the new companion feature does not use it
+reset; config false; sed 's/^\[main\]$/[main]\nmask_strongbox_feature = true/' "$C" > "$C.x" && mv "$C.x" "$C"
 mkdir -p "$OV" "$T/withsb"; echo "id=sbhide_test" > "$OV/module.prop"; cp module/keepkeys.sh "$T/withsb/"; : > "$T/withsb/strongbox.sh"
 out=$(run_undo "$T/withsb")
-chk "a build with the feature: nothing is taken back" '[ -z "$out" ] && cmp -s "$T/before" "$C" && [ ! -e "$OV/remove" ]'
+chk "even with the new feature present: the retired flag is still taken back" 'echo "$out" | grep -q "Hide StrongBox" && grep -q "^mask_strongbox_feature = false$" "$C" && [ -e "$OV/remove" ]'
 
 chk "usage" 'sh "$K" nonsense >/dev/null 2>&1; [ $? = 2 ]'
 rm -rf "$T"
