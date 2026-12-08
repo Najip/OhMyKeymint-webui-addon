@@ -54,14 +54,13 @@
   const OMK_RELEASES = UPSTREAM_URL + '/releases/latest';
   const MFR_URL = 'https://github.com/Najip/RKP-Mfr-Auto-Match';
   const SB_REPO = 'https://github.com/Najip/StrongBox-Hider';
-  // Hide StrongBox is gated as "coming soon" until the activation server is set up. Uploading the owner key file
-  // (its sha256 is SB_OWNER_SHA, made with tools/sbkey.sh gen) unlocks it for testing on this device.
+  // Hide StrongBox is gated as "coming soon" until the activation server is set up. It is unlocked on a device only
+  // by a signature from the private owner module (ed25519): the module signs this device's id, this reads the token
+  // and verifies it against the built-in public key. Touching a file does nothing without a valid signature.
   const SB_SOON = true;
-  const SB_OWNER_SHA = 'REPLACE_WITH_SHA256_OF_YOUR_OWNER_KEY';
-  const SB_UNLOCK = HOME + '/sb_unlock';
-  // The owner password's sha256, paired on-device from Termux (sbhide-pair). Read at unlock time; falls back to the
-  // built-in SB_OWNER_SHA above when the file is absent. No PC, no rebuild needed to set or change the password.
-  const SB_OWNER_SHA_FILE = HOME + '/sb_owner_sha';
+  const SB_PUBKEY = '83Z+fc80wsZyQ3w3oC+x4BgJVf4+JMxRL/Be3yJi8G0=';
+  const SB_SIG_FILE = HOME + '/sb_unlock_sig';
+  const SB_DEVID_CMD = "(settings get secure android_id 2>/dev/null; getprop ro.serialno 2>/dev/null) | tr -d ' \\t\\r\\n'";
   const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
   const state = { loading: { tee: true, pif: true }, selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
@@ -3579,15 +3578,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function tabStrongbox() {
     const wrap = h('div');
     const statusCard = h('div', { class: 'card keep-active' });
-    const unlockCard = h('div', { class: 'card keep-active' });
     const pickerCard = h('div', { class: 'card' });
-    unlockCard.style.display = 'none';
-    wrap.append(statusCard, unlockCard, pickerCard);
+    wrap.append(statusCard, pickerCard);
 
     const sb = { companion: '', on: '0', scope: '' };
     let acked = false;
     let unlocked = false;
-    let tapN = 0, tapT = 0;
     let list = [];
     let baseline = '[]';
     const dirty = h('span', { class: 'unsaved' });
@@ -3595,19 +3591,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     const renderStatus = () => {
       statusCard.textContent = '';
-      const title = h('div', { class: 'card-title' }, t('sb.title'));
-      // Owner reveal: 15 taps on the title. A playful two-step greeting, then the key-file unlock appears.
-      title.addEventListener('click', () => {
-        if (unlocked) return;
-        clearTimeout(tapT); tapT = setTimeout(() => { tapN = 0; }, 1200);
-        if (++tapN >= 15) {
-          tapN = 0;
-          toast(t('sb.fp'));
-          setTimeout(() => toast(t('sb.welcome')), 1600);
-          setTimeout(() => { unlockCard.style.display = ''; renderUnlock(); unlockCard.scrollIntoView({ block: 'nearest' }); }, 1900);
-        }
-      });
-      statusCard.append(title);
+      statusCard.append(h('div', { class: 'card-title' }, t('sb.title')));
       if (sb.hw === '0') { statusCard.append(h('p', { class: 'note' }, t('sb.noHw'))); return; }
       statusCard.append(h('p', { class: 'note' }, t('sb.note')));
       if (SB_SOON && !unlocked) statusCard.append(h('p', { class: 'note' }, '🚧 ' + t('sb.soonNote')));
@@ -3691,34 +3675,24 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'actions' }, saveBtn, dirty));
     };
 
-    const renderUnlock = () => {
-      unlockCard.textContent = '';
-      unlockCard.append(h('div', { class: 'card-title' }, t('sb.unlockTitle')));
-      if (unlocked) { unlockCard.append(h('p', { class: 'note' }, '✅ ' + t('sb.unlockedNote'))); return; }
-      unlockCard.append(h('p', { class: 'setting-desc' }, t('sb.unlockDesc')));
-      const pw = h('input', { type: 'password', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', placeholder: t('sb.pwPlaceholder'), style: 'width:100%;box-sizing:border-box' });
-      const verify = h('button', { class: 'btn primary' }, t('sb.unlockBtn'));
-      const doVerify = async () => {
-        const content = (pw.value || '').trim();
-        if (!content) { toast(t('sb.keyEmpty'), true); return; }
-        const hsh = window.sha256 ? window.sha256(content) : '';
-        const onDev = (await sh('cat ' + q(SB_OWNER_SHA_FILE) + ' 2>/dev/null')).out.trim().toLowerCase();
-        const target = /^[0-9a-f]{64}$/.test(onDev) ? onDev : SB_OWNER_SHA;
-        if (hsh && /^[0-9a-f]{64}$/.test(target) && hsh === target) {
-          const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(SB_UNLOCK), 'sb_unlock', '[ -f ' + q(SB_UNLOCK) + ' ]');
-          if (!w.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: w.err })); return; }
-          unlocked = true; renderStatus(); renderUnlock(); renderPicker(); drawPicker(); toast(t('sb.unlockedToast'));
-        } else { toast(t('sb.badKey'), true); }
-      };
-      verify.addEventListener('click', doVerify);
-      pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') doVerify(); });
-      unlockCard.append(pw, h('div', { class: 'actions' }, verify));
+    // Unlock comes only from a valid signature written by the private owner module (ed25519, bound to this device id).
+    const b64bytes = (s) => { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+    const verifyUnlock = async () => {
+      try {
+        if (typeof nacl === 'undefined' || !nacl.sign) return false;
+        const sig = (await sh('cat ' + q(SB_SIG_FILE) + ' 2>/dev/null')).out.trim();
+        if (!sig) return false;
+        const dev = (await sh(SB_DEVID_CMD)).out.trim();
+        if (!dev) return false;
+        const msg = new TextEncoder().encode('sbhide-unlock:' + dev);
+        return nacl.sign.detached.verify(msg, b64bytes(sig), b64bytes(SB_PUBKEY));
+      } catch (e) { return false; }
     };
 
     const load = async () => {
-      const r = await sh('sh ' + q(STRONGBOX_SH) + ' status 2>/dev/null; [ -f ' + q(SBHIDE_ACK) + ' ] && echo ACKED=1; [ -f ' + q(SB_UNLOCK) + ' ] && echo UNLOCKED=1');
+      const r = await sh('sh ' + q(STRONGBOX_SH) + ' status 2>/dev/null; [ -f ' + q(SBHIDE_ACK) + ' ] && echo ACKED=1');
       acked = /^ACKED=1$/m.test(r.out || '');
-      unlocked = /^UNLOCKED=1$/m.test(r.out || '');
+      unlocked = await verifyUnlock();
       parseStatus(r.out);
       renderStatus();
       // Nothing to hide on a device without StrongBox: keep the tab, but show a note and no picker (method 2).
