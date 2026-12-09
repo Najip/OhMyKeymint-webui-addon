@@ -139,7 +139,7 @@ case "$1" in
     mv -f "$TARGETS.tmp" "$TARGETS" 2>/dev/null
     write_scope
     lkm load "$(target_uids)"
-    sys killhal
+    # check 3 (ServiceManager) is now per-app via the sbkm LKM loaded above (no global HAL stop)
     echo "SB_RESULT=set"
     sh "$0" status
     ;;
@@ -152,7 +152,7 @@ case "$1" in
   apply)
     _ok=0; write_scope && _ok=1
     lkm load "$(target_uids)"
-    sys killhal
+    # check 3 (ServiceManager) is now per-app via the sbkm LKM loaded above (no global HAL stop)
     if [ "$_ok" = 1 ]; then echo "SB_RESULT=applied"; else echo "SB_RESULT=nocompanion"; fi
     ;;
   checks)

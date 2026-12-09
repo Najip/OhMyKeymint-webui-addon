@@ -1,4 +1,5 @@
 obj-m += sbhide_vintf.o
+obj-m += sbhide_sbkm.o
 
 ccflags-y += -Wno-strict-prototypes -Wno-int-conversion
 ccflags-y += -Wno-gcc-compat -Wno-missing-prototypes

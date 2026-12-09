@@ -46,7 +46,7 @@ permissions:
   contents: write
 
 jobs:
-  # Build the check-2 kernel helper once per GKI KMI. A leg that has no matching DDK image or
+  # Build the check-2 and check-3 kernel helpers once per GKI KMI. A leg that has no matching DDK image or
   # fails to compile is tolerated (continue-on-error): the module simply ships without that KMI's
   # object and the loader reports no-ko on such a device.
   build-lkm:
@@ -76,6 +76,8 @@ jobs:
           mkdir -p /github/workspace/ko
           cp sbhide_vintf.ko "/github/workspace/ko/${{ matrix.kmi }}.ko"
           llvm-strip -d "/github/workspace/ko/${{ matrix.kmi }}.ko" || true
+          cp sbhide_sbkm.ko "/github/workspace/ko/${{ matrix.kmi }}.sbkm.ko"
+          llvm-strip -d "/github/workspace/ko/${{ matrix.kmi }}.sbkm.ko" || true
           ls -la /github/workspace/ko
       - uses: actions/upload-artifact@v4
         with:
