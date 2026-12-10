@@ -264,25 +264,15 @@ if [ "$MODPATH" = "$LIVE_DIR" ]; then
   HOT_OK=1
 else
   mkdir -p "$LIVE_DIR"
-  [ -f "$MODPATH/uninstall.sh" ] && cp -f "$MODPATH/uninstall.sh" "$LIVE_DIR/uninstall.sh"
-  cp -f "$MODPATH/omk_check.sh" "$LIVE_DIR/omk_check.sh"
-  cp -f "$MODPATH/status.sh" "$LIVE_DIR/status.sh"
-  cp -f "$MODPATH/service.sh" "$LIVE_DIR/service.sh"
-  cp -f "$MODPATH/autotarget.sh" "$LIVE_DIR/autotarget.sh"
-  cp -f "$MODPATH/exclude.list" "$LIVE_DIR/exclude.list"
-  cp -f "$MODPATH/pif_check.sh" "$LIVE_DIR/pif_check.sh"
-  cp -f "$MODPATH/link.sh" "$LIVE_DIR/link.sh"
-  cp -f "$MODPATH/selfupdate.sh" "$LIVE_DIR/selfupdate.sh"
-  cp -f "$MODPATH/tee_setup.sh" "$LIVE_DIR/tee_setup.sh"
-  cp -f "$MODPATH/debuglog.sh" "$LIVE_DIR/debuglog.sh"
-  cp -f "$MODPATH/healthcheck.sh" "$LIVE_DIR/healthcheck.sh"
-  cp -f "$MODPATH/crosswebui.sh" "$LIVE_DIR/crosswebui.sh"
-  cp -f "$MODPATH/diag.sh" "$LIVE_DIR/diag.sh"
-  cp -f "$MODPATH/omk_guard.sh" "$LIVE_DIR/omk_guard.sh"
-  cp -f "$MODPATH/keepkeys.sh" "$LIVE_DIR/keepkeys.sh"
-  cp -f "$MODPATH/filepick.sh" "$LIVE_DIR/filepick.sh"
-  # check-3 per-app kernel helper: its loader script, plus the built objects and loader binary when the zip carries them.
-  [ -d "$MODPATH/lkm" ] && { rm -rf "$LIVE_DIR/lkm"; cp -af "$MODPATH/lkm" "$LIVE_DIR/lkm"; }
+  # Every script of the package (and the exclude list), so a script added in a later version can never be left out
+  # of a hot install. customize.sh itself is the installer and stays behind.
+  for f in "$MODPATH"/*.sh "$MODPATH/exclude.list"; do
+    [ -f "$f" ] || continue
+    case "${f##*/}" in customize.sh) continue ;; esac
+    cp -f "$f" "$LIVE_DIR/${f##*/}"
+  done
+  # A folder that only test builds of an earlier version had: nothing uses it any more.
+  rm -rf "$LIVE_DIR/lkm"
   # The Action button is in the zip only when built with it on; otherwise drop the old copy so the button goes away.
   if [ -f "$MODPATH/action.sh" ]; then cp -f "$MODPATH/action.sh" "$LIVE_DIR/action.sh"; else rm -f "$LIVE_DIR/action.sh"; fi
   # Our own HTTPS downloader (scripts use it for every GitHub download; stock Android has no curl or wget).
