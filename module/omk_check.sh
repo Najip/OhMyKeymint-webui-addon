@@ -35,9 +35,12 @@ OFFICIAL_PREFIX="https://raw.githubusercontent.com/qwq233/ohmykeymint/"
 LIVE="$ADB/modules/$ID"
 PEND="$ADB/modules_update/$ID"
 
-# Read one key from a module.prop with shell built-ins only (no sed/head/tr processes: this runs while the WebUI opens).
+# Read one key from a module.prop into $PV with shell built-ins only: no sed/head/tr, and no $(...) subshell either
+# (this runs while the WebUI opens, before its first screen; in Android's own shell printf is a program too).
 _CR=$(printf '\r')
-prop() { { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${_l#*=}; printf '%s\n' "${_l%"$_CR"}"; return 0 ;; esac; done < "$2"; } 2>/dev/null; return 0; }
+propv() { PV=""; { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${_l#*=}; PV=${_l%"$_CR"}; return 0 ;; esac; done < "$2"; } 2>/dev/null; return 0; }
+# The first line of a file into $L1, the same way (empty when there is none).
+line1() { L1=""; { IFS= read -r L1 || :; } 2>/dev/null < "$1"; return 0; }
 
 file=""; source=""; removed=0
 [ -f "$LIVE/remove" ] && removed=1
@@ -49,12 +52,16 @@ fi
 
 state="missing"; author=""; version=""; vcode=""; uj=""
 if [ -n "$file" ]; then
-  author=$(prop author "$file")
-  version=$(prop version "$file")
-  vcode=$(prop versionCode "$file")
-  uj=$(prop updateJson "$file")
-  lc=$(printf '%s' "$uj" | tr 'A-Z' 'a-z')
-  case "$lc" in "$OFFICIAL_PREFIX"*) uj_ok=1 ;; *) uj_ok=0 ;; esac
+  propv author "$file"; author=$PV
+  propv version "$file"; version=$PV
+  propv versionCode "$file"; vcode=$PV
+  propv updateJson "$file"; uj=$PV
+  # compared in lower case; the spellings qwq233 uses need no tr process
+  case "$uj" in
+    https://raw.githubusercontent.com/qwq233/OhMyKeymint/*|"$OFFICIAL_PREFIX"*) uj_ok=1 ;;
+    *) lc=$(printf '%s' "$uj" | tr 'A-Z' 'a-z')
+       case "$lc" in "$OFFICIAL_PREFIX"*) uj_ok=1 ;; *) uj_ok=0 ;; esac ;;
+  esac
   case "$author" in "James Clef"|"qwq233") au_ok=1 ;; *) au_ok=0 ;; esac
   if [ "$uj_ok" = "1" ] && [ "$au_ok" = "1" ]; then
     state="ok"
@@ -69,7 +76,7 @@ disabled=0
 [ -f "$LIVE/disable" ] && disabled=1
 
 running=0
-pid=$(cat "$ADB/omk/keymint-daemon.pid" 2>/dev/null)
+line1 "$ADB/omk/keymint-daemon.pid"; pid=$L1
 [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && running=1
 
 CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
@@ -100,13 +107,18 @@ elif [ -f "$MFR_LIVE/module.prop" ] && [ ! -f "$MFR_LIVE/remove" ]; then
   mfr="installed"; mfr_file="$MFR_LIVE/module.prop"
   [ -f "$MFR_LIVE/disable" ] && mfr="disabled"
 fi
-if [ -n "$mfr_file" ]; then mfr_version=$(prop version "$mfr_file"); mfr_code=$(prop versionCode "$mfr_file"); mfr_uj=$(prop updateJson "$mfr_file"); fi
+if [ -n "$mfr_file" ]; then
+  propv version "$mfr_file"; mfr_version=$PV; propv versionCode "$mfr_file"; mfr_code=$PV; propv updateJson "$mfr_file"; mfr_uj=$PV
+fi
 # Switched on: is it really working? Its boot script rewrites last.log at every boot (also when it has nothing to do).
 mfr_err=""
 if [ "$mfr" = installed ]; then
-  case "$(printf '%s' "$mfr_uj" | tr 'A-Z' 'a-z')" in
-    https://raw.githubusercontent.com/najip/rkp-mfr-auto-match/*) ;;
-    *) mfr_err=fork ;;
+  case "$mfr_uj" in
+    https://raw.githubusercontent.com/Najip/RKP-Mfr-Auto-Match/*|https://raw.githubusercontent.com/najip/rkp-mfr-auto-match/*) ;;
+    *) case "$(printf '%s' "$mfr_uj" | tr 'A-Z' 'a-z')" in
+         https://raw.githubusercontent.com/najip/rkp-mfr-auto-match/*) ;;
+         *) mfr_err=fork ;;
+       esac ;;
   esac
   if [ -z "$mfr_err" ] && [ ! -f "$MFR_LIVE/post-fs-data.sh" ]; then mfr_err=files; fi
   if [ -z "$mfr_err" ]; then
@@ -115,14 +127,16 @@ if [ "$mfr" = installed ]; then
     # alone raised false alarms: the script runs so early that on many phones the clock is not set yet, so the file
     # carries an old time although it was written at this boot. A time from before 2020 is such an unset clock: then
     # nothing can be said, and nothing is reported.
-    btime="${OMK_TEST_BTIME:-$(sed -n 's/^btime //p' /proc/stat 2>/dev/null)}"
-    lt=$(stat -c %Y "$MFR_LIVE/last.log" 2>/dev/null)
+    # (the times are only read when there is no marker: that is the usual case on every boot since RKP v0.4.0)
     ran=0
     if [ -e "${OMK_TEST_RKP_MARK:-/dev/.rkp_mfr_auto_boot_dbg}" ]; then ran=1
-    elif [ -n "$lt" ] && { [ -z "$btime" ] || [ "$lt" -ge "$btime" ] || [ "$lt" -lt 1577836800 ]; }; then ran=1
+    else
+      btime="${OMK_TEST_BTIME:-$(sed -n 's/^btime //p' /proc/stat 2>/dev/null)}"
+      lt=$(stat -c %Y "$MFR_LIVE/last.log" 2>/dev/null)
+      if [ -n "$lt" ] && { [ -z "$btime" ] || [ "$lt" -ge "$btime" ] || [ "$lt" -lt 1577836800 ]; }; then ran=1; fi
     fi
     if [ "$ran" = 0 ]; then mfr_err=notrun
-    else case "$(head -n 1 "$MFR_LIVE/last.log" 2>/dev/null)" in "Zygisk backend missing"*) mfr_err=zygisk ;; esac; fi
+    else line1 "$MFR_LIVE/last.log"; case "$L1" in "Zygisk backend missing"*) mfr_err=zygisk ;; esac; fi
   fi
   [ -n "$mfr_err" ] && mfr="error"
 fi

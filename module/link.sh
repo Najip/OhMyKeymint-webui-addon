@@ -38,6 +38,11 @@ OMK_PROP="$OMK/module.prop"
 
 TA_SEEN="$HOME_DIR/ta_seen"
 
+# The first line of a file into $L1 with shell built-ins only (empty when there is none): "status" runs while the WebUI
+# opens, and each $(cat ...) was a subshell plus a process.
+line1() { L1=""; { IFS= read -r L1 || :; } 2>/dev/null < "$1"; return 0; }
+want_link() { line1 "$FLAG"; [ "$L1" = 1 ]; }
+
 # Tricky Addon is there (installed, or installed and waiting for a reboot), and not on its way out.
 ta_present() {
   { [ -d "$TA" ] && [ ! -f "$TA/remove" ]; } || { [ -f "$ADB/modules_update/TA_utl/module.prop" ] && [ ! -f "$TA/remove" ]; }
@@ -46,26 +51,27 @@ ta_present() {
 ta_check() {
   [ -d "$HOME_DIR" ] || return 0
   cur=0; ta_present && cur=1
-  prev=$(cat "$TA_SEEN" 2>/dev/null)
-  echo "$cur" > "$TA_SEEN"
-  if [ "$cur" = 1 ] && [ "$prev" = 0 ] && [ "$(cat "$FLAG" 2>/dev/null)" = 1 ]; then off >/dev/null; fi
+  line1 "$TA_SEEN"; prev=$L1
+  [ "$cur" = "$prev" ] || echo "$cur" > "$TA_SEEN"   # written only when it changed, not at every opening
+  if [ "$cur" = 1 ] && [ "$prev" = 0 ] && want_link; then off >/dev/null; fi
   return 0
 }
 
-# none | ours | tricky | link | dir | other
-kind() {
+# none | ours | tricky | link | dir | other, into $K (kindv: no subshell) or printed (kind)
+kindv() {
   if [ -L "$W" ]; then
     t=$(readlink "$W")
     case "$t" in
-      "$WEBUI"|"$WEBUI"/|"$WEBROOT"|"$WEBROOT"/) echo ours ;;
-      "$TA"/*) echo tricky ;;
-      *) echo link ;;
+      "$WEBUI"|"$WEBUI"/|"$WEBROOT"|"$WEBROOT"/) K=ours ;;
+      "$TA"/*) K=tricky ;;
+      *) K='link' ;;
     esac
-  elif [ -d "$W" ]; then echo dir
-  elif [ -e "$W" ]; then echo other
-  else echo none
+  elif [ -d "$W" ]; then K=dir
+  elif [ -e "$W" ]; then K=other
+  else K=none
   fi
 }
+kind() { kindv; echo "$K"; }
 
 # Read one key from <dir>/module.prop with shell built-ins only (this runs while the WebUI opens).
 _CR=$(printf '\r')
@@ -97,7 +103,8 @@ desc_restore() {
 }
 # Called by status.sh with the status text.
 desc() {
-  if [ "$(cat "$FLAG" 2>/dev/null)" = 1 ] && [ "$(kind)" = ours ]; then
+  kindv
+  if want_link && [ "$K" = ours ]; then
     desc_apply "$1"
   else
     desc_restore; rm -f "$ST/orig_desc" "$ST/last_desc"
@@ -105,9 +112,9 @@ desc() {
 }
 
 # The OMK module ships its own WebUI (a real folder, not a link from Tricky Addon or us).
-own_webui() { [ "$(kind)" = dir ] && [ -f "$W/index.html" ]; }
+own_webui() { kindv; [ "$K" = dir ] && [ -f "$W/index.html" ]; }
 # We are on the card, and what we put aside was such a WebUI: it has to go back.
-hidden_own() { [ "$(kind)" = ours ] && [ "$(cat "$ST/orig_kind" 2>/dev/null)" = dir ] && [ -f "$ST/orig_dir/index.html" ]; }
+hidden_own() { kindv; [ "$K" = ours ] || return 1; line1 "$ST/orig_kind"; [ "$L1" = dir ] && [ -f "$ST/orig_dir/index.html" ]; }
 # Give OMK's own WebUI its card back; ours returns to its own card. The wish to link (FLAG) stays as it is.
 giveback() {
   desc_restore
@@ -206,10 +213,10 @@ sync() {
 status() {
   ta_check
   if [ -d "$OMK" ]; then echo "LINK_OMK=present"; else echo "LINK_OMK=absent"; fi
-  k=$(kind)
+  kindv; k=$K
   echo "LINK_KIND=$k"
-  if [ "$k" = ours ] || [ "$k" = tricky ] || [ "$k" = link ]; then echo "LINK_TARGET=$(readlink "$W")"; fi
-  if [ "$(cat "$FLAG" 2>/dev/null)" = 1 ]; then echo "LINK_WANT=1"; else echo "LINK_WANT=0"; fi
+  if [ "$k" = ours ] || [ "$k" = tricky ] || [ "$k" = link ]; then echo "LINK_TARGET=$t"; fi   # t: readlink in kindv
+  if want_link; then echo "LINK_WANT=1"; else echo "LINK_WANT=0"; fi
   echo "LINK_ORIG=$(cat "$ST/orig_kind" 2>/dev/null || echo none)"
   # OMK has a WebUI of its own (LINK_OWN=1), or it is still put aside and "sync" gives it back (LINK_OWN=hidden)
   if own_webui; then echo "LINK_OWN=1"; elif hidden_own; then echo "LINK_OWN=hidden"; else echo "LINK_OWN=0"; fi
@@ -225,10 +232,12 @@ status() {
   fi
 }
 
+# (the state after the step is only looked up for the debug log while it is on)
+dbg() { [ -f "$HOME_DIR/debug_log" ] && dlog link "$1 -> $(kind)"; return 0; }
 case "$1" in
-  on)        on; dlog link "on -> $(kind)" ;;
-  off)       off; dlog link "off -> $(kind)" ;;
-  sync)      sync; dlog link "sync -> $(kind)" ;;
+  on)        on; dbg on ;;
+  off)       off; dbg off ;;
+  sync)      sync; dbg sync ;;
   desc)      desc "$2" ;;
   *)         status ;;
 esac

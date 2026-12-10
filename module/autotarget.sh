@@ -158,14 +158,19 @@ stop() {
   rm -f "$PIDF"
 }
 
+# The pid file goes with this monitor only while it still names this monitor. On "restart" the old monitor can be in
+# the middle of a look (its TERM is handled once the running command ends) while the new one has already written its
+# own pid: removing the file then made the new monitor look stopped, and the next "start" ran a second one.
+drop_pid() { [ "$(cat "$PIDF" 2>/dev/null)" = "$$" ] && rm -f "$PIDF"; return 0; }
+
 run() {
   running && exit 0
   mkdir -p "$HOME_DIR" && echo $$ > "$PIDF"
-  trap 'rm -f "$PIDF"; exit 0' TERM INT HUP
+  trap 'drop_pid; exit 0' TERM INT HUP
   [ -n "$OMK_TEST_PKGLIST" ] || until [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; do sleep 5; done
   last=""
   while :; do
-    [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] && { rm -f "$PIDF"; exit 0; }
+    [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] && { drop_pid; exit 0; }
     m=$(stat -c %Y "$PKGLIST" 2>/dev/null)
     [ -n "$m" ] || m=$(( $(date +%s) / 300 ))           # no package list to watch: look every 5 minutes
     if [ "$m" != "$last" ]; then scan && last="$m"; fi

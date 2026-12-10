@@ -49,7 +49,6 @@
   const UPSTREAM_URL = 'https://github.com/qwq233/OhMyKeymint';
   const USER_URL = 'https://github.com/Najip';
   const OMK_RELEASES = UPSTREAM_URL + '/releases/latest';
-  const MFR_URL = 'https://github.com/Najip/RKP-Mfr-Auto-Match';
   const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
   const state = { loading: { tee: true, pif: true }, selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
@@ -96,15 +95,22 @@
     const st = await sh('if mkdir -p ' + q(BG_DIR) + ' && chmod 700 ' + q(BG_DIR) + '; then ( sh -c ' + q(cmd) + ' > ' + q(base + '.out') + ' 2> ' + q(base + '.err') +
       '; echo $? > ' + q(base + '.rc') + ' ) </dev/null >/dev/null 2>&1 & echo $! > ' + q(base + '.pid') + '; else false; fi');
     if (!st.ok) return sh(cmd);   // could not start in the background: run it the plain way
+    // The exit code is looked for again once the job is gone: it may have ended between the two tests. An answer with
+    // neither a code nor RUNNING/GONE (the bridge lost the read, or the code file was caught half-written) is asked
+    // again, for 10 s at most, instead of ending the wait as failed while the job still runs or has just succeeded.
+    let blind = 0;
     for (;;) {
       await new Promise((res) => setTimeout(res, 500));
-      const r = await sh('B=' + q(base) + '; if [ -f "$B.rc" ]; then echo "RC=$(cat "$B.rc")"; elif kill -0 "$(cat "$B.pid" 2>/dev/null)" 2>/dev/null; then echo RUNNING; else echo GONE; fi');
+      const r = await sh('B=' + q(base) + '; if [ -f "$B.rc" ]; then echo "RC=$(cat "$B.rc")"; elif kill -0 "$(cat "$B.pid" 2>/dev/null)" 2>/dev/null; then echo RUNNING; ' +
+        'elif [ -f "$B.rc" ]; then echo "RC=$(cat "$B.rc")"; else echo GONE; fi');
       const o = r.out || '';
-      if (/^RUNNING/m.test(o)) continue;
-      const rc = parseInt(((o.match(/^RC=(\d+)/m) || [])[1]) || '1', 10);
+      if (/^RUNNING/m.test(o)) { blind = 0; continue; }
+      const m = o.match(/^RC=(\d+)/m);
+      if (!m && !/^GONE/m.test(o) && ++blind < 20) continue;
+      const rc = m ? parseInt(m[1], 10) : 1;
       const res = await sh('B=' + q(base) + '; cat "$B.out" 2>/dev/null; echo "@@BGERR@@"; cat "$B.err" 2>/dev/null; rm -f "$B.out" "$B.err" "$B.rc" "$B.pid"');
       const parts = String(res.out || '').split('@@BGERR@@\n');
-      return { ok: /^RC=/m.test(o) && rc === 0, out: parts[0] || '', err: (parts[1] || '') + (/^GONE/m.test(o) ? ' (stopped)' : '') };
+      return { ok: !!m && rc === 0, out: parts[0] || '', err: (parts[1] || '') + (/^GONE/m.test(o) ? ' (stopped)' : '') };
     }
   }
 
@@ -992,8 +998,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       btn.disabled = true;
       const names = list.filter((p) => T.PKG_RE.test(p));
       // Xposed/LSPosed modules: the APK ships xposed_init or xposed/module.prop (same check as Tricky Addon).
-      const r = await sh('for p in ' + names.join(' ') + '; do a=$(pm path "$p" 2>/dev/null | head -n 1 | cut -d: -f2); ' +
-        '[ -n "$a" ] && unzip -l "$a" 2>/dev/null | grep -qE "xposed_init|xposed/module.prop" && echo "$p"; done');
+      // The APK of every listed app comes from ONE package-manager call ("package:<apk>=<name>"; the path itself can
+      // hold "="): a "pm path" per app started a Java process each, seconds for a long list with the page frozen.
+      const r = await sh('W=" ' + names.join(' ') + ' "; pm list packages -f 2>/dev/null | while IFS= read -r l; do l=${l#package:}; p=${l##*=}; ' +
+        'case "$W" in *" $p "*) a=${l%=*}; unzip -l "$a" 2>/dev/null | grep -qE "xposed_init|xposed/module.prop" && echo "$p" ;; esac; done');
       const drop = new Set((window.OMK_EXCLUDE || []).concat(r.out.split('\n').map((x) => x.trim()).filter(Boolean)));
       const before = list.length;
       for (let i = list.length - 1; i >= 0; i--) if (drop.has(list[i])) list.splice(i, 1);
@@ -1114,18 +1122,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function statusSoon() {
     clearTimeout(statusTimer);
     statusTimer = setTimeout(() => { sh('( sh /data/adb/modules/omk_control/status.sh ) </dev/null >/dev/null 2>&1 &'); }, 1200);
-  }
-
-  // Newest FULL release of a repo (no drafts, no pre-releases, no "-" tags), or null.
-  async function latestFullRelease(repo) {
-    const r = await fetch('https://api.github.com/repos/' + repo + '/releases?per_page=30', { headers: { Accept: 'application/vnd.github+json' } });
-    if (!r.ok) throw new Error('http ' + r.status);
-    const rel = window.OMKVer.pickLatestFull(await r.json());
-    if (!rel) return null;
-    // the release zip, only when it comes from the repo's own release downloads
-    const dl = 'https://github.com/' + repo + '/releases/download/';
-    const zipAsset = (rel.assets || []).find((a) => /\.zip$/i.test(a.name || '') && String(a.browser_download_url || '').startsWith(dl));
-    return { tag: String(rel.tag_name), url: rel.html_url || ('https://github.com/' + repo + '/releases/latest'), zip: zipAsset ? zipAsset.browser_download_url : '' };
   }
 
   // Manual only. Oh My Keymint publishes full releases only (its CI builds need a GitHub login to download, and it has
@@ -1267,7 +1263,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function recommendedCard() {
     const o = state.omk;
     const st = o.mfr, ver = o.mfrVersion || '?';
-    const have = st === 'installed' || st === 'pending';
     const err = st === 'error' ? (o.mfrErr || 'notrun') : '';
     const pill = {
       installed: ['ok', '\uD83D\uDD17 ' + t('rec.connected', { version: ver })],
@@ -2039,11 +2034,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Refresh. Fixes only switch modules on or off with the manager's own toggle (never Oh My Keymint off, nothing deleted);
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
-  const HC_N = 13;
+  const HC_N = 12;   // the tests in healthcheck.sh
   // The StrongBox keybox row (place 5) is only drawn when there is a StrongBox keybox: healthcheck.sh answers
   // "sb.none" for that place otherwise, and nothing is shown, counted or reported for it.
-  // The same for the AOSP app scope row (place 13): only when apps are listed ("aos.none" otherwise).
-  const hcHidden = (r, i) => (i === 4 && (!r || r.key === 'sb.none')) || (i === 12 && (!r || r.key === 'aos.none'));
+  const hcHidden = (r, i) => i === 4 && (!r || r.key === 'sb.none');
   const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
@@ -2224,9 +2218,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (ic.busy) return;
     ic.busy = true; ic.fallback = false; render();
     try {
-      const pk = CHECKERS.map((c) => c[0]);
-      const r = await sh('for p in ' + pk.join(' ') + ' com.android.vending; do pm path "$p" >/dev/null 2>&1 && echo "HAS=$p"; done; true');
-      const has = (r.out.match(/^HAS=(.+)$/gm) || []).map((x) => x.slice(4).trim());
+      // which of them are installed: one package-manager call for all (a "pm path" each was a Java process each)
+      const pk = CHECKERS.map((c) => c[0]).concat('com.android.vending');
+      const r = await sh('pm list packages 2>/dev/null; true');
+      const all = new Set(String(r.out || '').split('\n').map((l) => l.trim().replace(/^package:/, '')));
+      const has = pk.filter((p) => all.has(p));
       if (ic.fresh) await sh('am force-stop com.android.vending >/dev/null 2>&1; killall com.google.android.gms.unstable >/dev/null 2>&1 || pkill -f com.google.android.gms.unstable >/dev/null 2>&1; true');
       const app = CHECKERS.find((c) => has.includes(c[0]));
       if (app) {
@@ -2420,12 +2416,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     n = n.replace(/\.xml$/i, '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '.') + '.xml';
     return KB_NAME_RE.test(n) ? n : null;
   }
-  const kbUnique = (name, taken) => {
-    if (!taken.includes(name)) return name;
-    const base = name.replace(/\.xml$/, '');
-    for (let i = 2; i < 1000; i++) if (!taken.includes(base + '-' + i + '.xml')) return base + '-' + i + '.xml';
-    return name;
-  };
 
   const utf8 = (bin) => { try { return decodeURIComponent(escape(bin)); } catch (e) { return bin; } };
   function kbDecode(text, mode) {
@@ -3276,7 +3266,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return h('div', { class: 'import-stack' },
         impBtn('repo', t('keybox.impRepo'), go(() => openRepo(slot)), t('keybox.impRecommended')),
         impBtn('file', t('keybox.impFile'), go(pick)),
-        // always here; the AOSP keybox tab, when it is shown, offers the same import as "for every app"
         impBtn('aosp', t('keybox.impAosp'), go(async () => {
           let text = '';
           try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
@@ -3363,15 +3352,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(sbWarnCard(sbGate));
     wrap.appendChild(sbCard);
 
-    // "Use the AOSP keybox for every app" (AOSP tab): the import the "From AOSP" button did here before
-    bg(loadLib().then(async () => {
-      if (!aospAllAsked) return;
-      aospAllAsked = false;
-      let text = '';
-      try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
-      if (!text) { toastErr('KBX-02', t('keybox.badXml')); return; }
-      await importTo('tee', text, 'aosp');
-    }));
+    bg(loadLib());
     bg(loadSources());
     return wrap;
   }
@@ -3465,7 +3446,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return chosen;
   }
 
-  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage can be unavailable */ } };
   // Write all three choices to PREFS (checked by reading it back); a failure only costs the choice on the next opening.
   async function savePrefs() {
