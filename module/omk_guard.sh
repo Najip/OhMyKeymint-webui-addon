@@ -37,30 +37,41 @@ allowed() {  # section key
 
 # scan FILE OUT: writes the file without the rejected settings to OUT (comments, scoop and every allowed line as they
 # are) and prints what it left out, one per line ([section] for a whole table, section.key for one setting)
+# Per line it uses shell built-ins only: the target list (scoop) is one line per app, and a sed per line made this
+# take seconds on an older phone with many targets (it runs at boot, at install and in the Health check). Only a table
+# header, a few per file, still goes through sed. The output file is opened once (fd 3), not once per line.
+_WS=$(printf ' \t\r\v\f')   # what sed's [[:space:]] matches on a line
+# One line out. printf is a separate program in Android's own shell (mksh, the WebUI's shell), started once per call;
+# its print is built in. Every other shell here (busybox ash, dash) has printf built in.
+if [ -n "$KSH_VERSION" ]; then putl() { print -r -- "$1"; }; else putl() { printf '%s\n' "$1"; }; fi
 scan() {
   sec=""; skip=0; in_arr=0; arr_keep=1
-  : > "$2"
   while IFS= read -r line || [ -n "$line" ]; do
-    t=$(printf '%s' "$line" | sed 's/^[[:space:]]*//')
+    t=${line#"${line%%[!$_WS]*}"}                       # without the blanks in front
     if [ $in_arr = 1 ]; then
-      [ $arr_keep = 1 ] && printf '%s\n' "$line" >> "$2"
+      [ $arr_keep = 1 ] && putl "$line" >&3
       case "$t" in "]"*) in_arr=0 ;; esac
       continue
     fi
     case "$t" in
       "["*)
         sec=$(printf '%s' "$t" | sed 's/^\[\([^]]*\)\].*/\1/; s/[[:space:]]//g')
-        case "$sec" in main|filter|intercept) skip=0; printf '%s\n' "$line" >> "$2" ;; *) skip=1; echo "[$sec]" ;; esac
+        case "$sec" in main|filter|intercept) skip=0; putl "$line" >&3 ;; *) skip=1; echo "[$sec]" ;; esac
         continue ;;
-      ""|"#"*) [ $skip = 0 ] && printf '%s\n' "$line" >> "$2"; continue ;;
+      ""|"#"*) [ $skip = 0 ] && putl "$line" >&3; continue ;;
     esac
     [ $skip = 1 ] && continue
-    key=$(printf '%s' "$t" | sed 's/[[:space:]]*=.*//; s/^"//; s/"$//')
+    # the key: up to the first "=" without the blanks before it, then without its quotes
+    key=${t%%=*}
+    case "$t" in *=*) key=${key%"${key##*[!$_WS]}"} ;; esac
+    key=${key#\"}; key=${key%\"}
     keep=1; allowed "$sec" "$key" || { keep=0; echo "${sec:+$sec.}$key"; }
-    v=$(printf '%s' "$t" | sed 's/^[^=]*=[[:space:]]*//; s/#.*$//')
+    # the value: after the first "=" and its blanks, without a comment
+    case "$t" in *=*) v=${t#*=}; v=${v#"${v%%[!$_WS]*}"} ;; *) v=$t ;; esac
+    v=${v%%#*}
     case "$v" in "["*) case "$v" in *"]"*) ;; *) in_arr=1; arr_keep=$keep ;; esac ;; esac
-    [ $keep = 1 ] && printf '%s\n' "$line" >> "$2"
-  done < "$1"
+    [ $keep = 1 ] && putl "$line" >&3
+  done 3> "$2" < "$1"
 }
 
 omk_state() { sh "$D/omk_check.sh" 2>/dev/null | sed -n 's/^OMK_STATE=//p' | head -n 1; }

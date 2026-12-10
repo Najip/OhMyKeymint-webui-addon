@@ -178,7 +178,8 @@ case "$1" in
     echo "VERSION=$(prop version "$MODS/omk_control/module.prop")"
     echo "DEVICE=$(device_line)"
     echo "ROOT=$(root_manager)"
-    echo "OMK=$(sh "$D/omk_check.sh" 2>/dev/null | sed -n 's/^OMK_VERSION=//p' | head -n 1) ($(sh "$D/omk_check.sh" 2>/dev/null | sed -n 's/^OMK_STATE=//p' | head -n 1))"
+    oc=$(sh "$D/omk_check.sh" 2>/dev/null)   # once for both fields
+    echo "OMK=$(printf '%s\n' "$oc" | sed -n 's/^OMK_VERSION=//p' | head -n 1) ($(printf '%s\n' "$oc" | sed -n 's/^OMK_STATE=//p' | head -n 1))"
     echo "TEE=$(tee_line)"
     echo "PIF=$(pif_line)"
     echo "LOG_BEGIN"

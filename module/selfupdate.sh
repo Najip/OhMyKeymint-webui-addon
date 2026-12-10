@@ -12,7 +12,8 @@
 ADB="${OMK_TEST_ADB:-/data/adb}"
 TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
 HOME_DIR="$ADB/omk_control"
-dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"; return 0; }
+# $2 may be several lines (a step's answer): they are joined here, and only while the debug log is on
+dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$HOME_DIR/debug.log"; return 0; }
 LIVE="$ADB/modules/omk_control"
 ZIP="$TMPD/omk_control_update.zip"
 LOG="$HOME_DIR/update.log"
@@ -171,10 +172,10 @@ install_omk() {
 }
 
 case "$1" in
-  omk-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog omk-update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
-  omk-install) r=$(install_zip "$2"); echo "$r"; dlog omk-update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
-  fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog update "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
-  install) r=$(install_zip "$2"); echo "$r"; dlog update "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  omk-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog omk-update "fetch -> $r" ;;
+  omk-install) r=$(install_zip "$2"); echo "$r"; dlog omk-update "install -> $r" ;;
+  fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog update "fetch -> $r" ;;
+  install) r=$(install_zip "$2"); echo "$r"; dlog update "install -> $r" ;;
   remove)  [ -d "$LIVE" ] && : > "$LIVE/remove" && echo "UPD_RESULT=ok" || echo "UPD_RESULT=failed" ;;
   keep)    rm -f "$LIVE/remove"; echo "UPD_RESULT=ok" ;;
   tools)   dl_tools ;;

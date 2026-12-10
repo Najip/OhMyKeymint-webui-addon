@@ -24,7 +24,8 @@
 ADB="${OMK_TEST_ADB:-/data/adb}"
 TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
 HOME_DIR="$ADB/omk_control"
-dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"; return 0; }
+# $2 may be several lines (a script's answer): they are joined here, and only while the debug log is on
+dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$HOME_DIR/debug.log"; return 0; }
 MODS="$ADB/modules"
 LINKSH="$MODS/omk_control/link.sh"
 LOG="$HOME_DIR/tee_setup.log"
@@ -50,6 +51,8 @@ use_rkp() {
 # Read one key from a module.prop with shell built-ins only (no sed/head/tr processes: this runs while the WebUI opens).
 _CR=$(printf '\r')
 prop() { { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${_l#*=}; printf '%s\n' "${_l%"$_CR"}"; return 0 ;; esac; done < "$2"; } 2>/dev/null; return 0; }
+# One line out, as printf '%s\n' would (printf is a separate program in Android's own shell, mksh; its print is not).
+if [ -n "$KSH_VERSION" ]; then putl() { print -r -- "$1"; }; else putl() { printf '%s\n' "$1"; }; fi
 # The same into $PV, without the $(...) subshell: scan looks at every installed module each time the WebUI opens.
 propv() { PV=""; { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${_l#*=}; PV=${_l%"$_CR"}; return 0 ;; esac; done < "$2"; } 2>/dev/null; return 0; }
 
@@ -58,43 +61,46 @@ propv() { PV=""; { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="
 # Known ids are certain; for other ids a provider-specific file or an exact name is needed. There is deliberately no
 # bare "*OSS*" match (HMA-OSS Zygisk and friends are not keystore modules). Never OhMyKeymint itself, this module or
 # Tricky Addon.
-family() {  # dir id name
-  d="$1"; id="$2"
-  case "$id" in oh_my_keymint|omk_control|TA_utl) return 1 ;; esac
+# famv sets $FAM (no $(...) subshell: scan calls it for every installed module each time the WebUI opens); family
+# prints it, for the few other callers. Its own variables start with _f, so the caller's d and id stay as they are.
+famv() {  # dir id name
+  FAM=""; _fd="$1"; _fid="$2"
+  case "$_fid" in oh_my_keymint|omk_control|TA_utl) return 1 ;; esac
   # The name is compared in lower case below. Lower-casing starts a process (tr), and scan would do that for every
   # installed module, so first a look that needs none: every name the patterns below can match has "tricky", "tee" or
   # "keymint" in it (in any case), and the id tricky_store always goes on. Any other module skips the lower-casing.
-  case "$id" in tricky_store) nm=$(printf '%s' "$3" | tr 'A-Z' 'a-z') ;; *)
+  case "$_fid" in tricky_store) _fnm=$(printf '%s' "$3" | tr 'A-Z' 'a-z') ;; *)
     case "$3" in
-      *[Tt][Rr][Ii][Cc][Kk][Yy]*|*[Tt][Ee][Ee]*|*[Kk][Ee][Yy][Mm][Ii][Nn][Tt]*) nm=$(printf '%s' "$3" | tr 'A-Z' 'a-z') ;;
-      *) nm="" ;;
+      *[Tt][Rr][Ii][Cc][Kk][Yy]*|*[Tt][Ee][Ee]*|*[Kk][Ee][Yy][Mm][Ii][Nn][Tt]*) _fnm=$(printf '%s' "$3" | tr 'A-Z' 'a-z') ;;
+      *) _fnm="" ;;
     esac ;;
   esac
-  case "$id" in
-    teesim) echo TEESimulator; return 0 ;;
+  case "$_fid" in
+    teesim) FAM=TEESimulator; return 0 ;;
     tricky_store)
-      if [ -f "$d/libTrickyStoreOSS.so" ]; then echo TrickyStoreOSS
-      elif [ -f "$d/libcertgen.so" ] || [ -f "$d/supervisor" ]; then echo TEESimulatorRS
+      if [ -f "$_fd/libTrickyStoreOSS.so" ]; then FAM=TrickyStoreOSS
+      elif [ -f "$_fd/libcertgen.so" ] || [ -f "$_fd/supervisor" ]; then FAM=TEESimulatorRS
       else
-        case "$nm" in *"tricky"*"store"*"oss"*|*trickystore*oss*) echo TrickyStoreOSS ;;
-          *"teesimulator"*"rs"*) echo TEESimulatorRS ;; *) echo TrickyStore ;; esac
+        case "$_fnm" in *"tricky"*"store"*"oss"*|*trickystore*oss*) FAM=TrickyStoreOSS ;;
+          *"teesimulator"*"rs"*) FAM=TEESimulatorRS ;; *) FAM=TrickyStore ;; esac
       fi
       return 0 ;;
   esac
-  [ -f "$d/libTrickyStoreOSS.so" ] && { echo TrickyStoreOSS; return 0; }
-  if [ -f "$d/libcertgen.so" ] || [ -f "$d/supervisor" ]; then echo TEESimulatorRS; return 0; fi
-  [ -f "$d/libTrickyStore.so" ] && { echo TrickyStore; return 0; }
-  case "$nm" in
-    *"tricky"*"store"*"oss"*|*trickystoreoss*) echo TrickyStoreOSS; return 0 ;;
-    *"teesimulator"*"rs"*|*"teesimulator-rs"*) echo TEESimulatorRS; return 0 ;;
-    *teesimulator*|*"tee simulator"*|*teesim*) echo TEESimulator; return 0 ;;
-    *"tricky"*"store"*|*trickystore*) echo TrickyStore; return 0 ;;
+  [ -f "$_fd/libTrickyStoreOSS.so" ] && { FAM=TrickyStoreOSS; return 0; }
+  if [ -f "$_fd/libcertgen.so" ] || [ -f "$_fd/supervisor" ]; then FAM=TEESimulatorRS; return 0; fi
+  [ -f "$_fd/libTrickyStore.so" ] && { FAM=TrickyStore; return 0; }
+  case "$_fnm" in
+    *"tricky"*"store"*"oss"*|*trickystoreoss*) FAM=TrickyStoreOSS; return 0 ;;
+    *"teesimulator"*"rs"*|*"teesimulator-rs"*) FAM=TEESimulatorRS; return 0 ;;
+    *teesimulator*|*"tee simulator"*|*teesim*) FAM=TEESimulator; return 0 ;;
+    *"tricky"*"store"*|*trickystore*) FAM=TrickyStore; return 0 ;;
     *"oh my keymint"*|*ohmykeymint*)   # an OhMyKeymint copy under another id, but not a WebUI / addon for it
-      case "$nm" in *webui*|*addon*|*"web ui"*) return 1 ;; esac
-      echo OhMyKeymint; return 0 ;;
+      case "$_fnm" in *webui*|*addon*|*"web ui"*) return 1 ;; esac
+      FAM=OhMyKeymint; return 0 ;;
   esac
   return 1
 }
+family() { famv "$@" && echo "$FAM"; }  # dir id name
 
 # A keybox module that is not an injector: its id or name says "keybox". Never OhMyKeymint, this module, its companion
 # RKP-Mfr-Auto-Match (it only reads OMK's keybox) or Tricky Addon (it goes with Tricky Store).
@@ -121,12 +127,14 @@ scan() {
     propv id "$d/module.prop"; id=$PV; [ -n "$id" ] || id="${d##*/}"
     propv name "$d/module.prop"; name=$PV
     en=1; [ -f "$d/disable" ] && en=0
-    if ! fam=$(family "$d" "$id" "$name"); then
-      kbmod "$id" "$name" && printf 'TEE_KB=%s|%s|%s|%s\n' "$id" "${name:-$id}" "$(prop version "$d/module.prop")" "$en"
+    if ! famv "$d" "$id" "$name"; then
+      kbmod "$id" "$name" && { propv version "$d/module.prop"; putl "TEE_KB=$id|${name:-$id}|$PV|$en"; }
       continue
     fi
+    fam=$FAM
     [ -n "$name" ] || name="$fam"
-    printf 'TEE_OTHER=%s|%s|%s|%s\n' "$id" "$name" "$(prop version "$d/module.prop")" "$en"
+    propv version "$d/module.prop"
+    putl "TEE_OTHER=$id|$name|$PV|$en"
     [ "$en" = 1 ] && is_tricky "$fam" && ta=1
   done
   # Tricky Addon that goes off together with Tricky Store: installed, still on, and an enabled Tricky Store is there
@@ -135,11 +143,12 @@ scan() {
 
 disable_ids() {
   ids="$*"
-  [ -n "$ids" ] || ids=$(scan | sed -n 's/^TEE_OTHER=\([^|]*\)|[^|]*|[^|]*|1$/\1/p')
+  found=$(scan)   # once for all of them: it looks at every installed module
+  [ -n "$ids" ] || ids=$(printf '%s\n' "$found" | sed -n 's/^TEE_OTHER=\([^|]*\)|[^|]*|[^|]*|1$/\1/p')
   n=0; ta=0
   for id in $ids; do
     # only what scan found; the id is never used as a path outside the modules directory
-    scan | grep -q -e "^TEE_OTHER=$id|" -e "^TEE_KB=$id|" || continue
+    printf '%s\n' "$found" | grep -q -e "^TEE_OTHER=$id|" -e "^TEE_KB=$id|" || continue
     [ -d "$MODS/$id" ] || continue
     : > "$MODS/$id/disable" && n=$((n + 1))
     is_tricky "$(family "$MODS/$id" "$id" "$(prop name "$MODS/$id/module.prop")")" && ta=1
@@ -296,12 +305,12 @@ rkp() {
 
 case "$1" in
   scan)    scan; echo "TEE_RESULT=ok" ;;
-  disable) shift; r=$(disable_ids "$@"); echo "$r"; dlog tee "disable $* -> $(printf '%s' "$r" | tr '\n' ' ')"; echo "TEE_RESULT=ok" ;;
-  fetch)   r=$(fetch); echo "$r"; dlog tee "fetch -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+  disable) shift; r=$(disable_ids "$@"); echo "$r"; dlog tee "disable $* -> $r"; echo "TEE_RESULT=ok" ;;
+  fetch)   r=$(fetch); echo "$r"; dlog tee "fetch -> $r" ;;
   install) r=$(install_zip) && r="$r
-$(link_after)"; echo "$r"; dlog tee "install -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
-  replace) r=$(replace); echo "$r"; dlog tee "replace -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
-  rkp)     r=$(rkp); echo "$r"; dlog tee "rkp -> $(printf '%s' "$r" | tr '\n' ' ')" ;;
+$(link_after)"; echo "$r"; dlog tee "install -> $r" ;;
+  replace) r=$(replace); echo "$r"; dlog tee "replace -> $r" ;;
+  rkp)     r=$(rkp); echo "$r"; dlog tee "rkp -> $r" ;;
   *)       echo "usage: tee_setup.sh scan | disable [id...] | fetch | install | replace | rkp" ;;
 esac
 exit 0

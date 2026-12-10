@@ -998,8 +998,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       btn.disabled = true;
       const names = list.filter((p) => T.PKG_RE.test(p));
       // Xposed/LSPosed modules: the APK ships xposed_init or xposed/module.prop (same check as Tricky Addon).
-      const r = await sh('for p in ' + names.join(' ') + '; do a=$(pm path "$p" 2>/dev/null | head -n 1 | cut -d: -f2); ' +
-        '[ -n "$a" ] && unzip -l "$a" 2>/dev/null | grep -qE "xposed_init|xposed/module.prop" && echo "$p"; done');
+      // The APK of every listed app comes from ONE package-manager call ("package:<apk>=<name>"; the path itself can
+      // hold "="): a "pm path" per app started a Java process each, seconds for a long list with the page frozen.
+      const r = await sh('W=" ' + names.join(' ') + ' "; pm list packages -f 2>/dev/null | while IFS= read -r l; do l=${l#package:}; p=${l##*=}; ' +
+        'case "$W" in *" $p "*) a=${l%=*}; unzip -l "$a" 2>/dev/null | grep -qE "xposed_init|xposed/module.prop" && echo "$p" ;; esac; done');
       const drop = new Set((window.OMK_EXCLUDE || []).concat(r.out.split('\n').map((x) => x.trim()).filter(Boolean)));
       const before = list.length;
       for (let i = list.length - 1; i >= 0; i--) if (drop.has(list[i])) list.splice(i, 1);
@@ -2216,9 +2218,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (ic.busy) return;
     ic.busy = true; ic.fallback = false; render();
     try {
-      const pk = CHECKERS.map((c) => c[0]);
-      const r = await sh('for p in ' + pk.join(' ') + ' com.android.vending; do pm path "$p" >/dev/null 2>&1 && echo "HAS=$p"; done; true');
-      const has = (r.out.match(/^HAS=(.+)$/gm) || []).map((x) => x.slice(4).trim());
+      // which of them are installed: one package-manager call for all (a "pm path" each was a Java process each)
+      const pk = CHECKERS.map((c) => c[0]).concat('com.android.vending');
+      const r = await sh('pm list packages 2>/dev/null; true');
+      const all = new Set(String(r.out || '').split('\n').map((l) => l.trim().replace(/^package:/, '')));
+      const has = pk.filter((p) => all.has(p));
       if (ic.fresh) await sh('am force-stop com.android.vending >/dev/null 2>&1; killall com.google.android.gms.unstable >/dev/null 2>&1 || pkill -f com.google.android.gms.unstable >/dev/null 2>&1; true');
       const app = CHECKERS.find((c) => has.includes(c[0]));
       if (app) {
