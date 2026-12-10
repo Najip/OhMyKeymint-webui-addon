@@ -40,10 +40,6 @@ See [Install](docs/install.md).
 
 In the WebUI: **Settings > Debug log > Report Issue** opens a pre-filled report with the environment already collected (never keybox, config or target contents). Interference with another keystore engine is in scope and worth reporting. For design questions, cite the invariant or limitation number from the Technical reference.
 
-## Terms of use
-
-By installing or using this module you agree to use it lawfully, on a device you own or are authorized to modify, and to accept full responsibility for how you use it and for the consequences. The full terms, including what the module must not be used for, are in [Terms of use](docs/terms.md).
-
 ## Docs
 
 | Doc | Content |
@@ -57,7 +53,6 @@ By installing or using this module you agree to use it lawfully, on a device you
 | [Build and release](docs/build.md) | CI, releases, tests |
 | [Technical reference](docs/technical.md) | Design specification for reviewers and contributors: system model, invariants, write protocols, keybox handling, update integrity, verification, known limitations |
 | [Submit to a module list](docs/submit.md) | Preparing for the KernelSU Modules Repo and the KernelSU Next list (English) |
-| [Terms of use](docs/terms.md) | Intended use, what the module must not be used for, keys, warranty, liability |
 
 Also available in [简体中文](docs/zh-CN/install.md).
 

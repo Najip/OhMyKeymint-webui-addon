@@ -266,37 +266,6 @@ chk "first boot with OMK: switched by the boot script" '[ "$(res state)" = off ]
 config true; ( MODDIR=module; . "$T/boot.sh" ) >/dev/null 2>&1
 chk "later boots leave the user's choice alone" '[ "$(res state)" = on ]'
 
-# --- taking back what the retired patched Hide StrongBox method may have switched on
-sed -n '/^# The earlier way of hiding StrongBox/,/^# Apply the keystore injector choice/p' module/customize.sh > "$T/undo.sh"
-run_undo() { ( ui_print() { echo "$1"; }; dlog() { :; }; MODPATH=${1:-module}; ADB="$T/adb"; . "$T/undo.sh" ) 2>&1; }
-chk "the installer has the step" 'grep -q "KK_KEY=mask_strongbox_feature" "$T/undo.sh"'
-OV="$T/adb/modules/sbhide_test"
-# the option as that build wrote it (a line right under [main]), and its helper module installed
-reset; config false; sed 's/^\[main\]$/[main]\nmask_strongbox_feature = true/' "$C" > "$C.x" && mv "$C.x" "$C"; cp "$C" "$T/before"
-mkdir -p "$OV"; echo "id=sbhide_test" > "$OV/module.prop"
-out=$(run_undo)
-chk "undo: said so" 'echo "$out" | grep -q "Hide StrongBox" && echo "$out" | grep -q "Reboot once"'
-chk "undo: the option is false, and only that line changed" 'grep -q "^mask_strongbox_feature = false$" "$C" && [ "$(diff "$T/before" "$C" | grep -c "^[<>]")" = 2 ]'
-chk "undo: the other setting was left alone" 'grep -q "^retire_stale_keybox_bound_keys = false$" "$C"'
-chk "undo: the overlay companion is left in place" '[ ! -e "$OV/remove" ] && [ -f "$OV/module.prop" ]'
-chk "undo: a backup of the config was kept" '[ "$(backups)" = 1 ]'
-chk "undo: the other flag was not touched" '[ ! -f "$H/keepkeys_pending" ] && [ ! -f "$H/sbclean_pending" ]'
-cp "$C" "$T/after"; out=$(run_undo)
-chk "undo again: quiet, nothing changes" '[ -z "$out" ] && cmp -s "$T/after" "$C" && [ "$(backups)" = 1 ]'
-# only the option, no module (the state seen on a phone): still taken back
-reset; config true; sed 's/^\[main\]$/[main]\nmask_strongbox_feature = true/' "$C" > "$C.x" && mv "$C.x" "$C"; sh "$K" arm >/dev/null
-out=$(run_undo)
-chk "undo, option only: switched off, and said so" 'echo "$out" | grep -q "Hide StrongBox" && grep -q "^mask_strongbox_feature = false$" "$C"'
-chk "undo, option only: key retirement and its flag are a separate matter" 'grep -q "^retire_stale_keybox_bound_keys = true$" "$C" && [ -f "$H/keepkeys_pending" ]'
-# a phone that never had it: nothing happens
-reset; config true; cp "$C" "$T/before"; out=$(run_undo)
-chk "never had it: quiet and untouched" '[ -z "$out" ] && cmp -s "$T/before" "$C" && [ "$(backups)" = 0 ] && [ ! -e "$T/adb/modules" ]'
-# the retired flag is taken back on every build now; the new companion feature does not use it
-reset; config false; sed 's/^\[main\]$/[main]\nmask_strongbox_feature = true/' "$C" > "$C.x" && mv "$C.x" "$C"
-mkdir -p "$OV" "$T/withsb"; echo "id=sbhide_test" > "$OV/module.prop"; cp module/keepkeys.sh "$T/withsb/"; : > "$T/withsb/strongbox.sh"
-out=$(run_undo "$T/withsb")
-chk "even with the new feature present: the flag is taken back, the overlay is kept" 'echo "$out" | grep -q "Hide StrongBox" && grep -q "^mask_strongbox_feature = false$" "$C" && [ ! -e "$OV/remove" ]'
-
 chk "usage" 'sh "$K" nonsense >/dev/null 2>&1; [ $? = 2 ]'
 rm -rf "$T"
 exit $fail

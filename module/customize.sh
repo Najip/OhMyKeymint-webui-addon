@@ -281,7 +281,8 @@ else
   cp -f "$MODPATH/omk_guard.sh" "$LIVE_DIR/omk_guard.sh"
   cp -f "$MODPATH/keepkeys.sh" "$LIVE_DIR/keepkeys.sh"
   cp -f "$MODPATH/filepick.sh" "$LIVE_DIR/filepick.sh"
-  cp -f "$MODPATH/strongbox.sh" "$LIVE_DIR/strongbox.sh"
+  # check-3 per-app kernel helper: its loader script, plus the built objects and loader binary when the zip carries them.
+  [ -d "$MODPATH/lkm" ] && { rm -rf "$LIVE_DIR/lkm"; cp -af "$MODPATH/lkm" "$LIVE_DIR/lkm"; }
   # The Action button is in the zip only when built with it on; otherwise drop the old copy so the button goes away.
   if [ -f "$MODPATH/action.sh" ]; then cp -f "$MODPATH/action.sh" "$LIVE_DIR/action.sh"; else rm -f "$LIVE_DIR/action.sh"; fi
   # Our own HTTPS downloader (scripts use it for every GitHub download; stock Android has no curl or wget).
@@ -358,20 +359,6 @@ if [ -f "$MODPATH/keepkeys.sh" ]; then
   fi
 fi
 
-# The earlier way of hiding StrongBox's keystore2 check used a flag in OMK's own config (the 6666 patched fork's
-# "Hide StrongBox support"). That is retired in favour of the separate keystore2 companion (sbhide_ks2). If an older
-# build left that flag set, it is taken back here the way its own switch did: the flag in OMK's config goes back to
-# false (keepkeys.sh: one word on one line, backup first). The overlay helper module (sbhide_test, Duck checks 1-3)
-# is a supported companion now and is LEFT IN PLACE. Nothing else is touched; on a device that never had the flag,
-# this is a no-op, so it runs on every build.
-if [ -f "$MODPATH/keepkeys.sh" ]; then
-  SBR=$(KK_KEY=mask_strongbox_feature KK_FLAG=sbclean_pending sh "$MODPATH/keepkeys.sh" apply install 2>/dev/null | sed -n 's/^KEEP_RESULT=//p')
-  dlog install "patched-omk hide strongbox flag taken back: option=${SBR:-none}"
-  if [ "$SBR" = switched ]; then
-    ui_print "- The earlier patched-OMK Hide StrongBox toggle was switched off; the companion handles it now."
-    ui_print "  Reboot once to finish."
-  fi
-fi
 
 # Apply the keystore injector choice
 if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/tee_setup.sh" ]; then

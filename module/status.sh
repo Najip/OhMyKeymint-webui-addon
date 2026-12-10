@@ -26,14 +26,6 @@ case "$(get MFR_STATE)" in
   error)             mfr="⚠️ RKP-Mfr-Auto-Match error" ;;
   *)                 mfr="🟡 RKP-Mfr-Auto-Match not installed" ;;
 esac
-# The StrongBox hide companion is optional and advanced: shown on the card only when it is actually there.
-case "$(get SBHIDE_STATE)" in
-  installed) sbh=" · 🟢 StrongBox Hider" ;;
-  pending)   sbh=" · 🔄 StrongBox Hider" ;;
-  disabled)  sbh=" · ⏸️ StrongBox Hider off" ;;
-  error)     sbh=" · ⚠️ StrongBox Hider" ;;
-  *)         sbh="" ;;
-esac
 # Notes written by the WebUI after a manual check of the update links (one line each): an OMK update, and a newer release of this addon.
 extra=""
 for f in update.note self_update.note; do
@@ -42,9 +34,9 @@ for f in update.note self_update.note; do
 done
 tag="$st"
 [ -n "$ver" ] && tag="$tag · OMK $ver"
-tag="$tag · $mfr$sbh$extra"
+tag="$tag · $mfr$extra"
 # The same without the OMK version, for the OMK card (it already shows its own version).
-otag="🧩 WebUI addon · $st · $mfr$sbh$extra"
+otag="🧩 WebUI addon · $st · $mfr$extra"
 
 # While this WebUI is the default WebUI of the OhMyKeymint card, this module's own card has no WebUI (no Open button).
 # Its description then says so in one short line (no OMK version, that card shows its own) and points to the OMK card.
@@ -56,7 +48,7 @@ full="[$tag] $SHORT_SEPARATE$ACT"
 if [ -f "$HERE/link.sh" ]; then
   ls=$(sh "$HERE/link.sh" status 2>/dev/null)
   if [ "$(printf '%s\n' "$ls" | sed -n 's/^LINK_KIND=//p')" = ours ] && [ "$(printf '%s\n' "$ls" | sed -n 's/^LINK_WANT=//p')" = 1 ]; then
-    full="🔗 Default WebUI of OhMyKeymint (open it from that card) · $st · $mfr$sbh$extra${ACT:+ ·$ACT}"
+    full="🔗 Default WebUI of OhMyKeymint (open it from that card) · $st · $mfr$extra${ACT:+ ·$ACT}"
   fi
 fi
 tmp="$PROP.status.$$.tmp"

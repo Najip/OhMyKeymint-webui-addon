@@ -47,11 +47,6 @@ sh "$T/adb/modules/omk_control/link.sh" off >/dev/null; run
 check "unlinked -> own card back to the separate text" "] WebUI addon for OhMyKeymint."
 [ -f "$T/adb/modules/omk_control/webroot/index.html" ] && echo "ok   unlinked -> own webroot back" || { echo "FAIL own webroot missing"; fail=1; }
 case "$(odesc)" in "Custom keystore implementation") echo "ok   unlinked -> original description back";; *) echo "FAIL restore: $(odesc)"; fail=1;; esac
-# the StrongBox hide companion, when installed, is shown on the card after RKP; nothing when it is absent
-setup; omk; : > "$T/cfg/config.toml"; mkdir -p "$T/adb/omk"; echo $$ > "$T/adb/omk/keymint-daemon.pid"
-mkdir -p "$T/adb/modules/sbhide_ks2"; printf 'version=v0.1.0\nupdateJson=https://raw.githubusercontent.com/Najip/StrongBox-Hider/main/update.json\n' > "$T/adb/modules/sbhide_ks2/module.prop"
-run; check "strongbox companion shown when installed" "🟢 StrongBox Hider"
-rm -rf "$T/adb/modules/sbhide_ks2"; run; case "$(desc)" in *"StrongBox Hider"*) echo "FAIL shown when absent: $(desc)"; fail=1;; *) echo "ok   not shown when absent";; esac
 # module.prop ships the same short text the status line uses
 [ "$(sed -n 's/^description=//p' module/module.prop)" = "$(sed -n 's/^SHORT_SEPARATE="\(.*\)"$/\1/p' module/status.sh)" ] && echo "ok   module.prop description equals SHORT_SEPARATE" || { echo "FAIL module.prop description differs from SHORT_SEPARATE"; fail=1; }
 exit $fail

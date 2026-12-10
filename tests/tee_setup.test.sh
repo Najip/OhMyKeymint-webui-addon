@@ -85,6 +85,15 @@ printf '{"tag_name":"v9","assets":[{"name":"d.zip","browser_download_url":"%s/Oh
 chk "OMK: the release build is taken, not the debug one listed first" 'OMK_TEST_DL="$T/omk.zip" S fetch | grep -q "^TEE_URL=.*OhMyKeymint-release-arm64-v8a-v9.zip$"'
 chk "a fork with the same id is refused and removed" '[ "$(W "$T/fork.zip" 0 fetch)" = badzip ] && [ ! -f "$T/tmp/omk_original.zip" ]'
 
+# --- update.json path: on a real device the zip comes from the module's own update.json (what the WebUI's "check
+# updates" and the manager read), not the releases API. The zipUrl is validated against the release host just the same.
+UJ() { printf '{"version":"%s","versionCode":9,"zipUrl":"%s","changelog":"x"}' "$1" "$2" > "$T/upd.json"; }
+U()  { ( unset OMK_TEST_API_FILE; OMK_TEST_UPDATE_FILE="$T/upd.json"; OMK_TEST_DL="$T/omk.zip"; export OMK_TEST_UPDATE_FILE OMK_TEST_DL; S fetch ); }
+UJ "v9" "$B2/OhMyKeymint-release-arm64-v8a-v9.zip"
+chk "update.json: zipUrl used, version becomes the tag" 'O=$(U); [ "$(val "$O")" = ok ] && printf "%s\n" "$O" | grep -q "^TEE_TAG=v9$" && printf "%s\n" "$O" | grep -q "release-arm64-v8a-v9.zip$"'
+UJ "v9" "https://example.com/evil.zip"
+chk "update.json: a zipUrl off the release host is refused" '[ "$(val "$(U)")" = badurl ]'
+
 # replace: failed download changes nothing, failed install changes nothing, success disables the others
 chk "download failure: nothing disabled" '[ "$(W "$T/fork.zip" 0 replace)" = badzip ] && [ ! -f "$M/tricky_store/disable" ] && [ ! -f "$M/TA_utl/disable" ]'
 chk "installer failure: nothing disabled" '[ "$(W "$T/omk.zip" 1 replace)" = failed ] && [ ! -f "$M/tricky_store/disable" ]'

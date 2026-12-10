@@ -1,6 +1,3 @@
 *.zip
 .DS_Store
 module/bin/
-
-# Internal notes: only the encrypted .aes is committed; the plaintext stays local
-docs/internal/notes.md

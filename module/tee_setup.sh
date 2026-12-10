@@ -33,12 +33,18 @@ LOG="$HOME_DIR/tee_setup.log"
 ZIP="$TMPD/omk_original.zip"
 API="https://api.github.com/repos/qwq233/OhMyKeymint/releases/latest"
 BASE="https://github.com/qwq233/OhMyKeymint/releases/download/"
+# The module's own update pointer: the single raw.githubusercontent.com JSON the root manager and the WebUI's
+# "check updates" read. Preferred over the releases API because it needs no login (the unauthenticated API is empty
+# or rate-limited on a phone) and names one canonical zip (releases carry one zip per ABI; a blind first-match can
+# pick the wrong architecture). zipUrl is still validated against BASE before anything is downloaded.
+UPDATE_JSON="https://raw.githubusercontent.com/qwq233/OhMyKeymint/changelog/update.json"
 WHAT=omk
 use_rkp() {
   WHAT=rkp
   ZIP="$TMPD/rkp_mfr_auto.zip"
   API="https://api.github.com/repos/Najip/RKP-Mfr-Auto-Match/releases/latest"
   BASE="https://github.com/Najip/RKP-Mfr-Auto-Match/releases/download/"
+  UPDATE_JSON="https://raw.githubusercontent.com/Najip/RKP-Mfr-Auto-Match/main/update.json"
 }
 
 # Read one key from a module.prop with shell built-ins only (no sed/head/tr processes: this runs while the WebUI opens).
@@ -203,18 +209,41 @@ is_original() {
   printf '%s\n' "$p" | tr 'A-Z' 'a-z' | grep -q '^updatejson=https://raw.githubusercontent.com/qwq233/ohmykeymint/'
 }
 
+# Read zipUrl + version out of an update.json body ($1). Sets url and tag.
+from_update_json() {
+  url=$(printf '%s' "$1" | sed -n 's/.*"zipUrl"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  tag=$(printf '%s' "$1" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+}
+# Read tag_name + the best .zip asset out of a GitHub releases body ($1). OMK ships a debug and a release build and,
+# since 1.3.x, one zip per ABI: take a "-release-" asset first, the first zip otherwise. Sets url and tag.
+from_releases_api() {
+  tag=$(printf '%s' "$1" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  _urls=$(printf '%s' "$1" | grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*\.zip"' | sed 's/.*:[[:space:]]*"//; s/"$//')
+  url=$(printf '%s\n' "$_urls" | grep -i -- '-release-' | head -n 1); [ -n "$url" ] || url=$(printf '%s\n' "$_urls" | head -n 1)
+}
+
 fetch() {
   rm -f "$ZIP"; mkdir -p "$TMPD"
-  if [ -n "$OMK_TEST_API_FILE" ]; then rel=$(cat "$OMK_TEST_API_FILE" 2>/dev/null)
+  url=""; tag=""
+  if [ -n "$OMK_TEST_API_FILE" ]; then
+    from_releases_api "$(cat "$OMK_TEST_API_FILE" 2>/dev/null)"
+  elif [ -n "$OMK_TEST_UPDATE_FILE" ]; then
+    from_update_json "$(cat "$OMK_TEST_UPDATE_FILE" 2>/dev/null)"
   else
     [ -n "$(dl_tools)" ] || { echo "TEE_RESULT=nodownloader"; return 1; }
-    t="$TMPD/omk_release.json"; rm -f "$t"; dl_get "$API" "$t" application/vnd.github+json; rel=$(cat "$t" 2>/dev/null); rm -f "$t"
+    # 1) the module's own update.json first: the same pointer the manager and the WebUI's "check updates" read.
+    if [ -n "$UPDATE_JSON" ]; then
+      j="$TMPD/omk_update.json"; rm -f "$j"
+      if dl_get "$UPDATE_JSON" "$j" application/json; then from_update_json "$(cat "$j" 2>/dev/null)"; fi
+      rm -f "$j"
+    fi
+    # 2) fall back to the releases API only when update.json could not be read or carried no zipUrl.
+    if [ -z "$url" ]; then
+      t="$TMPD/omk_release.json"; rm -f "$t"; dl_get "$API" "$t" application/vnd.github+json; rel=$(cat "$t" 2>/dev/null); rm -f "$t"
+      [ -n "$rel" ] || { [ -n "$DL_ERR" ] && echo "TEE_DETAIL=$DL_ERR"; echo "TEE_RESULT=noapi"; return 1; }
+      from_releases_api "$rel"
+    fi
   fi
-  [ -n "$rel" ] || { [ -n "$DL_ERR" ] && echo "TEE_DETAIL=$DL_ERR"; echo "TEE_RESULT=noapi"; return 1; }
-  tag=$(printf '%s' "$rel" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-  # OMK publishes debug and release builds: take the release one (the first zip only when none says release).
-  urls=$(printf '%s' "$rel" | grep -o '"browser_download_url"[[:space:]]*:[[:space:]]*"[^"]*\.zip"' | sed 's/.*:[[:space:]]*"//; s/"$//')
-  url=$(printf '%s\n' "$urls" | grep -i -- '-release-' | head -n 1); [ -n "$url" ] || url=$(printf '%s\n' "$urls" | head -n 1)
   [ -n "$url" ] || { echo "TEE_RESULT=noasset"; return 1; }
   case "$url" in "$BASE"*) ;; *) echo "TEE_RESULT=badurl"; return 1 ;; esac
   case "$url" in *[!A-Za-z0-9._/:+%-]*) echo "TEE_RESULT=badurl"; return 1 ;; esac

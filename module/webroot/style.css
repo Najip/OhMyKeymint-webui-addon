@@ -99,7 +99,7 @@ nav button.on {
 .field small, small { color: var(--text-muted); font-size: 12px; line-height: 1.4; }
 .setting-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .setting-row .text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-input[type=text], input[type=search], input[type=url], textarea, select {
+input[type=text], input[type=search], input[type=url], input[type=date], textarea, select {
   width: 100%; background: var(--surface-alt); color: var(--text); border: 1px solid var(--btn-border, var(--border));
   border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 14px; outline: none;
 }
@@ -205,6 +205,25 @@ summary { cursor: pointer; padding: 6px 0; font-weight: 600; font-size: 14px; }
 details.grp[open] > summary { margin-bottom: 10px; }
 .pick { display: flex; flex-direction: column; gap: 6px; }
 small.cue { color: var(--text-muted); word-break: break-all; }
+
+/* Native controls (the date field and its calendar popup) follow the active theme,
+   so the text and the calendar icon stay legible in dark and AMOLED. */
+:root { color-scheme: light; }
+@media (prefers-color-scheme: dark) { html[data-theme="system"] { color-scheme: dark; } }
+html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
+
+/* Trust > security patch: preset buttons over a calendar field. */
+.pick.datepick { gap: 9px; }
+.pick.datepick .actions { margin-top: 0; }
+.pick.datepick input[type=date] { width: 100%; min-height: 40px; }
+.pick.datepick input[type=date]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .7; }
+.pick.datepick input[type=date]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+/* when a preset (auto / latest / 5th) is active the field shows the resolved date
+   as a read-only preview: dashed, muted, clearly not the one you type into. */
+.pick.datepick input[type=date]:disabled {
+  border-style: dashed; background: transparent; cursor: default; opacity: 1;
+  color: var(--text-muted); -webkit-text-fill-color: var(--text-muted);
+}
 .list-actions { margin: 0 0 10px; }
 .small-label { font-size: 12px; margin: 10px 0 6px; }
 .seg .btn.primary { font-weight: 700; }
@@ -344,6 +363,10 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .sb-warn .btn:disabled { opacity: 0.45; }
 .sb-import .sb-locked { opacity: 0.4; cursor: default; }
 .sb-warn.warn .sb-warn-ack input { accent-color: var(--warn); }
+/* a plain confirmation (AOSP tab): no warning colour */
+.sb-warn-ack.plain { font-weight: 500; }
+.sb-warn-ack.plain input { accent-color: var(--accent); }
+.setting-row small.warn-text { color: var(--warn); }
 
 /* Background loading: a small rotating icon at the bottom right, and a short "checking" row inside a card */
 .bg-spin { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent, var(--text)); animation: boot-spin .8s linear infinite; z-index: 50; pointer-events: none; display: none; background: var(--surface, transparent); }
@@ -451,3 +474,6 @@ small.cue { color: var(--text-muted); word-break: break-all; }
 .hero-kb { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
 .hero-kb-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .hero-kb-lbl { font-size: 12px; color: var(--text-muted); }
+/* AOSP keybox tab: short lists that are only as tall as what is in them */
+.app-list.aosp-list { height: auto; min-height: 0; max-height: none; overflow: visible; margin: 8px 0; }
+.app-list.aosp-list:empty { display: none; }

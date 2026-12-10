@@ -74,14 +74,4 @@ rkp; touch -d @1700000000 "$RKPD/last.log"; err_expect "no marker, log from an e
 OMK_TEST_BTIME=1; export OMK_TEST_BTIME
 rkp; echo "Zygisk backend missing; install ReZygisk" > "$RKPD/last.log"; err_expect "no Zygisk" zygisk
 rkp; touch "$RKPD/disable"; rm -f "$RKPD/last.log"; mfr_expect "switched off is never an error" disabled v0.4.0
-# --- StrongBox hide companion (sbhide_ks2) ---
-sbh_expect() { m=$(field SBHIDE_STATE); v=$(field SBHIDE_VERSION); if [ "$m" = "$2" ] && [ "$v" = "$3" ]; then echo "ok   sbhide: $1 -> $m $v"; else echo "FAIL sbhide $1: got $m $v, wanted $2 $3"; fail=1; fi; }
-mk; sbh_expect "not installed" missing ""
-sbh() { mk; SBHD="$T/adb/modules/sbhide_ks2"; mkdir -p "$SBHD"; printf 'version=v0.1.0\nupdateJson=%s\n' "${1:-https://raw.githubusercontent.com/Najip/StrongBox-Hider/main/update.json}" > "$SBHD/module.prop"; }
-sbh; sbh_expect "installed" installed v0.1.0
-sbh; touch "$SBHD/disable"; sbh_expect "switched off" disabled v0.1.0
-sbh; touch "$SBHD/remove"; sbh_expect "scheduled for removal" missing ""
-sbh; mkdir -p "$T/adb/modules_update/sbhide_ks2"; echo "version=v0.2.0" > "$T/adb/modules_update/sbhide_ks2/module.prop"; sbh_expect "just installed" pending v0.2.0
-sbh "https://example.com/u.json"; m=$(field SBHIDE_STATE); e=$(field SBHIDE_ERROR); if [ "$m" = error ] && [ "$e" = fork ]; then echo "ok   sbhide error: another update source -> fork"; else echo "FAIL sbhide fork: got $m/$e"; fail=1; fi
-
 exit $fail

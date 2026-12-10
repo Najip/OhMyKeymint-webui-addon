@@ -9,7 +9,7 @@ OMK reads `/data/misc/keystore/omk/keybox.xml` (TEE) and optionally `/data/misc/
 Keyboxes are first saved to a library in `/data/adb/omk_control/keyboxes/`, then applied. This is the same idea as TEESimulator: pick from a list instead of typing into a field.
 
 - **Every import replaces the TEE keybox right away** (file, link, saved source, repository page, AOSP, pasted text): the keybox is saved to the library and applied in one step. One that is expired, incomplete or unreadable is only saved, with a message saying why; the **Use for TEE** button can still apply it.
-- The **Import:** buttons are stacked top to bottom, each with an icon: **From Repo** (with the word *Recommended* beside it), **From File** and **From AOSP**. Below them: saved sources, a link, and pasted text.
+- The **Import:** buttons are stacked top to bottom, each with an icon: **From Repo** (with the word *Recommended* beside it) **From File** and **From AOSP**. Below them: saved sources, a link, and pasted text.
 - **From File** opens the addon's own file picker, not Android's. Android's picker goes by the type the phone stored for a file, so a `keybox.xml` saved by Telegram or a browser as a generic file is greyed out there. Ours lists the shared storage itself (what a file manager shows without root, nothing else):
   - It opens in the folder you used last, the first time in **Download**. Buttons at the top jump to Download, Documents, Telegram and WhatsApp when those folders exist.
   - It shows folders and `.xml` files; a file that really holds a keybox has a **keybox** mark, a file changed in the last day a **new** mark. **All files** also shows files without `.xml` and hidden files.

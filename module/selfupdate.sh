@@ -178,6 +178,9 @@ case "$1" in
   remove)  [ -d "$LIVE" ] && : > "$LIVE/remove" && echo "UPD_RESULT=ok" || echo "UPD_RESULT=failed" ;;
   keep)    rm -f "$LIVE/remove"; echo "UPD_RESULT=ok" ;;
   tools)   dl_tools ;;
+  # A generic download helper: the same downloader chain and checksum tool. The caller checks the address and the file.
+  dl)      if dl_get "$2" "$3"; then echo "UPD_RESULT=ok"; else echo "UPD_DETAIL=$DL_ERR"; echo "UPD_RESULT=nodownload"; fi ;;
+  sha)     sha_of "$2" ;;
   *)       echo "usage: selfupdate.sh fetch <url> | install [zip] | remove | keep" ;;
 esac
 exit 0

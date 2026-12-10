@@ -152,7 +152,6 @@ jobs:
           sh tests/omk_guard.test.sh
           sh tests/keepkeys.test.sh
           sh tests/filepick.test.sh
-          sh tests/strongbox.test.sh
 
       - name: Build downloader (module/bin/dl.jar)
         run: |

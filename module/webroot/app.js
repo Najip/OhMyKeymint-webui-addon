@@ -35,9 +35,6 @@
   // Apps the user switched off here: the new-app monitor does not switch them on again when they are reinstalled.
   const AUTO_SKIP = HOME + '/auto_skip.list';
   const SB_ACK = HOME + '/strongbox_ack';
-  // Hide StrongBox risk popup: confirmed once (I understand + a harder sum), then this file is written and the popup
-  // is not shown again. Separate from SB_ACK above, which is the StrongBox keybox warning.
-  const SBHIDE_ACK = HOME + '/strongbox_hide_ack';
   // Canary and pre-release builds open with a red "experimental build" popup. Once it is confirmed (I understand plus a
   // small sum) this file is written (it holds the version it was confirmed on) and the popup is not shown again.
   const EXP_ACK = HOME + '/experimental_ack';
@@ -53,14 +50,6 @@
   const USER_URL = 'https://github.com/Najip';
   const OMK_RELEASES = UPSTREAM_URL + '/releases/latest';
   const MFR_URL = 'https://github.com/Najip/RKP-Mfr-Auto-Match';
-  const SB_REPO = 'https://github.com/Najip/StrongBox-Hider';
-  // Hide StrongBox is gated as "coming soon" until the activation server is set up. It is unlocked on a device only
-  // by a signature from the private owner module (ed25519): the module signs this device's id, this reads the token
-  // and verifies it against the built-in public key. Touching a file does nothing without a valid signature.
-  const SB_SOON = true;
-  const SB_PUBKEY = '83Z+fc80wsZyQ3w3oC+x4BgJVf4+JMxRL/Be3yJi8G0=';
-  const SB_SIG_FILE = HOME + '/sb_unlock_sig';
-  const SB_DEVID_CMD = "(settings get secure android_id 2>/dev/null; getprop ro.serialno 2>/dev/null) | tr -d ' \\t\\r\\n'";
   const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
   const state = { loading: { tee: true, pif: true }, selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
@@ -70,7 +59,6 @@
   const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
-  const STRONGBOX_SH = '/data/adb/modules/omk_control/strongbox.sh';
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
 
   // ---------- shell bridge ----------
@@ -240,7 +228,11 @@
     'HC-07': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid',
     'HC-08': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#can-i-use-omk-with-other-root-or-keystore-modules',
     'KBX-02': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#what-makes-a-keybox-valid',
-    'KBX-05': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#why-does-a-detector-say-that-the-certificate-is-expired-or-revoked'
+    'KBX-05': 'https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#why-does-a-detector-say-that-the-certificate-is-expired-or-revoked',
+    // AOSP tab (test branch): its codes are explained in the branch's own page
+    'ENG-01': REPO_URL + '/blob/feat/aosp-app-scope/docs/aosp-app-scope.md#when-it-does-not-work',
+    'ENG-02': REPO_URL + '/blob/feat/aosp-app-scope/docs/aosp-app-scope.md#when-it-does-not-work',
+    'ENG-03': REPO_URL + '/blob/feat/aosp-app-scope/docs/aosp-app-scope.md#when-it-does-not-work'
   };
   const helpUrl = (code) => HELP_EXT[code] || (REPO_URL + '/blob/main/docs/' + (I.getLang() === 'zh' ? 'zh-CN/' : '') + 'troubleshooting.md#' + String(code || '').toLowerCase());
   document.getElementById('toast').addEventListener('click', () => { if (toastCode) openExternal(helpUrl(toastCode)); });
@@ -427,9 +419,11 @@
   // OMK restarts a daemon when /data/adb/omk/restart.<keymint|injector|all> appears (its README). The property is kept
   // for older OMK versions only: it used to come first, and as setting a property never fails, the file was never made.
   // Play Store and the Play Integrity process are restarted too, so the next check does not use an older answer.
+  // Play Store and the Play services process that attests: closed so they ask the engine again.
+  const PLAY_KICK = 'am force-stop com.android.vending >/dev/null 2>&1; ' +
+    'killall com.google.android.gms.unstable >/dev/null 2>&1 || pkill -f com.google.android.gms.unstable >/dev/null 2>&1; true';
   const restartCmd = (which) => 'mkdir -p /data/adb/omk && touch /data/adb/omk/restart.' + which + '; rc=$?; ' +
-    'resetprop persist.sys.omk.restart.' + which + ' 1 >/dev/null 2>&1; am force-stop com.android.vending >/dev/null 2>&1; ' +
-    'killall com.google.android.gms.unstable >/dev/null 2>&1 || pkill -f com.google.android.gms.unstable >/dev/null 2>&1; (exit $rc)';
+    'resetprop persist.sys.omk.restart.' + which + ' 1 >/dev/null 2>&1; ' + PLAY_KICK + '; (exit $rc)';
   async function restart(which, quiet) {
     const r = await sh(restartCmd(which));
     if (!quiet || !r.ok) toast(r.ok ? t('toast.restartRequested', { which }) : t('toast.restartFailed', { err: errOf(r) }), !r.ok);
@@ -522,6 +516,33 @@
         sync();
         ctrl = h('div', { class: 'pick' }, sel, inp);
         getVal = () => (sel.value === '__custom' ? inp.value.trim() : sel.value);
+        wrapper = 'div';
+      } else if (d.type === 'datepick') {
+        // Four push-buttons + a calendar for a patch-level date. auto/latest keep OMK's keywords; "5th" pins the 5th of
+        // this month as a literal YYYY-MM-DD (OMK stores these as strings); custom is any calendar date. Picking a date
+        // selects custom. getVal returns exactly what the plain picker would, so the save/validate path is unchanged.
+        cur = T.get(text, d.section, d.key);
+        const initial = cur === null ? d.defaultVal : cur;
+        const fifth = latestDate();
+        const autoPrev = d.autoProp ? String(state.props[d.autoProp] || '') : '';
+        const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s));
+        const dateInp = h('input', { type: 'date', class: 'pick-input', 'aria-label': t('pick.custom') });
+        cueEl = h('small', { class: 'cue' });
+        let mode = isDate(initial) ? (initial === fifth ? 'fifth' : 'custom') : (initial === 'latest' ? 'latest' : 'auto');
+        if (mode === 'custom') dateInp.value = initial;
+        const modes = [['auto', 'pick.auto'], ['latest', 'pick.latest'], ['fifth', 'pick.fifth'], ['custom', 'pick.custom']];
+        const btns = modes.map(([, k]) => h('button', { type: 'button', class: 'btn small' }, t(k)));
+        const sync = () => {
+          btns.forEach((b, i) => b.classList.toggle('primary', modes[i][0] === mode));
+          if (mode === 'custom') { dateInp.disabled = false; }
+          else { dateInp.disabled = true; const prev = mode === 'auto' ? autoPrev : fifth; dateInp.value = isDate(prev) ? prev : ''; }
+          cueEl.textContent = cueFor(d, mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : (dateInp.value || fifth));
+        };
+        modes.forEach(([m], i) => btns[i].addEventListener('click', () => { mode = m; if (m === 'custom' && !dateInp.value) dateInp.value = fifth; sync(); }));
+        dateInp.addEventListener('change', () => { mode = 'custom'; sync(); });
+        sync();
+        ctrl = h('div', { class: 'pick datepick' }, h('div', { class: 'actions' }, ...btns), dateInp);
+        getVal = () => (mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : mode === 'fifth' ? fifth : dateInp.value.trim());
         wrapper = 'div';
       } else {
         cur = T.get(text, d.section, d.key);
@@ -653,14 +674,14 @@
     { heading: 'trust.grp.version' },
     cfgDef('trust', 'os_version', { type: 'pick', picks: ['auto'], numeric: true, defaultVal: 'auto', placeholder: '15', labelKey: 'field.osVersion', hintKey: 'hint.osVersion',
       validate: osOk, cues: { auto: { key: 'cue.osAuto', fn: osMajor } } }),
-    cfgDef('trust', 'security_patch', { type: 'pick', picks: ['auto', 'latest'], defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.securityPatch', hintKey: 'hint.securityPatch',
+    cfgDef('trust', 'security_patch', { type: 'datepick', autoProp: 'ro.build.version.security_patch', defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.securityPatch', hintKey: 'hint.securityPatch',
       validate: patchOk, cues: patchCues({ key: 'cue.spAuto', prop: 'ro.build.version.security_patch' }) }),
     { heading: 'trust.grp.levels', fold: true },
-    cfgDef('trust', 'os_patchlevel', { type: 'pick', picks: ['auto', 'latest'], defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.osPatch', validate: patchOk,
+    cfgDef('trust', 'os_patchlevel', { type: 'datepick', defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.osPatch', validate: patchOk,
       cues: patchCues({ key: 'cue.osPatchAuto' }) }),
-    cfgDef('trust', 'vendor_patchlevel', { type: 'pick', picks: ['auto', 'latest'], defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.vendorPatch', validate: patchOk,
+    cfgDef('trust', 'vendor_patchlevel', { type: 'datepick', autoProp: 'ro.vendor.build.security_patch', defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.vendorPatch', validate: patchOk,
       cues: patchCues({ key: 'cue.vendorAuto', prop: 'ro.vendor.build.security_patch' }) }),
-    cfgDef('trust', 'boot_patchlevel', { type: 'pick', picks: ['auto', 'latest'], defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.bootPatch', validate: bootPatchOk,
+    cfgDef('trust', 'boot_patchlevel', { type: 'datepick', autoProp: 'ro.vendor.boot_security_patch', defaultVal: 'auto', placeholder: 'YYYY-MM-DD', labelKey: 'field.bootPatch', validate: bootPatchOk,
       cues: patchCues({ key: 'cue.bootAuto', prop: 'ro.vendor.boot_security_patch' }) }),
     { heading: 'trust.grp.boot' },
     cfgDef('trust', 'vb_key', { type: 'pick', picks: ['auto', 'random'], defaultVal: 'auto', placeholder: '64 hex', labelKey: 'field.vbKey', hintKey: 'hint.vb', validate: vbOk,
@@ -1067,7 +1088,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
     const actions = h('div', { class: 'actions' });
     if (st === 'missing') {
-      actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(OMK_RELEASES) }, t('omk.install')));
+      actions.appendChild(h('button', { class: 'btn primary', onclick: () => installOmkLatest() }, t('omk.install')));
     }
     if (st === 'restart') actions.appendChild(confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); }));
     if (state.latest && state.latest.newer && state.latest.zip && !(selfUi.kind === 'omk' && selfUi.updated)) {
@@ -1145,6 +1166,33 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (quiet) { if (newer) softRender(); return; }
     render();
     toast(newer ? t('omk.update.newer', { tag }) : t('omk.update.current'));
+  }
+
+  // Install the original Oh My Keymint from the Main tab (shown when none is present). Same source and same installer
+  // as "check updates": the zip comes from OMK's own update.json (one canonical pointer, no GitHub login, so it does not
+  // hit the empty/rate-limited releases API nor its per-ABI asset list), and installSelfUpdate downloads it with the
+  // module's own downloader (bin/dl.jar) and hands it to the root manager. OMK's native service starts at the next boot.
+  async function installOmkLatest() {
+    if (selfUi.busy) return;
+    toast(t('omk.checking'));
+    let u;
+    try {
+      const r = await fetch(OMK_UPDATE_JSON + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      u = await r.json();
+    } catch (e) { toastErr('UPD-08', t('omk.checkFailed')); return; }
+    const tag = String(u.version || '');
+    const zip = String(u.zipUrl || '').startsWith(OMK_DL) && /\.zip$/i.test(u.zipUrl) ? String(u.zipUrl) : '';
+    if (!tag || !zip) { toast(t('upd.noFull'), true); return; }
+    // Size and SHA-256 from the GitHub release when it answers: the bar is then exact and the download is verified.
+    // Neither is required — installSelfUpdate still checks the zip's own module.prop (id, author, update link).
+    let size = 0, sha = '';
+    try {
+      const rel = await ghJson('https://api.github.com/repos/qwq233/OhMyKeymint/releases/tags/' + encodeURIComponent(tag));
+      const a = (rel.assets || []).find((x) => x.browser_download_url === zip);
+      if (a) { size = a.size || 0; sha = /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest : ''; }
+    } catch (e) { /* checksum skipped; authenticity is still checked from the zip itself */ }
+    installSelfUpdate({ tag, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer: true }, 'omk', true);
   }
 
   // This addon's own update check (Settings). Three channels, all looked up in one press (two GitHub requests, no login):
@@ -1650,7 +1698,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Notes and buttons of the window, for the state the update is in (nothing while it runs: it cannot be stopped midway).
   function renderUpdWin() {
-    updWin.title.textContent = selfUi.kind === 'omk' ? t('omk.updTitle') : t('upd.title');
+    updWin.title.textContent = selfUi.kind === 'omk' ? t(selfUi.fresh ? 'omk.instTitle' : 'omk.updTitle') : t('upd.title');
     updWin.notes.textContent = ''; updWin.actions.textContent = '';
     const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t('btn.close'));
     if (selfUi.busy) return;
@@ -1658,6 +1706,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (selfUi.apply === 'reboot') {
         updWin.notes.appendChild(h('p', { class: 'note warn' }, t(selfUi.kind === 'omk' ? 'omk.rebootNote' : 'prog.rebootNote')));
         updWin.actions.appendChild(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+        // Oh My Keymint only starts at the next boot, but its files are in place now: reopening the WebUI re-reads its
+        // state (the greyed-out controls come back), so offer a reload beside the reboot.
+        if (selfUi.kind === 'omk') updWin.actions.appendChild(h('button', { class: 'btn', onclick: () => location.reload() }, t('self.reloadBtn')));
         updWin.actions.appendChild(closeBtn());
       } else if (selfUi.count > 0) {
         updWin.actions.appendChild(h('button', { class: 'btn primary', onclick: () => { closeManager(); } }, t('self.closeNow')));
@@ -1810,13 +1861,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
   // kind: 'self' (this addon) or 'omk' (Oh My Keymint itself: same window, its own zip and checks, always ends in a reboot).
-  async function installSelfUpdate(sl, kind) {
+  async function installSelfUpdate(sl, kind, fresh) {
     if (selfUi.busy) return;
     kind = kind === 'omk' ? 'omk' : 'self';
     const ZIP = kind === 'omk' ? '/data/local/tmp/omk_original_update.zip' : ZIP_FILE;
     const CMD = kind === 'omk' ? 'omk-' : '';
     stopClose(); stopRetryTimer();
     selfUi.busy = true; selfUi.kind = kind; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false; selfUi.lastSl = sl;
+    selfUi.fresh = kind === 'omk' && fresh === true;   // a first install, not an update: changes only the wording shown
     let cliPrefix = '';
     progCli(''); progShow(true); progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run', true);
     renderUpdWin(); updWinOpen(true);
@@ -1894,7 +1946,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       await sh('rm -f /data/adb/omk_control/' + (kind === 'omk' ? 'update.note' : 'self_update.note') + '; sh /data/adb/modules/omk_control/status.sh');
       selfUi.updated = sl.tag;
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
-      progSet(t(selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot', { tag: sl.tag }), 100, 'ok');
+      progSet(t(selfUi.kind === 'omk' ? 'omk.progDone' : (selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot'), { tag: sl.tag }), 100, 'ok');
       await progWait();   // let the bar reach 100 % before anything else
       if (kind === 'omk') toast(t('omk.doneReboot', { tag: sl.tag }), false, 9000);
       else if (selfUi.apply === 'reboot') toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
@@ -1987,10 +2039,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Refresh. Fixes only switch modules on or off with the manager's own toggle (never Oh My Keymint off, nothing deleted);
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
-  const HC_N = 12;
+  const HC_N = 13;
   // The StrongBox keybox row (place 5) is only drawn when there is a StrongBox keybox: healthcheck.sh answers
   // "sb.none" for that place otherwise, and nothing is shown, counted or reported for it.
-  const hcHidden = (r, i) => i === 4 && (!r || r.key === 'sb.none');
+  // The same for the AOSP app scope row (place 13): only when apps are listed ("aos.none" otherwise).
+  const hcHidden = (r, i) => (i === 4 && (!r || r.key === 'sb.none')) || (i === 12 && (!r || r.key === 'aos.none'));
   const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
@@ -3223,6 +3276,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return h('div', { class: 'import-stack' },
         impBtn('repo', t('keybox.impRepo'), go(() => openRepo(slot)), t('keybox.impRecommended')),
         impBtn('file', t('keybox.impFile'), go(pick)),
+        // always here; the AOSP keybox tab, when it is shown, offers the same import as "for every app"
         impBtn('aosp', t('keybox.impAosp'), go(async () => {
           let text = '';
           try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
@@ -3309,7 +3363,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(sbWarnCard(sbGate));
     wrap.appendChild(sbCard);
 
-    bg(loadLib());
+    // "Use the AOSP keybox for every app" (AOSP tab): the import the "From AOSP" button did here before
+    bg(loadLib().then(async () => {
+      if (!aospAllAsked) return;
+      aospAllAsked = false;
+      let text = '';
+      try { text = atob(window.OMK_AOSP_B64 || ''); } catch (e) { text = ''; }
+      if (!text) { toastErr('KBX-02', t('keybox.badXml')); return; }
+      await importTo('tee', text, 'aosp');
+    }));
     bg(loadSources());
     return wrap;
   }
@@ -3538,197 +3600,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', {}, top, h('div', { class: 'soon' }, preview, label));
   }
 
-  // ---------- Hide StrongBox (keystore2 companion) ----------
-  // The hiding is done by a separate companion module (sbhide_ks2). This tab stores the chosen apps and keeps the
-  // companion's scope in step (module/strongbox.sh). Turning it on the first time needs a risk popup with a harder
-  // sum, so it is not switched on by accident.
-  function sbRiskGate(onOk) {
-    const box = h('div', { class: 'upd-win exp-win', role: 'alertdialog', 'aria-modal': 'true' });
-    const overlay = h('div', { class: 'upd-overlay' }, box);
-    const dim = (on) => document.querySelectorAll('body > .top, body > .container').forEach((el) => {
-      el.classList.toggle('upd-dim', on); if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
-    });
-    const close = () => { overlay.remove(); dim(false); };
-    // Harder than the experimental-build sum: a two-digit number times a one-digit one.
-    const a = 11 + Math.floor(Math.random() * 18), b = 3 + Math.floor(Math.random() * 7);
-    const op = '×', want = a * b;
-    const cb = h('input', { type: 'checkbox' });
-    const ans = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', class: 'exp-math-in' });
-    const go = h('button', { class: 'btn primary exp-go', disabled: 'disabled' }, t('exp.continue'));
-    const sync = () => { go.disabled = !(cb.checked && parseInt(ans.value.trim(), 10) === want); };
-    cb.addEventListener('change', sync); ans.addEventListener('input', sync);
-    go.addEventListener('click', async () => {
-      if (go.disabled) return;
-      go.disabled = true;
-      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(SBHIDE_ACK), 'strongbox_hide_ack', '[ -f ' + q(SBHIDE_ACK) + ' ]');
-      if (!w.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: w.err })); go.disabled = false; return; }
-      close(); onOk();
-    });
-    box.append(
-      h('div', { class: 'card-title exp-title' }, '⚠️ ' + t('sb.risk.title')),
-      h('p', { class: 'note' }, t('sb.risk.desc')),
-      h('ul', { class: 'exp-list' }, h('li', {}, t('sb.risk.li1')), h('li', {}, t('sb.risk.li2')), h('li', {}, t('sb.risk.li3'))),
-      h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('exp.ack'))),
-      h('label', { class: 'exp-math' }, h('span', {}, t('exp.math', { a, op, b })), ans),
-      h('div', { class: 'actions' }, go));
-    document.body.appendChild(overlay);
-    dim(true);
-  }
-
-  function tabStrongbox() {
-    const wrap = h('div');
-    const statusCard = h('div', { class: 'card keep-active' });
-    const checksCard = h('div', { class: 'card' });
-    const pickerCard = h('div', { class: 'card' });
-    wrap.append(statusCard, checksCard, pickerCard);
-
-    const sb = { companion: '', on: '0', scope: '' };
-    let acked = false;
-    let unlocked = false;
-    let list = [];
-    let baseline = '[]';
-    const dirty = h('span', { class: 'unsaved' });
-    const refreshDirty = () => { dirty.textContent = JSON.stringify(list) === baseline ? '' : t('targets.unsaved'); };
-
-    const renderStatus = () => {
-      statusCard.textContent = '';
-      statusCard.append(h('div', { class: 'card-title' }, t('sb.title')));
-      if (sb.hw === '0') { statusCard.append(h('p', { class: 'note' }, t('sb.noHw'))); return; }
-      statusCard.append(h('p', { class: 'note' }, t('sb.note')));
-      if (SB_SOON && !unlocked) statusCard.append(h('p', { class: 'note' }, '🚧 ' + t('sb.soonNote')));
-      let pill, extra = [];
-      if (sb.companion === 'installed') pill = h('span', { class: 'pill ok' }, '🟢 ' + t('sb.comp.on'));
-      else if (sb.companion === 'disabled') pill = h('span', { class: 'pill warn' }, '⏸️ ' + t('sb.comp.off'));
-      else if (sb.companion === 'pending') pill = h('span', { class: 'pill info' }, '🔄 ' + t('sb.comp.pending'));
-      else { pill = h('span', { class: 'pill warn' }, '🟡 ' + t('sb.comp.absent')); extra.push(h('button', { class: 'btn primary', onclick: () => openExternal(SB_REPO + '/releases') }, t('sb.get'))); }
-      statusCard.append(h('div', { class: 'actions' }, pill, ...extra), h('p', { class: 'setting-desc' }, t('sb.compNote')));
-      if (sb.companion === 'installed' && sb.on === '1') statusCard.append(h('p', { class: 'setting-desc' }, t('sb.activeOn', { n: list.length })));
-    };
-
-    // The four signals Duck cross-checks. Absent/Hidden is good; Present means that source still shows StrongBox.
-    const renderChecks = (out) => {
-      const get = (k) => { const m = new RegExp('^' + k + '=(.*)$', 'm').exec(out || ''); return m ? m[1].trim() : ''; };
-      const rows = [['1', t('sb.chk.pm'), get('SBCHK1')], ['2', t('sb.chk.vintf'), get('SBCHK2')],
-        ['3', t('sb.chk.sm'), get('SBCHK3')], ['4', t('sb.chk.ks2'), get('SBCHK4')]];
-      checksCard.textContent = '';
-      checksCard.append(h('div', { class: 'card-title' }, t('sb.chk.title')));
-      rows.forEach(([n, label, val]) => {
-        const good = val === 'absent' || val === 'hidden';
-        const txt = val === 'present' ? t('sb.chk.present') : val === 'hidden' ? t('sb.chk.hidden') : val === 'absent' ? t('sb.chk.absent') : '—';
-        checksCard.append(h('div', { class: 'actions', style: 'justify-content:space-between;align-items:center;margin:4px 0' },
-          h('span', { class: 'setting-desc', style: 'margin:0' }, n + '. ' + label),
-          h('span', { class: 'pill ' + (good ? 'ok' : 'warn') }, (good ? '🟢 ' : '🔴 ') + txt)));
-      });
-      checksCard.append(h('p', { class: 'setting-desc' }, t('sb.chk.hint')));
-    };
-
-    const countEl = h('span', {}, t('targets.loading'));
-    const searchIn = h('input', { type: 'text', placeholder: t('sb.searchPh'), autocapitalize: 'off', spellcheck: 'false' });
-    const container = h('div', { class: 'app-list' });
-    let search = '';
-    searchIn.addEventListener('input', () => { search = searchIn.value.trim().toLowerCase(); drawPicker(); });
-
-    function drawPicker() {
-      if (appCache === null) { container.textContent = ''; countEl.textContent = t('targets.couldNotList'); return; }
-      const map = new Map();
-      appCache.forEach((a) => { if (a.type === 'user' || list.includes(a.pkg)) map.set(a.pkg, a); });
-      list.forEach((p) => { if (!map.has(p)) map.set(p, { pkg: p, type: 'user', missing: true }); });
-      const items = Array.from(map.values())
-        .filter((a) => !search || a.pkg.toLowerCase().includes(search) || (a.label || '').toLowerCase().includes(search))
-        .sort((a, b) => { const x = list.includes(a.pkg), y = list.includes(b.pkg); if (x !== y) return x ? -1 : 1; return (a.label || a.pkg).localeCompare(b.label || b.pkg); });
-      countEl.textContent = t('targets.count', { n: items.length, e: list.length });
-      container.textContent = '';
-      if (!items.length) { container.appendChild(h('div', { class: 'setting-desc' }, t('targets.noMatch'))); return; }
-      items.forEach((a) => {
-        const cbx = h('input', { type: 'checkbox' });
-        cbx.checked = list.includes(a.pkg);
-        cbx.addEventListener('change', () => {
-          const i = list.indexOf(a.pkg);
-          if (cbx.checked && i < 0) list.push(a.pkg);
-          if (!cbx.checked && i >= 0) list.splice(i, 1);
-          refreshDirty();
-          countEl.textContent = t('targets.count', { n: items.length, e: list.length });
-        });
-        const badges = [];
-        if (a.missing) badges.push(h('span', { class: 'pill warn' }, t('targets.notInstalled')));
-        container.appendChild(h('div', { class: 'app-item' }, appIcon(a),
-          h('div', { class: 'info' }, a.label && a.label !== a.pkg ? h('div', { class: 'app-name' }, a.label) : null,
-            h('div', { class: a.label && a.label !== a.pkg ? 'app-pkg app-sub' : 'app-pkg' }, a.pkg),
-            badges.length ? h('div', { class: 'badges' }, ...badges) : null),
-          h('label', { class: 'switch' }, cbx, h('span', { class: 'slider' }))));
-      });
-    }
-
-    const parseStatus = (out) => {
-      const get = (k) => { const m = new RegExp('^' + k + '=(.*)$', 'm').exec(out || ''); return m ? m[1].trim() : ''; };
-      sb.companion = get('SB_COMPANION'); sb.on = get('SB_ON'); sb.scope = get('SB_SCOPE'); sb.hw = get('SB_HW');
-      const tgt = get('SB_TARGETS');
-      list = tgt ? tgt.split(',').filter(Boolean) : [];
-      baseline = JSON.stringify(list);
-    };
-
-    const doSave = async () => {
-      const r = await sh('sh ' + q(STRONGBOX_SH) + ' set ' + q(list.join(',')));
-      if (!r.ok) { toastErr('SB-01', t('toast.writeFailed', { err: r.err || '?' })); return; }
-      parseStatus(r.out);
-      renderStatus();
-      refreshDirty();
-      toast(t('sb.saved'));
-    };
-
-    const saveBtn = h('button', { class: 'btn primary', onclick: () => {
-      if (SB_SOON && !unlocked) { toast(t('sb.soon')); return; }
-      if (list.length && !acked) { sbRiskGate(() => { acked = true; doSave(); }); return; }
-      doSave();
-    } }, t('targets.save'));
-
-    const renderPicker = () => {
-      pickerCard.textContent = '';
-      pickerCard.append(
-        h('div', { class: 'card-title' }, t('sb.pick')),
-        h('div', { class: 'setting-desc', style: 'margin:-4px 0 8px' }, t('sb.pickDesc')),
-        searchIn,
-        h('div', { class: 'setting-desc', style: 'margin:6px 0' }, countEl),
-        container,
-        h('div', { class: 'actions' }, saveBtn, dirty));
-    };
-
-    // Unlock comes only from a valid signature written by the private owner module (ed25519, bound to this device id).
-    const b64bytes = (s) => { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
-    const verifyUnlock = async () => {
-      try {
-        if (typeof nacl === 'undefined' || !nacl.sign) return false;
-        const sig = (await sh('cat ' + q(SB_SIG_FILE) + ' 2>/dev/null')).out.trim();
-        if (!sig) return false;
-        const dev = (await sh(SB_DEVID_CMD)).out.trim();
-        if (!dev) return false;
-        const msg = new TextEncoder().encode('sbhide-unlock:' + dev);
-        return nacl.sign.detached.verify(msg, b64bytes(sig), b64bytes(SB_PUBKEY));
-      } catch (e) { return false; }
-    };
-
-    const load = async () => {
-      const r = await sh('sh ' + q(STRONGBOX_SH) + ' status 2>/dev/null; [ -f ' + q(SBHIDE_ACK) + ' ] && echo ACKED=1');
-      acked = /^ACKED=1$/m.test(r.out || '');
-      unlocked = await verifyUnlock();
-      parseStatus(r.out);
-      renderStatus();
-      // Nothing to hide on a device without StrongBox: keep the tab, but show a note and no picker (method 2).
-      if (sb.hw === '0') { checksCard.textContent = ''; pickerCard.textContent = ''; pickerCard.append(h('p', { class: 'setting-desc' }, t('sb.noHw'))); return; }
-      renderChecks((await sh('sh ' + q(STRONGBOX_SH) + ' checks 2>/dev/null')).out);
-      renderPicker();
-      await loadApps();
-      drawPicker();
-    };
-
-    renderStatus();
-    load();
-    return wrap;
-  }
-
   // ---------- shell ----------
   const TABS = [
-    ['main', tabMain], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['strongbox', tabStrongbox], ['trust', tabTrust], ['device', tabDevice],
+    ['main', tabMain], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
     ['filter', tabFilter], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
   ];
   let active = 'main';
@@ -3771,7 +3645,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // Locked until OMK has started once (just installed, reboot pending) or while it is not installed:
     // everything that edits OMK is greyed out and inert. The status cards and Settings stay usable.
     const lockedByConflict = !isLocked() && conflictLocked();
-    if ((isLocked() || lockedByConflict) && active !== 'settings' && active !== 'integrity' && active !== 'health' && active !== 'strongbox') {
+    if ((isLocked() || lockedByConflict) && active !== 'settings' && active !== 'integrity' && active !== 'health') {
       if (content.classList.contains('card')) greyOut(content);
       else Array.from(content.children).forEach((ch) => { if (!ch.classList.contains('keep-active')) greyOut(ch); });
       if (active !== 'main' && lockedByConflict) {
