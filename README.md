@@ -1,3 +1,21 @@
+> [!CAUTION]
+> ## ⚠️ ARCHIVED — DO NOT USE THIS BRANCH
+>
+> This is a frozen snapshot of an abandoned experiment: a **global** "Hide
+> StrongBox" that applied **device-wide**. It is kept for history only.
+>
+> **Why not to use it:** hiding StrongBox globally strips the hardware root of
+> trust from the **whole device**, not just the apps you choose. Play Integrity
+> drops to **BASIC** and hardware attestation breaks for **every** app (banking,
+> wallets, and so on) — not what anyone wants. It was replaced by a safer
+> **per-app** method, kept as a separate project, that leaves the StrongBox HAL
+> up system-wide so Play Integrity stays `DEVICE`.
+>
+> **Do not install or build from this branch.** The ordinary addon — with no
+> StrongBox feature at all — lives on [`main`](../../tree/main).
+
+---
+
 # OhMyKeymint-webui-addon
 
 **English** | [简体中文](README.zh-CN.md)
