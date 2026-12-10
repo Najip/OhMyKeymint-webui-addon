@@ -804,7 +804,31 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     let baseline = JSON.stringify(list);
 
     const unsaved = h('span', { class: 'unsaved' });
+    const spin = h('span', { class: 'mini-spin', style: 'display:none', 'aria-label': 'saving' });
     const refreshDirty = () => { unsaved.textContent = JSON.stringify(list) === baseline ? '' : t('targets.unsaved'); };
+
+    // A change here saves itself: a toggle, a typed package or a bulk action writes injector.toml on its own, so
+    // there is no separate step to miss. Quick repeated changes are folded into one write (a short settle delay);
+    // while a write runs the whole scope is greyed and takes no input, so a half-applied list is never seen or
+    // written over. A change that lands while a write is in flight queues one more write after it.
+    let committing = false, pendingCommit = false, commitTimer = null;
+    const busyEls = [];
+    // hard = a big one-shot change (Select all / Deselect unnecessary): grey the scope and block input while it
+    // writes. A single toggle runs soft (no block) so you can keep tapping; the settle delay then saves only the
+    // final on/off state of each app. spin shows for both.
+    const setBusy = (on, hard) => { spin.style.display = on ? '' : 'none'; busyEls.forEach((el) => el.classList.toggle('greyed', !!(on && hard))); };
+    const scheduleCommit = () => { clearTimeout(commitTimer); commitTimer = setTimeout(() => runCommit(false), 450); };
+    const markChanged = () => { refreshDirty(); scheduleCommit(); };
+    const commitNow = (hard) => { refreshDirty(); clearTimeout(commitTimer); runCommit(hard); };
+    async function runCommit(hard) {
+      if (committing) { pendingCommit = true; return; }
+      if (JSON.stringify(list) === baseline) return;
+      committing = true; setBusy(true, hard);
+      try { await commit(); } finally {
+        committing = false; setBusy(false, hard);
+        if (pendingCommit) { pendingCommit = false; scheduleCommit(); }
+      }
+    }
 
     const input = h('input', { type: 'text', placeholder: 'com.example.app', autocapitalize: 'off', spellcheck: 'false' });
     const countEl = h('span', {}, t('targets.loading'));
@@ -814,7 +838,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       p = p.trim();
       if (!T.PKG_RE.test(p)) { toast(t('toast.invalidPkg'), true); return; }
       if (list.includes(p)) { toast(t('toast.alreadyInList')); return; }
-      list.push(p); refreshDirty(); draw();
+      list.push(p); markChanged(); draw();
     };
 
     let shown = [];
@@ -845,7 +869,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           const i = list.indexOf(a.pkg);
           if (cb.checked && i < 0) list.push(a.pkg);
           if (!cb.checked && i >= 0) list.splice(i, 1);
-          refreshDirty();
+          markChanged();
           countEl.textContent = t('targets.count', { n: items.length, e: list.length });
         });
         const badges = [];
@@ -881,13 +905,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     });
     syncClose();
 
-    const save = h('button', { class: 'btn primary', onclick: async () => {
-      // The new-app monitor may have added apps since this tab was opened: read the file again and
-      // keep what it added (anything in the file now that was not there when we loaded it).
+    // Writes the current list into injector.toml's scoop, then lines up the routing-changed apps to close and keeps
+    // the new-app monitor's skip list in step. Driven by the auto-save above, never a button. The monitor may have
+    // added apps since the tab opened, so the file is re-read first and anything it added is kept (extra).
+    async function commit() {
       let base = state.inj;
       const fresh = await readFile(INJ);
       let extra = 0;
-      // what the file holds right now: the apps whose routing this save changes are the difference to it
       let before = JSON.parse(baseline);
       if (fresh.ok) {
         before = T.getArray(fresh.text, '', 'scoop') || [];
@@ -899,17 +923,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const r = await writeFile(INJ, next);
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
       state.inj = next;
-      before.concat(list).forEach((p) => {
-        if (before.includes(p) !== list.includes(p) && T.PKG_RE.test(p) && !NO_CLOSE.includes(p) && !MANAGER_PKGS.includes(p)) pendingClose.add(p);
-      });
-      syncClose();
-      // remember what was switched off (and forget what was switched on again) for the new-app monitor
+      // Apps whose routing just flipped (added or removed) - managers, this WebUI's host and core Android excluded.
+      const changed = before.concat(list).filter((p, i, a) => a.indexOf(p) === i && before.includes(p) !== list.includes(p)
+        && T.PKG_RE.test(p) && !NO_CLOSE.includes(p) && !MANAGER_PKGS.includes(p));
       const off = before.filter((p) => !list.includes(p) && T.PKG_RE.test(p));
       const on = list.filter((p) => !before.includes(p));
       if (off.length || on.length) {
         const cur = (await sh('cat ' + q(AUTO_SKIP) + ' 2>/dev/null')).out.split('\n').map((x) => x.trim()).filter((x) => T.PKG_RE.test(x));
         const skip = Array.from(new Set(cur.concat(off))).filter((p) => !on.includes(p));
-        // the new-app monitor reads this list: if it is not saved, it can put the apps switched off here back in
         const want = skip.join('\n');
         const w = await confirmed(await sh(skip.length ? "printf '%s\\n' " + skip.map(q).join(' ') + ' > ' + q(AUTO_SKIP) : 'rm -f ' + q(AUTO_SKIP)),
           'auto_skip', async () => (skip.length ? fileIs(AUTO_SKIP, want) : /^@@GONE@@$/m.test((await sh('[ ! -f ' + q(AUTO_SKIP) + ' ] && echo @@GONE@@')).out || '')));
@@ -918,10 +939,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       baseline = JSON.stringify(list);
       refreshDirty();
       if (extra) draw();
-      toast(t('toast.targetsSaved') + (extra ? ' ' + t('targets.keptAuto', { n: extra }) : ''));
-    } }, t('targets.save'));
+      // Make the new routing take hold now: stop each changed app and drop its cache (cache only, never data, so
+      // logins and settings stay), then restart keymint once so OMK rereads the scope. A toast says what it did.
+      if (changed.length) {
+        const act = changed.map((p) => p === 'com.google.android.gms'
+          ? 'killall com.google.android.gms.unstable 2>/dev/null || pkill -f com.google.android.gms.unstable 2>/dev/null; true'
+          : 'am force-stop ' + q(p) + ' 2>/dev/null; rm -rf ' + q('/data/data/' + p + '/cache') + '/* ' + q('/data/data/' + p + '/code_cache') + '/* 2>/dev/null; true');
+        await sh(act.join('; '));
+        const a0 = changed.length === 1 && appCache ? appCache.find((x) => x.pkg === changed[0]) : null;
+        const who = changed.length === 1 ? (a0 && a0.label ? a0.label : changed[0]) : t('targets.appsN', { n: changed.length });
+        if (await restart('keymint', true)) toast(t('targets.applied', { who }));
+      }
+    }
 
-    wrap.appendChild(h('div', { class: 'card' },
+    const cardManual = h('div', { class: 'card' },
       h('p', { class: 'note' }, t('targets.note') + (stored === null ? ' ' + t('targets.noList') : '')),
       h('div', { class: 'card-title' }, t('targets.manual')),
       h('div', { class: 'setting-desc', style: 'margin:-4px 0 8px' }, t('targets.manualDesc')),
@@ -929,7 +960,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'presets' }, h('span', { class: 'dim' }, t('targets.quick')),
         ...['com.google.android.gms', 'com.google.android.gsf', 'com.android.vending', 'io.github.vvb2060.keyattestation']
           .map((p) => h('button', { class: 'btn small', onclick: () => add(p) }, p.split('.').pop()))),
-      h('div', { class: 'actions' }, save, closeBtn, restartInjectorBtn(), unsaved)));
+      h('div', { class: 'actions' }, restartInjectorBtn(), spin, unsaved));
+    busyEls.push(cardManual);
 
     // card: add new apps automatically (on by default; the monitor is autotarget.sh)
     const autoCb = h('input', { type: 'checkbox' });
@@ -960,11 +992,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       await loadAuto();
     });
     loadAuto();
-    wrap.appendChild(h('div', { class: 'card' },
+    const cardAuto = h('div', { class: 'card' },
       h('div', { class: 'setting-row' },
         h('div', { class: 'text' }, h('span', { class: 'lbl' }, t('targets.auto.title')), h('small', {}, t('targets.auto.desc'))),
         h('label', { class: 'switch' }, autoCb, h('span', { class: 'slider' }))),
-      autoInfo));
+      autoInfo);
 
     // card 2: app list
     const search = h('input', { type: 'search', class: 'search-input', placeholder: t('targets.search'), autocapitalize: 'off', spellcheck: 'false' });
@@ -990,7 +1022,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const selectAll = () => {
       let n = 0;
       shown.forEach((a) => { if (!a.missing && !list.includes(a.pkg)) { list.push(a.pkg); n++; } });
-      refreshDirty(); draw();
+      draw(); commitNow(true);
       toast(t('targets.selectedN', { n }));
     };
     const deselectUnnecessary = async (btn) => {
@@ -1006,7 +1038,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const before = list.length;
       for (let i = list.length - 1; i >= 0; i--) if (drop.has(list[i])) list.splice(i, 1);
       btn.disabled = false;
-      refreshDirty(); draw();
+      draw(); commitNow(true);
       toast(t('targets.deselectedN', { n: before - list.length }));
     };
     const refreshApps = async (btn) => {
@@ -1023,13 +1055,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const bUnn = h('button', { class: 'btn small', onclick: () => deselectUnnecessary(bUnn) }, t('targets.deselectUnnecessary'));
     const bRef = h('button', { class: 'btn small', onclick: () => refreshApps(bRef) }, t('targets.refresh'));
 
-    wrap.appendChild(h('div', { class: 'card' },
+    const cardList = h('div', { class: 'card' },
       h('div', { class: 'card-title' }, t('targets.listTitle')),
       h('div', { class: 'presets list-actions' }, bSel, bUnn, bRef),
       search,
       h('div', { class: 'filter-row' }, countEl, h('label', {}, h('span', {}, t('targets.showSystem')), sys)),
       h('div', { class: 'sort-row' }, sortSel, dirBtn),
-      container));
+      container);
+    busyEls.push(cardList);
+    // Order: the app list on top, then the auto-add monitor, then the "add by package name" box at the bottom.
+    wrap.appendChild(cardList);
+    wrap.appendChild(cardAuto);
+    wrap.appendChild(cardManual);
 
     loadApps().then((apps) => {
       if (apps === null) { countEl.textContent = t('targets.couldNotList'); appCache = null; return; }
