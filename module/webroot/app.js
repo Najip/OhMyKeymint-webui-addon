@@ -829,6 +829,24 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (pendingCommit) { pendingCommit = false; scheduleCommit(); }
       }
     }
+    // A bulk action (Select all / Deselect unnecessary): grey and block the whole scope from the first click -
+    // through its own work (the deselect scan can take seconds) and the write - then clear. Input is blocked while
+    // greyed, so bulk actions can't overlap; a single-toggle soft write already in flight is waited out first.
+    async function runBulk(mutate) {
+      setBusy(true, true);
+      try {
+        while (committing) await new Promise((r) => setTimeout(r, 50));
+        committing = true;
+        try {
+          await mutate();
+          draw();
+          if (JSON.stringify(list) !== baseline) await commit();
+        } finally { committing = false; }
+      } finally {
+        setBusy(false, true);
+        if (pendingCommit) { pendingCommit = false; scheduleCommit(); }
+      }
+    }
 
     const input = h('input', { type: 'text', placeholder: 'com.example.app', autocapitalize: 'off', spellcheck: 'false' });
     const countEl = h('span', {}, t('targets.loading'));
@@ -1019,27 +1037,27 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
 
     // Select all (what is listed right now), deselect unnecessary (root tools, Xposed modules, ...), refresh the app list
-    const selectAll = () => {
+    const selectAll = () => runBulk(async () => {
       let n = 0;
       shown.forEach((a) => { if (!a.missing && !list.includes(a.pkg)) { list.push(a.pkg); n++; } });
-      draw(); commitNow(true);
+      refreshDirty();
       toast(t('targets.selectedN', { n }));
-    };
-    const deselectUnnecessary = async (btn) => {
+    });
+    const deselectUnnecessary = () => {
       if (!list.length) { toast(t('targets.nothingToDeselect')); return; }
-      btn.disabled = true;
-      const names = list.filter((p) => T.PKG_RE.test(p));
-      // Xposed/LSPosed modules: the APK ships xposed_init or xposed/module.prop (same check as Tricky Addon).
-      // The APK of every listed app comes from ONE package-manager call ("package:<apk>=<name>"; the path itself can
-      // hold "="): a "pm path" per app started a Java process each, seconds for a long list with the page frozen.
-      const r = await sh('W=" ' + names.join(' ') + ' "; pm list packages -f 2>/dev/null | while IFS= read -r l; do l=${l#package:}; p=${l##*=}; ' +
-        'case "$W" in *" $p "*) a=${l%=*}; unzip -l "$a" 2>/dev/null | grep -qE "xposed_init|xposed/module.prop" && echo "$p" ;; esac; done');
-      const drop = new Set((window.OMK_EXCLUDE || []).concat(r.out.split('\n').map((x) => x.trim()).filter(Boolean)));
-      const before = list.length;
-      for (let i = list.length - 1; i >= 0; i--) if (drop.has(list[i])) list.splice(i, 1);
-      btn.disabled = false;
-      draw(); commitNow(true);
-      toast(t('targets.deselectedN', { n: before - list.length }));
+      runBulk(async () => {
+        const names = list.filter((p) => T.PKG_RE.test(p));
+        // Xposed/LSPosed modules: the APK ships xposed_init or xposed/module.prop (same check as Tricky Addon).
+        // The APK of every listed app comes from ONE package-manager call ("package:<apk>=<name>"; the path itself can
+        // hold "="): a "pm path" per app started a Java process each, seconds for a long list with the page frozen.
+        const r = await sh('W=" ' + names.join(' ') + ' "; pm list packages -f 2>/dev/null | while IFS= read -r l; do l=${l#package:}; p=${l##*=}; ' +
+          'case "$W" in *" $p "*) a=${l%=*}; unzip -l "$a" 2>/dev/null | grep -qE "xposed_init|xposed/module.prop" && echo "$p" ;; esac; done');
+        const drop = new Set((window.OMK_EXCLUDE || []).concat(r.out.split('\n').map((x) => x.trim()).filter(Boolean)));
+        const before = list.length;
+        for (let i = list.length - 1; i >= 0; i--) if (drop.has(list[i])) list.splice(i, 1);
+        refreshDirty();
+        toast(t('targets.deselectedN', { n: before - list.length }));
+      });
     };
     const refreshApps = async (btn) => {
       btn.disabled = true;
