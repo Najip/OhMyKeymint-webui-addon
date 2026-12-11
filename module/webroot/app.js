@@ -51,7 +51,7 @@
   const OMK_RELEASES = UPSTREAM_URL + '/releases/latest';
   const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
-  const state = { loading: { tee: true, pif: true }, selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
+  const state = { loading: { tee: true, pif: true }, selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {}, pifUpd: {} };
   const CHECK = '/data/adb/modules/omk_control/omk_check.sh';
   const PIF_CHECK = '/data/adb/modules/omk_control/pif_check.sh';
   const LINK_SH = '/data/adb/modules/omk_control/link.sh';
@@ -59,6 +59,8 @@
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
+  // GitHub repos of the providers, for the public releases API (no login). inject and main are both KOWX712's PIF repo.
+  const PIF_REPO = { inject: 'KOWX712/PlayIntegrityFix', main: 'KOWX712/PlayIntegrityFix', fork: 'osm0sis/PlayIntegrityFork' };
 
   // ---------- shell bridge ----------
   // Never end a command with "exit" (or call exit anywhere in it): the manager runs each command in a root shell that
@@ -1382,6 +1384,43 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('p', { class: 'note' }, t('pif.desc')),
       ...rows,
       actions.length ? h('div', { class: 'actions' }, ...actions) : null);
+  }
+
+  // Provider updates. The maintainers publish public GitHub releases, so the latest tag is read and deep-linked.
+  // Fingerprints and spoof settings stay in the provider's own WebUI (KOWX712 asks that prints not be fetched with
+  // third-party tools), so this is status + updates, not a config editor.
+  async function checkPifUpdate(variant) {
+    const repo = PIF_REPO[variant]; if (!repo) return;
+    state.pifUpd[variant] = { checking: true }; render();
+    try {
+      const list = await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=10');
+      const rel = (list || []).find((r) => r && !r.draft);
+      state.pifUpd[variant] = rel ? { tag: String(rel.tag_name || ''), url: rel.html_url || ('https://github.com/' + repo + '/releases') } : { err: true };
+    } catch (e) { state.pifUpd[variant] = { err: true }; }
+    render();
+  }
+  function pifUpdateCard() {
+    const p = state.pif;
+    if (!p || !p.mods.length) return null;
+    const vars = [];
+    p.mods.forEach((m) => { if (PIF_REPO[m.variant] && vars.indexOf(m.variant) < 0) vars.push(m.variant); });
+    if (!vars.length) return null;
+    const rows = [h('p', { class: 'note' }, t('pif.cfg'))];
+    vars.forEach((v) => {
+      const u = state.pifUpd[v] || {};
+      const installed = (p.mods.find((m) => m.variant === v) || {}).version || '';
+      let right;
+      if (u.checking) right = checkingRow();
+      else if (u.err) right = h('button', { class: 'btn small', onclick: () => openExternal(PIF_RELEASES[v === 'fork' ? 'fork' : 'kow']) }, t('pif.upd.err'));
+      else if (u.tag) {
+        const newer = installed && window.OMKVer ? window.OMKVer.isNewer(installed, u.tag) : null;
+        right = h('div', { class: 'actions' },
+          h('small', {}, t(newer === true ? 'pif.upd.newer' : 'pif.upd.latest', { tag: u.tag })),
+          h('button', { class: 'btn small', onclick: () => openExternal(u.url) }, t('pif.upd.open')));
+      } else right = h('button', { class: 'btn small', onclick: () => checkPifUpdate(v) }, t('pif.upd.check'));
+      rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, t('pif.v.' + v))), right));
+    });
+    return h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('pif.upd.title')), ...rows);
   }
 
   // Keystore injector conflicts. Two injectors on at once fight, so: install the original OMK (latest GitHub release) and
@@ -3599,40 +3638,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'text' }, h('div', { class: 'setting-title greyed-text' }, t('pi.engine')), h('small', {}, status)),
         h('label', { class: 'switch off-locked' }, sw, h('span', { class: 'slider' }))));
 
-    const toggle = (name, descKey, on) => {
-      const cb = h('input', { type: 'checkbox', disabled: 'disabled' });
-      if (on) cb.checked = true;
-      return h('div', { class: 'setting-row' },
-        h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, name), h('small', {}, t(descKey))),
-        h('label', { class: 'switch' }, cb, h('span', { class: 'slider' })));
-    };
-    const fake = (label, value) => h('div', { class: 'field' }, h('span', { class: 'lbl' }, label),
-      h('input', { type: 'text', disabled: 'disabled', value, readonly: 'readonly' }));
-    const btn = (key, primary) => h('button', { class: 'btn' + (primary ? ' primary' : ''), disabled: 'disabled' }, t(key));
-    const preview = h('div', { class: 'soon-body greyed', 'aria-hidden': 'true', inert: '' },
-      h('div', { class: 'card' },
-        h('div', { class: 'card-title' }, t('pi.fp.title')),
-        fake('FINGERPRINT', 'google/…/…:user/release-keys'),
-        fake('MODEL', 'Pixel …'),
-        fake('SECURITY_PATCH', '20…-…-01'),
-        h('div', { class: 'actions' }, btn('pi.fp.fetch', true), btn('pi.fp.view'), btn('pi.fp.device'), btn('pi.fp.import'))),
-      h('div', { class: 'card' },
-        h('div', { class: 'card-title' }, t('pi.sp.title')),
-        toggle('spoofBuild', 'pi.sp.build', true),
-        toggle('spoofProps', 'pi.sp.props', false),
-        toggle('spoofProvider', 'pi.sp.provider', false),
-        toggle('spoofSignature', 'pi.sp.signature', false),
-        toggle('spoofVendingFinger', 'pi.sp.vfinger', false),
-        toggle('spoofVendingSdk', 'pi.sp.vsdk', false),
-        h('p', { class: 'note' }, t('pi.sp.tricky'))),
-      h('div', { class: 'card' },
-        h('div', { class: 'card-title' }, t('pi.act.title')),
-        toggle('verboseLogs', 'pi.act.verbose', false),
-        toggle('script-only', 'pi.act.scriptOnly', false),
-        h('div', { class: 'actions' }, btn('pi.act.kill', true), btn('pi.act.export'))));
-    const label = h('div', { class: 'soon-overlay' }, h('div', { class: 'soon-label' },
-      h('div', { class: 'soon-big' }, t('soon.title')), h('div', { class: 'soon-sub' }, t('soon.sub'))));
-    return h('div', {}, top, h('div', { class: 'soon' }, preview, label));
+    return h('div', {}, top, pifCard(), pifUpdateCard());
   }
 
   // ---------- shell ----------
