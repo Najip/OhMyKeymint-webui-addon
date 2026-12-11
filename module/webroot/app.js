@@ -51,7 +51,7 @@
   const OMK_RELEASES = UPSTREAM_URL + '/releases/latest';
   const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
-  const state = { loading: { tee: true, pif: true }, selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {} };
+  const state = { loading: { tee: true, pif: true }, selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {}, pifUpd: {} };
   const CHECK = '/data/adb/modules/omk_control/omk_check.sh';
   const PIF_CHECK = '/data/adb/modules/omk_control/pif_check.sh';
   const LINK_SH = '/data/adb/modules/omk_control/link.sh';
@@ -59,6 +59,8 @@
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
+  // GitHub repos of the providers, for the public releases API (no login). inject and main are both KOWX712's PIF repo.
+  const PIF_REPO = { inject: 'KOWX712/PlayIntegrityFix', main: 'KOWX712/PlayIntegrityFix', fork: 'osm0sis/PlayIntegrityFork' };
 
   // ---------- shell bridge ----------
   // Never end a command with "exit" (or call exit anywhere in it): the manager runs each command in a root shell that
@@ -1384,6 +1386,82 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.length ? h('div', { class: 'actions' }, ...actions) : null);
   }
 
+  // Compare provider versions by their leading numbers: "v17" -> [17], "v4.5-inject-s" -> [4,5]; null when either is
+  // not a version. Used to tell "update available" from "up to date" and from "installed is newer than any release"
+  // (a canary / self-built, so there is no release update to offer).
+  function pifNum(v) { const m = String(v || '').match(/(\d+(?:\.\d+)*)/); return m ? m[1].split('.').map(Number) : null; }
+  function pifCmp(a, b) {
+    const x = pifNum(a), y = pifNum(b); if (!x || !y) return null;
+    for (let i = 0; i < Math.max(x.length, y.length); i++) { const xi = x[i] || 0, yi = y[i] || 0; if (xi !== yi) return xi < yi ? -1 : 1; }
+    return 0;
+  }
+  // Provider updates. The maintainers publish public GitHub releases, so the latest tag is read and deep-linked.
+  // Fingerprints and spoof settings stay in the provider's own WebUI (KOWX712 asks that prints not be fetched with
+  // third-party tools), so this is status + updates, not a config editor.
+  async function checkPifUpdate(variant) {
+    const repo = PIF_REPO[variant]; if (!repo) return;
+    state.pifUpd[variant] = { checking: true }; render();
+    try {
+      const list = await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=10');
+      const rel = (list || []).find((r) => r && !r.draft);
+      state.pifUpd[variant] = rel ? { tag: String(rel.tag_name || ''), url: rel.html_url || ('https://github.com/' + repo + '/releases') } : { err: true };
+    } catch (e) { state.pifUpd[variant] = { err: true }; }
+    render();
+  }
+  function pifUpdateCard() {
+    const p = state.pif;
+    if (!p || !p.mods.length) return null;
+    const vars = [];
+    p.mods.forEach((m) => { if (PIF_REPO[m.variant] && vars.indexOf(m.variant) < 0) vars.push(m.variant); });
+    if (!vars.length) return null;
+    const rows = [h('p', { class: 'note' }, t('pif.cfg'))];
+    vars.forEach((v) => {
+      const u = state.pifUpd[v] || {};
+      const installed = (p.mods.find((m) => m.variant === v) || {}).version || '';
+      let right;
+      if (u.checking) right = checkingRow();
+      else if (u.err) right = h('button', { class: 'btn small', onclick: () => openExternal(PIF_RELEASES[v === 'fork' ? 'fork' : 'kow']) }, t('pif.upd.err'));
+      else if (u.tag) {
+        const c = pifCmp(installed, u.tag);
+        const key = c === -1 ? 'pif.upd.newer' : c === 1 ? 'pif.upd.canary' : c === 0 ? 'pif.upd.current' : 'pif.upd.latest';
+        right = h('div', { class: 'actions' },
+          h('small', {}, t(key, { tag: u.tag })),
+          h('button', { class: 'btn small', onclick: () => openExternal(u.url) }, t('pif.upd.open')));
+      } else right = h('button', { class: 'btn small', onclick: () => checkPifUpdate(v) }, t('pif.upd.check'));
+      rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, t('pif.v.' + v))), right));
+    });
+    return h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('pif.upd.title')), ...rows);
+  }
+
+  // Shortcuts into the provider's own tooling: run its action (its fingerprint fetch) over our root shell, and a
+  // best-effort "open its WebUI" (asks the root manager to open that module's WebUI; the intent differs per manager).
+  async function runPifAction(id) {
+    toast(t('pif.sc.running'));
+    const d = '/data/adb/modules/' + id;
+    const r = await sh('d=' + q(d) + '; if [ -f "$d/action.sh" ]; then cd "$d" 2>/dev/null; MODDIR="$d" MODID=' + q(id) + ' sh "$d/action.sh" >/dev/null 2>&1; else echo "@@NOACT"; fi; true');
+    toast(/@@NOACT/.test(r.out || '') ? t('pif.sc.noAction') : t('pif.sc.actionDone'));
+  }
+  async function openPifWebui(id) {
+    const cmd = 'r=NO; for a in "me.weishu.kernelsu/.ui.webui.WebUIActivity" "com.rifsxd.ksunext/.ui.webui.WebUIActivity" "com.sukisu.ultra/.ui.webui.WebUIActivity" "me.bmax.apatch/.ui.WebUIActivity"; do if am start -n "$a" --es id ' + q(id) + ' >/dev/null 2>&1; then r=OK; break; fi; done; echo "$r"';
+    const r = await sh(cmd);
+    toast(/OK/.test(r.out || '') ? t('pif.sc.webuiOpen') : t('pif.sc.webuiHint'));
+  }
+  function pifShortcutsCard() {
+    const p = state.pif;
+    if (!p || !p.mods.length) return null;
+    const rows = [h('p', { class: 'note' }, t('pif.sc.note'))];
+    p.mods.forEach((m) => {
+      if (!m.id) return;
+      const name = ['inject', 'main', 'fork'].includes(m.variant) ? t('pif.v.' + m.variant) : m.name;
+      rows.push(h('div', { class: 'rec-row' },
+        h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, name)),
+        h('div', { class: 'actions' },
+          h('button', { class: 'btn small', onclick: () => openPifWebui(m.id) }, t('pif.sc.webui')),
+          h('button', { class: 'btn small primary', onclick: () => runPifAction(m.id) }, t('pif.sc.action')))));
+    });
+    return h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('pif.sc.title')), ...rows);
+  }
+
   // Keystore injector conflicts. Two injectors on at once fight, so: install the original OMK (latest GitHub release) and
   // switch the other one off, or just switch the other one off when OMK is already here. Nothing is ever removed.
   const teeUi = { busy: false };
@@ -2191,7 +2269,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'keybox': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('keybox') }, t('hc.fix.keybox'))); break;
       case 'tee-off': hcList(r.arg).forEach((x) => b.push(dis(confirmBtn(t('hc.fix.off', { name: x.name }), 'btn small primary', () => hcFix('tee-off ' + q(x.id), 'hc.done.off', [6]))))); break;
       case 'pif-pick': b.push(h('button', { class: 'btn small primary', onclick: () => { hcs.pick = hcs.pick ? null : { id: '' }; render(); } }, t('hc.fix.pick'))); break;
-      case 'pif': b.push(h('button', { class: 'btn small', onclick: () => goTab('main', 'pif-card') }, t('hc.fix.pif'))); break;
+      case 'pif': b.push(h('button', { class: 'btn small', onclick: () => goTab('integrity', 'pif-card') }, t('hc.fix.pif'))); break;
       case 'updates': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('settings', 'upd-card') }, t('hc.fix.updates'))); break;
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
       case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
@@ -2241,7 +2319,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   function tabHealth() {
     const s = hcSummary();
-    return h('div', {}, h('div', { class: 'page-title' }, t('hc.page')), h('p', { class: 'note' }, t('hc.desc')), healthCard(s), integrityCheckCard());
+    return h('div', {}, h('div', { class: 'page-title' }, t('hc.page')), h('p', { class: 'note' }, t('hc.desc')), healthCard(s));
   }
 
   // "Check integrity": 1) open an installed checker app (the first found below), 2) none: Play Store at Play Integrity
@@ -3585,54 +3663,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // the built-in engine is off, and it says which installed provider is doing the job instead.
   function tabIntegrity() {
     if (state.loading.pif) return h('div', { class: 'card keep-active' }, checkingRow());
-    const p = state.pif;
-    const nm = (m) => (['inject', 'main', 'fork'].includes(m.variant) ? t('pif.v.' + m.variant) : m.name);
-    let status = t('pi.off.none');
-    if (p && p.mods.length) {
-      const live = p.mods.find((m) => m.status === 'active') || p.mods.find((m) => m.status === 'restart' && m.on);
-      if (!live) status = t('pi.off.idle');
-      else status = t(live.status === 'active' ? 'pi.off.use' : 'pi.off.restart', { name: nm(live) });
-    }
-    const sw = h('input', { type: 'checkbox', disabled: 'disabled' });
-    const top = h('div', { class: 'card keep-active' },
-      h('div', { class: 'setting-row' },
-        h('div', { class: 'text' }, h('div', { class: 'setting-title greyed-text' }, t('pi.engine')), h('small', {}, status)),
-        h('label', { class: 'switch off-locked' }, sw, h('span', { class: 'slider' }))));
-
-    const toggle = (name, descKey, on) => {
-      const cb = h('input', { type: 'checkbox', disabled: 'disabled' });
-      if (on) cb.checked = true;
-      return h('div', { class: 'setting-row' },
-        h('div', { class: 'text' }, h('div', { class: 'app-pkg' }, name), h('small', {}, t(descKey))),
-        h('label', { class: 'switch' }, cb, h('span', { class: 'slider' })));
-    };
-    const fake = (label, value) => h('div', { class: 'field' }, h('span', { class: 'lbl' }, label),
-      h('input', { type: 'text', disabled: 'disabled', value, readonly: 'readonly' }));
-    const btn = (key, primary) => h('button', { class: 'btn' + (primary ? ' primary' : ''), disabled: 'disabled' }, t(key));
-    const preview = h('div', { class: 'soon-body greyed', 'aria-hidden': 'true', inert: '' },
-      h('div', { class: 'card' },
-        h('div', { class: 'card-title' }, t('pi.fp.title')),
-        fake('FINGERPRINT', 'google/…/…:user/release-keys'),
-        fake('MODEL', 'Pixel …'),
-        fake('SECURITY_PATCH', '20…-…-01'),
-        h('div', { class: 'actions' }, btn('pi.fp.fetch', true), btn('pi.fp.view'), btn('pi.fp.device'), btn('pi.fp.import'))),
-      h('div', { class: 'card' },
-        h('div', { class: 'card-title' }, t('pi.sp.title')),
-        toggle('spoofBuild', 'pi.sp.build', true),
-        toggle('spoofProps', 'pi.sp.props', false),
-        toggle('spoofProvider', 'pi.sp.provider', false),
-        toggle('spoofSignature', 'pi.sp.signature', false),
-        toggle('spoofVendingFinger', 'pi.sp.vfinger', false),
-        toggle('spoofVendingSdk', 'pi.sp.vsdk', false),
-        h('p', { class: 'note' }, t('pi.sp.tricky'))),
-      h('div', { class: 'card' },
-        h('div', { class: 'card-title' }, t('pi.act.title')),
-        toggle('verboseLogs', 'pi.act.verbose', false),
-        toggle('script-only', 'pi.act.scriptOnly', false),
-        h('div', { class: 'actions' }, btn('pi.act.kill', true), btn('pi.act.export'))));
-    const label = h('div', { class: 'soon-overlay' }, h('div', { class: 'soon-label' },
-      h('div', { class: 'soon-big' }, t('soon.title')), h('div', { class: 'soon-sub' }, t('soon.sub'))));
-    return h('div', {}, top, h('div', { class: 'soon' }, preview, label));
+    return h('div', {}, pifCard(), pifShortcutsCard(), pifUpdateCard(), integrityCheckCard());
   }
 
   // ---------- shell ----------
