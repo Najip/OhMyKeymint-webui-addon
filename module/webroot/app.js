@@ -1386,6 +1386,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.length ? h('div', { class: 'actions' }, ...actions) : null);
   }
 
+  // Compare provider versions by their leading numbers: "v17" -> [17], "v4.5-inject-s" -> [4,5]; null when either is
+  // not a version. Used to tell "update available" from "up to date" and from "installed is newer than any release"
+  // (a canary / self-built, so there is no release update to offer).
+  function pifNum(v) { const m = String(v || '').match(/(\d+(?:\.\d+)*)/); return m ? m[1].split('.').map(Number) : null; }
+  function pifCmp(a, b) {
+    const x = pifNum(a), y = pifNum(b); if (!x || !y) return null;
+    for (let i = 0; i < Math.max(x.length, y.length); i++) { const xi = x[i] || 0, yi = y[i] || 0; if (xi !== yi) return xi < yi ? -1 : 1; }
+    return 0;
+  }
   // Provider updates. The maintainers publish public GitHub releases, so the latest tag is read and deep-linked.
   // Fingerprints and spoof settings stay in the provider's own WebUI (KOWX712 asks that prints not be fetched with
   // third-party tools), so this is status + updates, not a config editor.
@@ -1413,9 +1422,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (u.checking) right = checkingRow();
       else if (u.err) right = h('button', { class: 'btn small', onclick: () => openExternal(PIF_RELEASES[v === 'fork' ? 'fork' : 'kow']) }, t('pif.upd.err'));
       else if (u.tag) {
-        const newer = installed && window.OMKVer ? window.OMKVer.isNewer(installed, u.tag) : null;
+        const c = pifCmp(installed, u.tag);
+        const key = c === -1 ? 'pif.upd.newer' : c === 1 ? 'pif.upd.canary' : c === 0 ? 'pif.upd.current' : 'pif.upd.latest';
         right = h('div', { class: 'actions' },
-          h('small', {}, t(newer === true ? 'pif.upd.newer' : 'pif.upd.latest', { tag: u.tag })),
+          h('small', {}, t(key, { tag: u.tag })),
           h('button', { class: 'btn small', onclick: () => openExternal(u.url) }, t('pif.upd.open')));
       } else right = h('button', { class: 'btn small', onclick: () => checkPifUpdate(v) }, t('pif.upd.check'));
       rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, t('pif.v.' + v))), right));
@@ -3653,21 +3663,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // the built-in engine is off, and it says which installed provider is doing the job instead.
   function tabIntegrity() {
     if (state.loading.pif) return h('div', { class: 'card keep-active' }, checkingRow());
-    const p = state.pif;
-    const nm = (m) => (['inject', 'main', 'fork'].includes(m.variant) ? t('pif.v.' + m.variant) : m.name);
-    let status = t('pi.off.none');
-    if (p && p.mods.length) {
-      const live = p.mods.find((m) => m.status === 'active') || p.mods.find((m) => m.status === 'restart' && m.on);
-      if (!live) status = t('pi.off.idle');
-      else status = t(live.status === 'active' ? 'pi.off.use' : 'pi.off.restart', { name: nm(live) });
-    }
-    const sw = h('input', { type: 'checkbox', disabled: 'disabled' });
-    const top = h('div', { class: 'card keep-active' },
-      h('div', { class: 'setting-row' },
-        h('div', { class: 'text' }, h('div', { class: 'setting-title greyed-text' }, t('pi.engine')), h('small', {}, status)),
-        h('label', { class: 'switch off-locked' }, sw, h('span', { class: 'slider' }))));
-
-    return h('div', {}, top, pifCard(), pifShortcutsCard(), pifUpdateCard(), integrityCheckCard());
+    return h('div', {}, pifCard(), pifShortcutsCard(), pifUpdateCard(), integrityCheckCard());
   }
 
   // ---------- shell ----------
