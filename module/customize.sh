@@ -258,11 +258,26 @@ rm -f "$HOME_DIR/self_update.note" "$HOME_DIR/update_cache.json"
 dlog install "OMK $(omk STATE)/$(omk STATUS), link=$LINK_ACT, engine=$TEE_ACT, auto=$AUTO"
 chmod 700 "$HOME_DIR" "$HOME_DIR/backup"
 
+# KernelSU-Next and other modern managers can install a module live themselves and
+# set KSU_HAS_HOT_INSTALL=true. When they do, let ksud make the swap: it moves the
+# staged dir over the live one after this script and leaves no pending-update marker,
+# so the manager shows the close (X) button with no race. omk_hot.sh then restarts
+# what needs the new files. Older managers and in-place installs keep the manual copy.
+HOT_API=0
+[ "$KSU_HAS_HOT_INSTALL" = true ] && [ "$MODPATH" != "$LIVE_DIR" ] && HOT_API=1
+
 HOT_OK=0
-if [ "$MODPATH" = "$LIVE_DIR" ]; then
+if [ "$HOT_API" = "1" ]; then
+  MODULE_HOT_INSTALL_REQUEST=true
+  MODULE_HOT_RUN_SCRIPT=omk_hot.sh
+  SRC="$MODPATH"
+  HOT_OK=1
+elif [ "$MODPATH" = "$LIVE_DIR" ]; then
   # Manager installed in place, nothing to copy.
+  SRC="$LIVE_DIR"
   HOT_OK=1
 else
+  SRC="$LIVE_DIR"
   mkdir -p "$LIVE_DIR"
   # Every script of the package (and the exclude list), so a script added in a later version can never be left out
   # of a hot install. customize.sh itself is the installer and stays behind.
@@ -305,9 +320,10 @@ else
 fi
 
 # Apply the choices
-if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
+SRC="${SRC:-$LIVE_DIR}"
+if [ "$HOT_OK" = "1" ] && [ -f "$SRC/link.sh" ]; then
   if [ "$LINK_ACT" = link ]; then
-    case "$(sh "$LIVE_DIR/link.sh" on 2>/dev/null | sed -n 's/^LINK_RESULT=//p')" in
+    case "$(sh "$SRC/link.sh" on 2>/dev/null | sed -n 's/^LINK_RESULT=//p')" in
       ok) ui_print "- Linked: this WebUI is now also on the OhMyKeymint card" ;;
       *)  ui_print "! Could not link the WebUI to the OhMyKeymint card (it stays on this module's card)" ;;
     esac
@@ -317,9 +333,9 @@ if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/link.sh" ]; then
     # gives OMK's own WebUI back if it was put aside; the earlier wish to link is kept. Nothing chosen yet: link once the
     # card is free (after a switch to the original OMK, which has no WebUI of its own)
     [ -n "$LINK_WANT" ] || { mkdir -p "$HOME_DIR" && : > "$HOME_DIR/link_when_free"; }
-    sh "$LIVE_DIR/link.sh" sync >/dev/null 2>&1
+    sh "$SRC/link.sh" sync >/dev/null 2>&1
   else
-    sh "$LIVE_DIR/link.sh" off >/dev/null 2>&1
+    sh "$SRC/link.sh" off >/dev/null 2>&1
   fi
 fi
 
@@ -351,29 +367,35 @@ fi
 
 
 # Apply the keystore injector choice
-if [ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/tee_setup.sh" ]; then
+if [ "$HOT_OK" = "1" ] && [ -f "$SRC/tee_setup.sh" ]; then
   case "$TEE_ACT" in
     disable)
-      sh "$LIVE_DIR/tee_setup.sh" disable >/dev/null 2>&1
+      sh "$SRC/tee_setup.sh" disable >/dev/null 2>&1
       ui_print "- The other keystore injector is switched off (not removed). It takes effect after a reboot" ;;
     replace)
       # Installing another module from inside this install would collide with the manager, so it runs right after this one is done.
       ui_print "- OhMyKeymint will be downloaded and installed right after this install finishes."
       ui_print "  Then the other injector is switched off and you reboot. Progress: Main tab"
       if [ "$MODPATH" = "$LIVE_DIR" ]; then
-        ( sleep 25; sh "$LIVE_DIR/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1; sh "$LIVE_DIR/status.sh" ) >/dev/null 2>&1 &
+        ( sleep 25; sh "$SRC/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1; sh "$SRC/status.sh" ) >/dev/null 2>&1 &
       fi ;;
   esac
 fi
 
 # (Re)start the new-app monitor so the fresh version runs without a reboot.
-[ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/autotarget.sh" ] && sh "$LIVE_DIR/autotarget.sh" restart >/dev/null 2>&1
+# With the official hot install the files are not live until ksud makes the swap,
+# so omk_hot.sh (the run script) restarts the monitor and refreshes the card then.
+if [ "$HOT_API" = "1" ]; then
+  printf '%s\n' "$TEE_ACT" > "$HOME_DIR/.hot_tee" 2>/dev/null
+else
+  [ "$HOT_OK" = "1" ] && [ -f "$SRC/autotarget.sh" ] && sh "$SRC/autotarget.sh" restart >/dev/null 2>&1
+fi
 
 # Remember the Play Integrity provider state if nothing was remembered since this boot.
-[ "$HOT_OK" = "1" ] && [ -f "$LIVE_DIR/pif_check.sh" ] && sh "$LIVE_DIR/pif_check.sh" snapshot ifnew >/dev/null 2>&1
+[ "$HOT_OK" = "1" ] && [ -f "$SRC/pif_check.sh" ] && sh "$SRC/pif_check.sh" snapshot ifnew >/dev/null 2>&1
 
-# Show the status in the module manager right away.
-[ "$HOT_OK" = "1" ] && sh "$LIVE_DIR/status.sh"
+# Show the status in the module manager right away (hot API: omk_hot.sh does it post-swap).
+[ "$HOT_OK" = "1" ] && [ "$HOT_API" = "0" ] && sh "$LIVE_DIR/status.sh"
 
 # Tell the WebUI updater how this install ended: hot (live now) or reboot (the manager finishes it at the next boot).
 printf '%s\n' "$([ "$HOT_OK" = "1" ] && echo hot || echo reboot)" > "$HOME_DIR/install_state" 2>/dev/null
@@ -386,7 +408,7 @@ else
   ui_print "- Reboot required for the manager to finish the install"
 fi
 
-if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ]; then
+if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ] && [ "$HOT_API" = "0" ]; then
   # Clear the manager's pending update marker once it has finished installing. The manager still reads the extracted
   # files after this script ends (and creates the marker when it is done), so wait for that marker before removing
   # anything; removing $MODPATH too early makes the manager fail with "No such file or directory".

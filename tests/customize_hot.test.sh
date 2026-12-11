@@ -19,5 +19,16 @@ chk "copied bin/dl.jar (downloader)" '[ "$(cat "$T/live/bin/dl.jar" 2>/dev/null)
 for f in module/*.sh; do b=${f##*/}; [ "$b" = customize.sh ] && continue
   chk "every module script is copied: $b" '[ -f "$T/live/$b" ]'
 done
+# Official hot-install path: when the manager can hot-install (HOT_API=1), the block
+# must request it and NOT hand-copy into the live dir (ksud does the swap itself).
+mkdir -p "$T/stage2" "$T/live2"
+cp -r module/. "$T/stage2/"
+OUT=$( ui_print() { :; }; HOT_API=1; MODPATH="$T/stage2"; LIVE_DIR="$T/live2"; . "$T/hot.sh"
+       echo "req=$MODULE_HOT_INSTALL_REQUEST run=$MODULE_HOT_RUN_SCRIPT src=$SRC ok=$HOT_OK" )
+chk "hot-API requests official install" 'echo "$OUT" | grep -q "req=true"'
+chk "hot-API sets the run script" 'echo "$OUT" | grep -q "run=omk_hot.sh"'
+chk "hot-API runs from the staged dir" 'echo "$OUT" | grep -q "src=$T/stage2"'
+chk "hot-API reports hot install" 'echo "$OUT" | grep -q "ok=1"'
+chk "hot-API does NOT hand-copy into the live dir" '[ -z "$(ls -A "$T/live2")" ]'
 rm -rf "$T"
 exit $fail
