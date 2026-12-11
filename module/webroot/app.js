@@ -1423,6 +1423,35 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('pif.upd.title')), ...rows);
   }
 
+  // Shortcuts into the provider's own tooling: run its action (its fingerprint fetch) over our root shell, and a
+  // best-effort "open its WebUI" (asks the root manager to open that module's WebUI; the intent differs per manager).
+  async function runPifAction(id) {
+    toast(t('pif.sc.running'));
+    const d = '/data/adb/modules/' + id;
+    const r = await sh('d=' + q(d) + '; if [ -f "$d/action.sh" ]; then cd "$d" 2>/dev/null; MODDIR="$d" MODID=' + q(id) + ' sh "$d/action.sh" >/dev/null 2>&1; else echo "@@NOACT"; fi; true');
+    toast(/@@NOACT/.test(r.out || '') ? t('pif.sc.noAction') : t('pif.sc.actionDone'));
+  }
+  async function openPifWebui(id) {
+    const cmd = 'r=NO; for a in "me.weishu.kernelsu/.ui.webui.WebUIActivity" "com.rifsxd.ksunext/.ui.webui.WebUIActivity" "com.sukisu.ultra/.ui.webui.WebUIActivity" "me.bmax.apatch/.ui.WebUIActivity"; do if am start -n "$a" --es id ' + q(id) + ' >/dev/null 2>&1; then r=OK; break; fi; done; echo "$r"';
+    const r = await sh(cmd);
+    toast(/OK/.test(r.out || '') ? t('pif.sc.webuiOpen') : t('pif.sc.webuiHint'));
+  }
+  function pifShortcutsCard() {
+    const p = state.pif;
+    if (!p || !p.mods.length) return null;
+    const rows = [h('p', { class: 'note' }, t('pif.sc.note'))];
+    p.mods.forEach((m) => {
+      if (!m.id) return;
+      const name = ['inject', 'main', 'fork'].includes(m.variant) ? t('pif.v.' + m.variant) : m.name;
+      rows.push(h('div', { class: 'rec-row' },
+        h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, name)),
+        h('div', { class: 'actions' },
+          h('button', { class: 'btn small', onclick: () => openPifWebui(m.id) }, t('pif.sc.webui')),
+          h('button', { class: 'btn small primary', onclick: () => runPifAction(m.id) }, t('pif.sc.action')))));
+    });
+    return h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('pif.sc.title')), ...rows);
+  }
+
   // Keystore injector conflicts. Two injectors on at once fight, so: install the original OMK (latest GitHub release) and
   // switch the other one off, or just switch the other one off when OMK is already here. Nothing is ever removed.
   const teeUi = { busy: false };
@@ -2230,7 +2259,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'keybox': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('keybox') }, t('hc.fix.keybox'))); break;
       case 'tee-off': hcList(r.arg).forEach((x) => b.push(dis(confirmBtn(t('hc.fix.off', { name: x.name }), 'btn small primary', () => hcFix('tee-off ' + q(x.id), 'hc.done.off', [6]))))); break;
       case 'pif-pick': b.push(h('button', { class: 'btn small primary', onclick: () => { hcs.pick = hcs.pick ? null : { id: '' }; render(); } }, t('hc.fix.pick'))); break;
-      case 'pif': b.push(h('button', { class: 'btn small', onclick: () => goTab('main', 'pif-card') }, t('hc.fix.pif'))); break;
+      case 'pif': b.push(h('button', { class: 'btn small', onclick: () => goTab('integrity', 'pif-card') }, t('hc.fix.pif'))); break;
       case 'updates': b.push(h('button', { class: 'btn small primary', onclick: () => goTab('settings', 'upd-card') }, t('hc.fix.updates'))); break;
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
       case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
@@ -2280,7 +2309,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   function tabHealth() {
     const s = hcSummary();
-    return h('div', {}, h('div', { class: 'page-title' }, t('hc.page')), h('p', { class: 'note' }, t('hc.desc')), healthCard(s), integrityCheckCard());
+    return h('div', {}, h('div', { class: 'page-title' }, t('hc.page')), h('p', { class: 'note' }, t('hc.desc')), healthCard(s));
   }
 
   // "Check integrity": 1) open an installed checker app (the first found below), 2) none: Play Store at Play Integrity
@@ -3638,7 +3667,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'text' }, h('div', { class: 'setting-title greyed-text' }, t('pi.engine')), h('small', {}, status)),
         h('label', { class: 'switch off-locked' }, sw, h('span', { class: 'slider' }))));
 
-    return h('div', {}, top, pifCard(), pifUpdateCard());
+    return h('div', {}, top, pifCard(), pifShortcutsCard(), pifUpdateCard(), integrityCheckCard());
   }
 
   // ---------- shell ----------
