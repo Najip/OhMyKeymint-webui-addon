@@ -3963,16 +3963,26 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const rowText = (it) => 'TAKR ' + it.id + ' · ' + String(it.key_format || '').toUpperCase() +
         (it.nearest_expiry ? ' · ' + t('keybox.repoExp', { date: String(it.nearest_expiry).slice(0, 10) }) : '') +
         (it._brand ? ' (' + it._brand + ')' : '');
-      const savedOf = (id) => (lib[slot] || []).find((x) => x.name === 'repo-' + id + '.xml' || x.name === 'repo-' + id);
       const inUseHash = () => (slot === 'tee' ? lib.teeHash : lib.sbHash);
       const renderHead = () => { headEl.textContent = detMfr ? t('keybox.repoListLabel', { mfr: detMfr }) : t('keybox.repoListLabelAny'); };
+      // Match a listed keybox to one in the library, so a row can show "in use" or "saved": exact when it was saved as
+      // repo-<id>, otherwise by its soonest cert expiry (info.until), which is what the repo lists as nearest_expiry.
+      const libFor = (it) => (lib[slot] || []).find((x) => {
+        const m = /^repo-(\d+)(?:\.xml)?$/.exec(x.name || '');
+        if (m && String(it.id) === m[1]) return true;
+        if (x.info && x.info.until && String(it.nearest_expiry || '').slice(0, 10) === new Date(x.info.until).toISOString().slice(0, 10)) return true;
+        return false;
+      });
+      // A reference row (not tappable - the repository opens only from the button below). Ticks the in-use keybox, and
+      // marks a dim check on ones already in the library.
       const rowEl = (it) => {
-        const saved = savedOf(it.id);
-        const used = !!(saved && saved.hash && saved.hash === inUseHash());
+        const mine = libFor(it);
+        const used = !!(mine && mine.hash && mine.hash === inUseHash());
+        const saved = !!mine && !used;
         const right = used ? h('span', { class: 'kb-repo-used' }, '✓ ' + t('keybox.repoUsedLabel'))
-          : (saved ? h('span', { class: 'kb-repo-saved dim' }, t('keybox.repoSaved')) : null);
-        return h('button', { class: 'btn small kb-repo-item' + (used ? ' used' : ''), type: 'button',
-          'aria-label': rowText(it) + (used ? ' — ' + t('keybox.repoUsedLabel') : ''), onclick: go(() => pick(it)) },
+          : (saved ? h('span', { class: 'kb-repo-saved dim' }, '✓ ' + t('keybox.repoSaved')) : null);
+        return h('div', { class: 'kb-repo-item' + (used ? ' used' : (saved ? ' saved' : '')),
+          'aria-label': rowText(it) + (used ? ' — ' + t('keybox.repoUsedLabel') : (saved ? ' — ' + t('keybox.repoSaved') : '')) },
           h('span', { class: 'kb-repo-dot', 'aria-hidden': 'true' }, '🟢'),
           h('span', { class: 'kb-repo-item-tx' }, rowText(it)),
           right);
@@ -4010,16 +4020,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         statusEl.textContent = matched ? t('keybox.repoInUseMatch', { mfr: dev })
           : t('keybox.repoInUseSpoof', { kb: v.kbMfr || '?', mfr: dev });
       }
-      async function pick(it) {
-        const saved = savedOf(it.id);
-        if (saved) {
-          if (saved.hash === inUseHash()) toast(t('keybox.repoHave', { name: saved.name }));
-          else await useFor(saved, t('keybox.repoReapplied', { name: saved.name }));
-          renderRows(); refreshStatus(); return;
-        }
-        toast(t('keybox.repoViaPage'));
-        openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); });
-      }
       async function load(force) {
         loading = true; noteEl.hidden = true; renderRows();
         const mk = 'm:' + (detMfr || '').toLowerCase();
@@ -4035,8 +4035,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       renderHead(); renderRows();
       realMfr().then((m) => { detMfr = (m || '').trim(); renderHead(); load(false); });
       const credit = h('a', { class: 'kb-repo-credit dim', href: REPO_KB_URL, onclick: (e) => { e.preventDefault(); openExternal(REPO_KB_URL); } }, t('keybox.repoCredit') + ' ↗');
+      const btnIc = h('span', { class: 'imp-ic', 'aria-hidden': 'true' }); btnIc.innerHTML = IMP_ICON.repo;
       const repoBtn = h('button', { class: 'btn small primary kb-repo-open', type: 'button',
-        onclick: go(() => { toast(t('keybox.repoViaPage')); openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); }); }) }, t('keybox.repoOpen'));
+        onclick: go(() => { toast(t('keybox.repoViaPage')); openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); }); }) }, btnIc, h('span', {}, t('keybox.repoOpen')));
       return h('div', { class: 'kb-repo' },
         h('div', { class: 'kb-repo-head' }, ic, h('span', { class: 'kb-repo-lbl' }, t('keybox.impRepo')), h('span', { class: 'imp-note' }, t('keybox.impRecommended'))),
         h('div', { class: 'kb-repo-row kb-repo-head-row' }, headEl, refreshBtn),
