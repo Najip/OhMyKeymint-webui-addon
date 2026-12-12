@@ -10,7 +10,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 | --- | --- |
 | [应用在更改后无法使用](#app-broke) | 银行应用崩溃或 RCS 失效——重装即可修复 |
 | [UPD-01 至 UPD-09](#upd-01) | 更新：本模块（设置 > 更新）、Oh My Keymint（OMK 标签）和 Play Integrity 提供模块（Play Integrity 标签页） |
-| [INS-01 至 INS-08](#ins-01) | 在 OMK 标签安装 Oh My Keymint，或在主页安装 RKP-Mfr-Auto-Match |
+| [INS-01 至 INS-08](#ins-01) | 在主页安装 Oh My Keymint 或 RKP-Mfr-Auto-Match |
 | [LNK-01 至 LNK-04](#lnk-01) | 本 WebUI 位于 Oh My Keymint 卡片上 |
 | [CFG-01 至 CFG-03](#cfg-01) | 保存或恢复 OMK 的设置 |
 | [KBX-01 至 KBX-06](#kbx-01) | Keybox |
@@ -98,7 +98,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 这一部分的原理与设计：[技术参考（英文）](../technical.md#5-webui-binding-to-the-oh-my-keymint-card)。
 
 ### LNK-01
-**未安装 Oh My Keymint。** 没有可放置本 WebUI 的卡片。请先安装 Oh My Keymint（OMK 标签）。
+**未安装 Oh My Keymint。** 没有可放置本 WebUI 的卡片。请先安装 Oh My Keymint（主页）。
 
 ### LNK-02
 **本模块的 WebUI 文件缺失。** 请重新刷入本模块的压缩包。
@@ -171,7 +171,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 这一部分的原理与设计：[技术参考（英文）](../technical.md#9-health-check-as-a-decision-procedure)。
 
 ### HC-01
-**未安装 Oh My Keymint。** 请在 OMK 标签安装（**安装** 按钮会从 GitHub 下载原版）。
+**未安装 Oh My Keymint。** 请在主页安装（**安装** 按钮会从 GitHub 下载原版）。
 
 更多：[Oh My Keymint 常见问题：How should I install OMK?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#how-should-i-install-omk)
 

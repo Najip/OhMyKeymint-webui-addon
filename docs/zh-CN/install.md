@@ -16,7 +16,7 @@
 
 ### 从这里安装的 OMK：WebUI 成为其默认界面，OMK 本身不被修改
 
-当安装程序或 OMK 标签为你安装原版时（*Replace it with the original Oh My Keymint?* / 安装按钮），本 WebUI 也会被放到 OMK 的卡片上作为默认 WebUI（即“关联”选项，见[说明](notes.md)），除非你之前选择了“独立”。如果安装结束时 OMK 的文件夹还不存在，则在下次开机时建立关联。
+当安装程序或主页标签为你安装原版时（*Replace it with the original Oh My Keymint?* / 安装按钮），本 WebUI 也会被放到 OMK 的卡片上作为默认 WebUI（即“关联”选项，见[说明](notes.md)），除非你之前选择了“独立”。如果安装结束时 OMK 的文件夹还不存在，则在下次开机时建立关联。
 
 - OMK 只从它自己的 GitHub 发布页下载（仅 `qwq233/OhMyKeymint`），确认是原版后由管理器**按发布原样**安装。OMK 内部不会被修改。
 - **OMK 继续从 qwq233 更新。** 其 `module.prop` 和更新链接保持原样，管理器仍然会从 qwq233 的仓库检查 OMK 新版本。本模块自己的更新链接只负责这个 WebUI。

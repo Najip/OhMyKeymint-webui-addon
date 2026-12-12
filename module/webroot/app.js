@@ -1171,7 +1171,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // a fork (or an OMK that cannot be verified) is a variant of OMK, not an error: a quiet note says so
     const variantNote = present && (o.variant === 'fork' || o.variant === 'unverified')
       ? h('p', { class: 'note' }, t(o.variant === 'fork' ? 'omk.forkNote' : 'omk.unverifiedNote', { author: o.author || '?' })) : null;
-    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, variantNote, actions, present ? omkUpdateCard() : omkChannelField());
+    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, variantNote, actions, present ? null : omkChannelField());
   }
 
   // Rewrites the description shown in the module manager (module/status.sh).
@@ -2631,18 +2631,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', { class: 'card keep-active hc-line', role: 'button', tabindex: '0', onclick: () => goTab('health') },
       h('div', { class: 'card-title', style: 'margin:0' }, t('hc.title')), s.pill(), h('span', { class: 'hc-go', 'aria-hidden': 'true' }, '›'));
   }
-  // Main shows OMK as one line (like Health); the full status, updates and restart buttons are on the OMK tab.
-  function omkLine() {
-    const o = state.omk || {};
-    const st = o.status || 'error';
-    const kind = { active: 'ok', restart: 'info', inactive: 'info', missing: 'warn', error: 'bad' }[st] || 'info';
-    const upd = state.latest && state.latest.newer;
-    return h('div', { class: 'card keep-active hc-line', role: 'button', tabindex: '0', onclick: () => goTab('omk') },
-      h('div', { class: 'card-title', style: 'margin:0' }, t('main.title')),
-      h('span', { class: 'pill ' + kind }, (OMK_EMOJI[st] || OMK_EMOJI.error) + ' ' + t('omk.st.' + st) + (o.version && st !== 'missing' ? ' ' + o.version : '')),
-      upd ? h('span', { class: 'pill info' }, t('omk.lineUpd')) : null,
-      h('span', { class: 'hc-go', 'aria-hidden': 'true' }, '›'));
-  }
+  // Main keeps the OMK status card; the OMK tab holds its updates and the restart buttons.
   function omkRestartCard() {
     return h('div', { class: 'card' },
       h('div', { class: 'card-title' }, t('tools.restart')),
@@ -2657,7 +2646,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function tabOmk() {
     const st = state.omk && state.omk.status;
     const live = st && st !== 'missing' && st !== 'restart';
-    return h('div', {}, omkCard(), live ? omkRestartCard() : null);
+    const present = st && st !== 'missing';
+    return h('div', {},
+      present ? omkUpdateCard() : h('div', { class: 'card' }, h('p', { class: 'note' }, t('omk.tabMissing')),
+        h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('main') }, t('omk.toMain')))),
+      live ? omkRestartCard() : null);
   }
   function tabHealth() {
     const s = hcSummary();
@@ -2846,7 +2839,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', { class: 'card' }, fold);
   }
   function tabMain() {
-    return h('div', {}, ...updatePrompts(), conflictCard(), omkLine(), healthLine(), conflictLocked() ? null : teeCard(), pifCard(), linkCard(), recommendedCard(),
+    return h('div', {}, ...updatePrompts(), conflictCard(), healthLine(), omkCard(), conflictLocked() ? null : teeCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {

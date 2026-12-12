@@ -12,7 +12,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | --- | --- |
 | [App stopped working after a change](#app-broke) | A banking app crashes, or RCS stops — a reinstall fixes it |
 | [UPD-01 to UPD-09](#upd-01) | Updates: this module (Settings > Updates), Oh My Keymint (OMK tab) and the Play Integrity provider (Play Integrity tab) |
-| [INS-01 to INS-08](#ins-01) | Installing Oh My Keymint (OMK tab) or RKP-Mfr-Auto-Match (Main tab) |
+| [INS-01 to INS-08](#ins-01) | Installing Oh My Keymint or RKP-Mfr-Auto-Match from the Main tab |
 | [LNK-01 to LNK-04](#lnk-01) | This WebUI on the Oh My Keymint card |
 | [CFG-01 to CFG-03](#cfg-01) | Saving or restoring OMK's settings |
 | [KBX-01 to KBX-06](#kbx-01) | Keyboxes |
@@ -100,7 +100,7 @@ How this part works, and why: [Technical reference](technical.md#7-distribution-
 How this part works, and why: [Technical reference](technical.md#5-webui-binding-to-the-oh-my-keymint-card).
 
 ### LNK-01
-**Oh My Keymint is not installed.** There is no card to put this WebUI on. Install Oh My Keymint first (OMK tab).
+**Oh My Keymint is not installed.** There is no card to put this WebUI on. Install Oh My Keymint first (Main tab).
 
 ### LNK-02
 **This module's WebUI files are missing.** Flash this module's zip again.
@@ -173,7 +173,7 @@ How this part works, and why: [Technical reference](technical.md#32-the-command-
 How this part works, and why: [Technical reference](technical.md#9-health-check-as-a-decision-procedure).
 
 ### HC-01
-**Oh My Keymint is not installed.** Install it from the OMK tab (the **Install** button downloads the original from GitHub).
+**Oh My Keymint is not installed.** Install it from the Main tab (the **Install** button downloads the original from GitHub).
 
 More: [Oh My Keymint FAQ: How should I install OMK?](https://github.com/qwq233/OhMyKeymint/blob/master/docs/FAQ.md#how-should-i-install-omk)
 
