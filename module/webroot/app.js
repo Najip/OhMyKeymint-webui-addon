@@ -3994,7 +3994,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         try { xml = await kbRepoGet(id); } catch (e) { xml = ''; }
         importBtn.disabled = false;
         if (xml && /<AndroidAttestation[\s>]/.test(xml)) await importTo(slot, xml, 'repo-' + id);
-        else { toast(t('keybox.repoViaPage'), true); openRepo(slot, mfrSel.value === '__all' ? null : mfrSel.value); }
+        else toastErr('KBX-06', t('keybox.repoDlErr'));
       }
       mfrSel.addEventListener('change', () => load(false));
       fillMfr(''); renderKb();
