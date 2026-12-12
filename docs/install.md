@@ -16,7 +16,7 @@ A fork that keeps OMK's module id, or an OMK that cannot be verified as the orig
 
 ### OMK installed from here: the WebUI becomes its default, OMK stays untouched
 
-When the installer or the Main tab installs the original for you (*Replace it with the original Oh My Keymint?* / the Install button), this WebUI is also put on OMK's card as its default WebUI (the "linked" choice, see [Notes](notes.md)), unless you chose "separate" earlier. If OMK's folder is not there yet when the install finishes, the link is made at the next boot.
+When the installer or the OMK tab installs the original for you (*Replace it with the original Oh My Keymint?* / the Install button), this WebUI is also put on OMK's card as its default WebUI (the "linked" choice, see [Notes](notes.md)), unless you chose "separate" earlier. If OMK's folder is not there yet when the install finishes, the link is made at the next boot.
 
 - OMK is downloaded from its own GitHub releases (`qwq233/OhMyKeymint` only), checked to be the original, and installed by your manager **as released**. Nothing inside OMK is modified.
 - **OMK keeps updating from qwq233.** Its `module.prop` and its update link are left as they are, so the manager still checks qwq233's repository for new OMK versions. This module's own update link only covers this WebUI.

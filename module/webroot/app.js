@@ -2631,6 +2631,34 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', { class: 'card keep-active hc-line', role: 'button', tabindex: '0', onclick: () => goTab('health') },
       h('div', { class: 'card-title', style: 'margin:0' }, t('hc.title')), s.pill(), h('span', { class: 'hc-go', 'aria-hidden': 'true' }, '›'));
   }
+  // Main shows OMK as one line (like Health); the full status, updates and restart buttons are on the OMK tab.
+  function omkLine() {
+    const o = state.omk || {};
+    const st = o.status || 'error';
+    const kind = { active: 'ok', restart: 'info', inactive: 'info', missing: 'warn', error: 'bad' }[st] || 'info';
+    const upd = state.latest && state.latest.newer;
+    return h('div', { class: 'card keep-active hc-line', role: 'button', tabindex: '0', onclick: () => goTab('omk') },
+      h('div', { class: 'card-title', style: 'margin:0' }, t('main.title')),
+      h('span', { class: 'pill ' + kind }, (OMK_EMOJI[st] || OMK_EMOJI.error) + ' ' + t('omk.st.' + st) + (o.version && st !== 'missing' ? ' ' + o.version : '')),
+      upd ? h('span', { class: 'pill info' }, t('omk.lineUpd')) : null,
+      h('span', { class: 'hc-go', 'aria-hidden': 'true' }, '›'));
+  }
+  function omkRestartCard() {
+    return h('div', { class: 'card' },
+      h('div', { class: 'card-title' }, t('tools.restart')),
+      h('p', { class: 'note' }, t('omk.restartNote')),
+      h('div', { class: 'actions', style: 'margin-top:0' },
+        h('button', { class: 'btn', onclick: () => restart('keymint') }, t('btn.keymint')),
+        h('button', { class: 'btn', onclick: () => restart('injector') }, t('btn.injector')),
+        h('button', { class: 'btn', onclick: () => restart('all') }, t('btn.both'))),
+      h('p', { class: 'note', style: 'margin-top:10px' }, t('tools.rebootNote')),
+      h('div', { class: 'actions', style: 'margin-top:0' }, confirmBtn(t('btn.rebootDevice'), 'btn', () => { sh('reboot'); })));
+  }
+  function tabOmk() {
+    const st = state.omk && state.omk.status;
+    const live = st && st !== 'missing' && st !== 'restart';
+    return h('div', {}, omkCard(), live ? omkRestartCard() : null);
+  }
   function tabHealth() {
     const s = hcSummary();
     return h('div', {}, h('div', { class: 'page-title' }, t('hc.page')), h('p', { class: 'note' }, t('hc.desc')), healthCard(s));
@@ -2818,7 +2846,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', { class: 'card' }, fold);
   }
   function tabMain() {
-    return h('div', {}, ...updatePrompts(), conflictCard(), healthLine(), omkCard(), conflictLocked() ? null : teeCard(), pifCard(), linkCard(), recommendedCard(),
+    return h('div', {}, ...updatePrompts(), conflictCard(), omkLine(), healthLine(), conflictLocked() ? null : teeCard(), pifCard(), linkCard(), recommendedCard(),
       h('div', { class: 'card' }, h('p', { class: 'note' }, t('main.note')), buildForm(MAIN, restartKeymintBtn())));
   }
   function tabTrust() {
@@ -3837,14 +3865,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   function tabTools() {
     const wrap = h('div');
-    wrap.appendChild(h('div', { class: 'card' },
-      h('div', { class: 'card-title' }, t('tools.restart')),
-      h('div', { class: 'actions', style: 'margin-top:0' },
-        h('button', { class: 'btn', onclick: () => restart('keymint') }, t('btn.keymint')),
-        h('button', { class: 'btn', onclick: () => restart('injector') }, t('btn.injector')),
-        h('button', { class: 'btn', onclick: () => restart('all') }, t('btn.both'))),
-      h('p', { class: 'note', style: 'margin-top:10px' }, t('tools.rebootNote')),
-      h('div', { class: 'actions', style: 'margin-top:0' }, confirmBtn(t('btn.rebootDevice'), 'btn', () => { sh('reboot'); }))));
 
     // Backups, newest first: what file, when, how big. Restore (tap twice) puts it back; the file it replaces is backed
     // up first, so a restore can be undone the same way.
@@ -3986,7 +4006,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   // ---------- shell ----------
   const TABS = [
-    ['main', tabMain], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
+    ['main', tabMain], ['omk', tabOmk], ['health', tabHealth], ['keybox', tabKeybox], ['integrity', tabIntegrity], ['targets', tabTargets], ['trust', tabTrust], ['device', tabDevice],
     ['filter', tabFilter], ['raw', tabRaw], ['tools', tabTools], ['settings', tabSettings],
   ];
   let active = 'main';
@@ -4029,7 +4049,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // Locked until OMK has started once (just installed, reboot pending) or while it is not installed:
     // everything that edits OMK is greyed out and inert. The status cards and Settings stay usable.
     const lockedByConflict = !isLocked() && conflictLocked();
-    if ((isLocked() || lockedByConflict) && active !== 'settings' && active !== 'integrity' && active !== 'health') {
+    if ((isLocked() || lockedByConflict) && active !== 'settings' && active !== 'integrity' && active !== 'health' && active !== 'omk') {
       if (content.classList.contains('card')) greyOut(content);
       else Array.from(content.children).forEach((ch) => { if (!ch.classList.contains('keep-active')) greyOut(ch); });
       if (active !== 'main' && lockedByConflict) {

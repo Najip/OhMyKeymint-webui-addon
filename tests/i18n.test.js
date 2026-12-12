@@ -27,5 +27,5 @@ for (const k of ['system', 'en', 'zh']) assert('lang.' + k in en);
 // Play Integrity tab: channel names, the per-channel 'none' note and the switch button
 for (const c of ['canary', 'release']) for (const k of ['pif.ch.', 'pif.ch.none.', 'pif.ch.switch.', 'pif.row.']) assert(k + c in en, 'missing ' + k + c);
 for (const k of ['system', 'light', 'dark', 'amoled']) assert('theme.' + k in en);
-for (const k of ['targets', 'main', 'trust', 'device', 'filter', 'keybox', 'raw', 'tools', 'settings']) assert('tab.' + k in en);
+for (const k of ['targets', 'main', 'omk', 'trust', 'device', 'filter', 'keybox', 'raw', 'tools', 'settings']) assert('tab.' + k in en);
 console.log('i18n ok (' + Object.keys(en).length + ' keys, 2 languages)');
