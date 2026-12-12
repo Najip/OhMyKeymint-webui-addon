@@ -2065,7 +2065,26 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       box.textContent = (tl.out || '').trim() || t('debug.empty');
       box.scrollTop = box.scrollHeight;
     };
-    sw.addEventListener('change', async () => { await sh('sh ' + q(DBG_SH) + (sw.checked ? ' on' : ' off')); await load(); });
+    sw.addEventListener('change', async () => {
+      const on = sw.checked;
+      await sh('sh ' + q(DBG_SH) + (on ? ' on' : ' off'));
+      // Single log switch: also set OhMyKeymint's own log level (config.toml + injector.toml) to match, and hot-apply it
+      // with a keymint restart so one toggle governs all logging. The restart is hot (no reboot) and does not swap the
+      // WebUI's files, so it will not make this page go stale the way a zip hot-update can.
+      try {
+        const fresh = await shParts([['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)]]);
+        const cfg0 = (fresh.cfg && fresh.cfg.ok && fresh.cfg.out.trim()) ? fresh.cfg.out : state.cfg;
+        const inj0 = (fresh.inj && fresh.inj.ok && fresh.inj.out.trim()) ? fresh.inj.out : state.inj;
+        const lvl = T.quote(on ? 'debug' : 'off');
+        const cfg1 = cfg0 ? T.set(cfg0, 'main', 'log_level', lvl) : cfg0;
+        const inj1 = inj0 ? T.set(inj0, 'main', 'log_level', lvl) : inj0;
+        let hotNeeded = false;
+        if (cfg1 && cfg1 !== state.cfg) { const r = await writeFile(CFG, cfg1); if (r.ok) { state.cfg = cfg1; hotNeeded = true; } }
+        if (inj1 && inj1 !== state.inj) { const r = await writeFile(INJ, inj1); if (r.ok) state.inj = inj1; }   // injector re-reads per app, no restart
+        if (hotNeeded) await restart('keymint', true);   // config.toml log level applies after a (hot) keymint restart
+      } catch (e) { /* the debug switch itself already applied; OMK's own level is best-effort */ }
+      await load();
+    });
     const capture = h('button', { class: 'btn primary', onclick: async () => { await sh('sh ' + q(DBG_SH) + ' snapshot'); await load(); toast(t('toast.captured')); } }, t('btn.capture'));
     const refresh = h('button', { class: 'btn', onclick: async () => { await load(); toast(t('toast.logRefreshed')); } }, t('btn.refresh'));
     const copy = h('button', { class: 'btn', onclick: async () => {
