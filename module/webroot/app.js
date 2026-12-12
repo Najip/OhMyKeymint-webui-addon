@@ -32,6 +32,12 @@
   // The companion module. Its WebUI writes this note when it finds a newer version on its chosen channel (any install of it
   // removes the note). With both installed, Main shows that too, with a button that opens its WebUI (crosswebui.sh).
   const RKP = { id: 'rkp_mfr_auto', name: 'RKP-Mfr-Auto-Match', note: '/data/adb/rkp_mfr_auto.update.note', repo: 'https://github.com/Najip/RKP-Mfr-Auto-Match' };
+  // The newer keybox features (real-maker detection, the auto-match status line) rely on the RKP companion speaking a
+  // known contract. RKP advertises a capability level in its .abi file and an RKP_ABI line in --status; OMK trusts its
+  // real-maker reading and shows the full status only from RKP_MIN_ABI up, and nudges to update RKP below that. Paired
+  // use only: with RKP absent, OMK uses the phone's own props and shows no nudge; RKP on its own ignores all of this.
+  const RKP_ABI_FILE = '/data/adb/' + RKP.id + '.abi';
+  const RKP_MIN_ABI = 2;
   // Apps the user switched off here: the new-app monitor does not switch them on again when they are reinstalled.
   const AUTO_SKIP = HOME + '/auto_skip.list';
   const SB_ACK = HOME + '/strongbox_ack';
@@ -3461,6 +3467,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       el.appendChild(h('div', { class: 'hero-kb-line' }, h('span', { class: 'hero-kb-lbl' }, t(key)), verdictPill(u[id]),
         u[id].rkp ? h('span', { class: 'pill info' }, 'RKP') : null));
     });
+    // The keybox in use is revoked / expired / otherwise not valid: say so plainly here on the Main tab too.
+    if ((u.tee && u.tee.verdict !== 'valid') || (u.sb && u.sb.verdict !== 'valid')) {
+      el.appendChild(h('p', { class: 'note warn hero-kb-warn' }, t('keybox.inUseInvalid')));
+    }
   }
   async function loadKbUse() {
     state.kbUse = null;
@@ -3477,6 +3487,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const sbBox = h('div');
     const inUse = h('div');
     const lib = { tee: [], sb: [], teeHash: '', sbHash: '' };
+    // Resolves once the library has been read at least once, so the repo list can repaint its saved / in-use ticks as
+    // soon as the data is known - without the user pressing refresh.
+    let libLoaded = false, libReadyRes = null; const libReady = new Promise((res) => { libReadyRes = res; });
     const kset = { auto: true, limit: 5, expired: true };
     let fresh = null;   // the keybox that was just added: never cleaned up in the same run
     const DIR = { tee: KB_LIB, sb: KB_LIB_SB };
@@ -3504,6 +3517,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       lib.tee.concat(lib.sb).forEach((it) => { it.info = kbInspect(it.xml); it.size = it.xml.length; });
       if (!skipTidy && await tidy()) return;
       drawInUse(); drawLib(teeBox, 'tee'); drawLib(sbBox, 'sb'); syncSettings();
+      libLoaded = true; if (libReadyRes) { libReadyRes(); libReadyRes = null; }
     };
 
     // ---- clean-up: runs when this tab loads (there is no background job). Never touches the keybox in use or the one just added.
@@ -3653,7 +3667,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // The keybox in use is about to expire or has expired: say so in words, under its line.
     const useWarn = (info) => {
       if (info.verdict === 'expired') return h('p', { class: 'note warn kb-warn' }, t('keybox.warn.expired'));
-      if (info.verdict !== 'valid') return null;
+      if (info.verdict !== 'valid') return h('p', { class: 'note warn kb-warn' }, t('keybox.inUseInvalid'));
       const d = kbLeft(info, Date.now()).days;
       return d <= 1 ? h('p', { class: 'note warn kb-warn' }, t(d <= 0 ? 'keybox.warn.today' : 'keybox.warn.tomorrow')) : null;
     };
@@ -3894,7 +3908,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // later spoofs the vendor/odm/system props that are still untouched today. Without RKP, fall back to those
     // partitions (which it does not spoof now), then the base prop.
     async function realMfr() {
-      const r = await sh('v=$(head -n 1 /data/adb/' + RKP.id + '.real_mfr 2>/dev/null | tr -d "\\r"); ' +
+      // Trust RKP's saved real maker only when the companion advertises the capability level that guarantees it is the
+      // clean pre-spoof value (its .abi file >= RKP_MIN_ABI). Otherwise - RKP absent, or older than that - fall back to
+      // the phone's own vendor/odm/system props, which RKP never spoofs. The base prop is the last resort either way.
+      const r = await sh('v=""; abi=$(head -n 1 ' + q(RKP_ABI_FILE) + ' 2>/dev/null | tr -dc 0-9); ' +
+        'if [ -n "$abi" ] && [ "$abi" -ge ' + RKP_MIN_ABI + ' ] 2>/dev/null; then v=$(head -n 1 /data/adb/' + RKP.id + '.real_mfr 2>/dev/null | tr -d "\\r"); fi; ' +
         '[ -n "$v" ] || v=$(getprop ro.product.vendor.manufacturer 2>/dev/null); ' +
         '[ -n "$v" ] || v=$(getprop ro.product.odm.manufacturer 2>/dev/null); ' +
         '[ -n "$v" ] || v=$(getprop ro.product.system.manufacturer 2>/dev/null); ' +
@@ -3944,7 +3962,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!/^IS_RKP=/m.test(out)) return null;
       const g = (k) => ((out.match(new RegExp('^' + k + '=(.*)$', 'm')) || [])[1] || '').trim();
       const kb = g('RKP_MFR'), real = g('REAL_MFR');
-      return { isRkp: g('IS_RKP') === '1', kbMfr: kb, realMfr: real, matched: !!(kb && real && kb.toLowerCase() === real.toLowerCase()) };
+      const abi = parseInt(g('RKP_ABI'), 10) || 0;   // capability level RKP advertises; 0 when it is too old to report one
+      return { isRkp: g('IS_RKP') === '1', kbMfr: kb, realMfr: real, abi: abi, compat: abi >= RKP_MIN_ABI, matched: !!(kb && real && kb.toLowerCase() === real.toLowerCase()) };
     }
     // The repo picker: a reference list of keyboxes that match the chosen manufacturer. Tap one you already have to
     // re-apply it from the library (no round trip); tap one you don't to open the repo page and grab it there (the repo
@@ -3956,6 +3975,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const noteEl = h('p', { class: 'note', hidden: 'hidden' });
       const listEl = h('div', { class: 'kb-repo-list' });
       const statusEl = h('p', { class: 'note kb-repo-status', hidden: 'hidden' });
+      // Shown only when RKP is installed but older than the newer features need (paired use): nudge to update it.
+      const compatEl = h('p', { class: 'note warn kb-repo-compat', hidden: 'hidden' });
+      compatEl.appendChild(document.createTextNode(t('keybox.repoRkpOld') + ' '));
+      compatEl.appendChild(h('a', { href: RKP.repo + '/releases', onclick: (e) => { e.preventDefault(); openExternal(RKP.repo + '/releases'); } }, t('keybox.repoUpdateRkp') + ' ↗'));
       state.repoKb = state.repoKb || {};
       let items = null, loading = true, expanded = false, detMfr = '', noMatch = false;
       const SHOWN = 5;
@@ -3967,11 +3990,22 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const renderHead = () => { headEl.textContent = detMfr ? t('keybox.repoListLabel', { mfr: detMfr }) : t('keybox.repoListLabelAny'); };
       // Match a listed keybox to one in the library, so a row can show "in use" or "saved": exact when it was saved as
       // repo-<id>, otherwise by its soonest cert expiry (info.until), which is what the repo lists as nearest_expiry.
+      // Match a repo-listed keybox to one in the library so a row can show "saved" / "in use". The repo list carries no
+      // serial, so beyond an exact repo-<id> name we fingerprint on what it does expose - soonest expiry, the RKP flag
+      // and the certificate count. That also catches a repo keybox the user downloaded in a browser and added by the
+      // file picker (named whatever the file was). A keybox matching none of this - a genuinely hand-made one - is left
+      // alone, never ticked.
+      const sameKb = (x, it) => {
+        const info = x.info; if (!info) return false;
+        if (!info.until || String(it.nearest_expiry || '').slice(0, 10) !== new Date(info.until).toISOString().slice(0, 10)) return false;
+        if (!!it.is_rkp !== !!info.rkp) return false;
+        if (it.cert_count != null && Number(it.cert_count) !== (info.keys || []).reduce((s, k) => s + (k.certs || 0), 0)) return false;
+        return true;
+      };
       const libFor = (it) => (lib[slot] || []).find((x) => {
         const m = /^repo-(\d+)(?:\.xml)?$/.exec(x.name || '');
-        if (m && String(it.id) === m[1]) return true;
-        if (x.info && x.info.until && String(it.nearest_expiry || '').slice(0, 10) === new Date(x.info.until).toISOString().slice(0, 10)) return true;
-        return false;
+        if (m && String(it.id) === m[1]) return true;   // saved as repo-<id>: an exact, certain match
+        return sameKb(x, it);
       });
       // A reference row (not tappable - the repository opens only from the button below). Ticks the in-use keybox, and
       // marks a dim check on ones already in the library.
@@ -4009,6 +4043,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       };
       async function refreshStatus() {
         let v = null; try { v = await rkpVerdict(); } catch (e) { v = null; }
+        // RKP installed (paired) but too old for the newer checks: nudge to update it. Nothing shown when RKP is absent.
+        compatEl.hidden = !(rkpOn() && v && !v.compat);
         if (!v || !v.isRkp) { statusEl.hidden = true; return; }
         // The device's true maker is the vendor-partition value (detMfr), which RKP never spoofs. RKP's own REAL_MFR can
         // read a still-spoofed prop right after a keybox switch, which flipped this line, so match the keybox against detMfr.
@@ -4031,6 +4067,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           else { items = (!force && state.repoKb.__all) ? state.repoKb.__all : await kbRepoAll(); state.repoKb.__all = items; noMatch = true; }
         } catch (e) { items = []; noMatch = false; toastErr('KBX-06', (e && e.message) || t('keybox.repoListErr')); }
         loading = false; renderRows(); renderNote(); refreshStatus();
+        libReady.then(() => renderRows());   // repaint the saved / in-use ticks once the library is known (no manual refresh)
       }
       renderHead(); renderRows();
       realMfr().then((m) => { detMfr = (m || '').trim(); renderHead(); load(false); });
@@ -4041,7 +4078,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return h('div', { class: 'kb-repo' },
         h('div', { class: 'kb-repo-head' }, ic, h('span', { class: 'kb-repo-lbl' }, t('keybox.impRepo')), h('span', { class: 'imp-note' }, t('keybox.impRecommended'))),
         h('div', { class: 'kb-repo-row kb-repo-head-row' }, headEl, refreshBtn),
-        noteEl, listEl, statusEl, repoBtn,
+        noteEl, listEl, statusEl, compatEl, repoBtn,
         credit);
     }
     // Ways to bring in a keybox, for one slot. TEE: Repo (recommended), File, AOSP. StrongBox: File only (plus the link
