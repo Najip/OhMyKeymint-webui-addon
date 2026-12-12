@@ -3889,13 +3889,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('button', { class: 'btn small import-btn', onclick }, ic, h('span', {}, label)),
         note ? h('span', { class: 'imp-note' }, note) : null);
     }
-    // The phone's true manufacturer, to default the repo match to. Read the vendor partition first (RKP does not spoof it;
-    // the base prop can read the keybox value), then the other partitions, then RKP's saved value, then the base prop.
+    // The phone's true manufacturer, for the repo match. RKP-Mfr-Auto-Match saves it (captured at boot, before any
+    // spoofing) in its real_mfr file, so that is the source of truth and comes first — it stays correct even if RKP
+    // later spoofs the vendor/odm/system props that are still untouched today. Without RKP, fall back to those
+    // partitions (which it does not spoof now), then the base prop.
     async function realMfr() {
-      const r = await sh('v=$(getprop ro.product.vendor.manufacturer 2>/dev/null); ' +
+      const r = await sh('v=$(head -n 1 /data/adb/' + RKP.id + '.real_mfr 2>/dev/null | tr -d "\\r"); ' +
+        '[ -n "$v" ] || v=$(getprop ro.product.vendor.manufacturer 2>/dev/null); ' +
         '[ -n "$v" ] || v=$(getprop ro.product.odm.manufacturer 2>/dev/null); ' +
         '[ -n "$v" ] || v=$(getprop ro.product.system.manufacturer 2>/dev/null); ' +
-        '[ -n "$v" ] || v=$(head -n 1 /data/adb/rkp_mfr_auto.real_mfr 2>/dev/null | tr -d "\\r"); ' +
         '[ -n "$v" ] || v=$(getprop ro.product.manufacturer 2>/dev/null); printf %s "$v"');
       return ((r && r.out) || '').trim();
     }
