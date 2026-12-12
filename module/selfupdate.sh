@@ -8,6 +8,10 @@
 #           Keymint card back as it was). keep undoes that.
 #   omk-fetch <url> [sha256] | omk-install   the same for Oh My Keymint itself (qwq233's original only: id, author and
 #           update link are checked). Its native service is only replaced at the next boot, so it always ends in "reboot".
+#   pif-fetch <url> [sha256] | pif-install [zip] [installed id]   the same for the Play Integrity provider (Play
+#           Integrity tab): PIF Inject by KOWX712 or Play Integrity Fork by osm0sis, from the maintainer's own releases or
+#           from the daily Canary build of the forks Najip/PlayIntegrityFix and AndroidGamingWiki/PlayIntegrityFork.
+#           It runs in Zygisk, so it always ends in "reboot". See pif_swap for a change of module id.
 # Prints UPD_RESULT=... lines (after install also UPD_APPLY=hot|reboot); the installer's own output is in /data/adb/omk_control/update.log.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
@@ -27,7 +31,13 @@ case "$1" in omk-*)
   ZIP="$TMPD/omk_original_update.zip"
   BASE="https://github.com/qwq233/OhMyKeymint/releases/download/"
   LOG="$HOME_DIR/omk_update.log" ;;
+pif-*)
+  WHAT=pif
+  ZIP="$TMPD/omk_pif_update.zip"
+  LOG="$HOME_DIR/pif_update.log" ;;
 esac
+# Where a Play Integrity provider zip may come from, and which module id it must carry (set by url_ok).
+PIF_WANT=""
 
 # Downloader. Stock Android has no curl or wget for shell scripts, so the first choice is our own tiny downloader
 # (bin/dl.jar, source in tools/dl): it runs with Android's app_process and uses the phone's own HTTPS stack and
@@ -86,9 +96,48 @@ is_ours() {
     printf '%s\n' "$p" | tr 'A-Z' 'a-z' | grep -q '^updatejson=https://raw.githubusercontent.com/qwq233/ohmykeymint/'
     return
   fi
+    [ "$WHAT" = pif ] && { is_pif "$1"; return; }
   unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | grep -q '^id=omk_control$'
 }
 OURS_TXT="this module (id omk_control)"; [ "$WHAT" = omk ] && OURS_TXT="the original Oh My Keymint (id, author and update link checked)"
+[ "$WHAT" = pif ] && OURS_TXT="PIF Inject (KOWX712) or Play Integrity Fork (osm0sis), or their Canary build (id, name and update link checked)"
+
+# A Play Integrity provider zip: a known id (the one its download address belongs to, when known), "Play Integrity" in
+# its name, and, when it has an update link, one of the maintainer's own or the Canary channel's. osm0sis moved Play
+# Integrity Fork from id playintegrityfix to playintegrityfork after v19, so both ids count for his builds.
+is_pif() {
+  p=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r') || return 1
+  _id=$(printf '%s\n' "$p" | sed -n 's/^id=//p' | head -n 1)
+  case "$_id" in playintegrityfix|playintegrityfork) ;; *) return 1 ;; esac
+  case "$PIF_WANT" in "") ;; *" $_id "*) ;; *) return 1 ;; esac
+  printf '%s\n' "$p" | grep -qi '^name=.*play integrity' || return 1
+  _uj=$(printf '%s\n' "$p" | sed -n 's/^updateJson=//p' | head -n 1 | tr 'A-Z' 'a-z')
+  case "$_uj" in
+    ""|https://fastly.jsdelivr.net/gh/kowx712/playintegrityfix@*|https://cdn.jsdelivr.net/gh/kowx712/playintegrityfix@*) ;;
+    https://raw.githubusercontent.com/kowx712/playintegrityfix/*|https://raw.githubusercontent.com/osm0sis/playintegrityfork/*) ;;
+    https://github.com/najip/playintegrityfix/releases/download/canary/*) ;;
+    https://github.com/androidgamingwiki/playintegrityfork/releases/download/canary/*) ;;
+    *) return 1 ;;
+  esac
+}
+
+# The download address: only from the releases of this addon, of qwq233's OMK, or (pif) of the two providers and their
+# Canary forks. Safe characters only (it is passed on to a shell).
+url_ok() {
+  case "$1" in *[!A-Za-z0-9._/:+-]*) return 1 ;; esac
+  if [ "$WHAT" = pif ]; then
+    case "$1" in
+      https://github.com/KOWX712/PlayIntegrityFix/releases/download/*.zip|https://github.com/Najip/PlayIntegrityFix/releases/download/Canary/*.zip)
+        PIF_WANT=" playintegrityfix " ;;
+      https://github.com/osm0sis/PlayIntegrityFork/releases/download/*.zip|https://github.com/AndroidGamingWiki/PlayIntegrityFork/releases/download/Canary/*.zip)
+        PIF_WANT=" playintegrityfix playintegrityfork " ;;
+      *) return 1 ;;
+    esac
+    return 0
+  fi
+  case "$1" in "$BASE"*.zip) return 0 ;; esac
+  return 1
+}
 
 manager() {
   if [ -n "$OMK_TEST_MANAGER" ]; then echo "$OMK_TEST_MANAGER"; return; fi
@@ -98,8 +147,7 @@ manager() {
 }
 
 fetch() {
-  case "$1" in "$BASE"*.zip) ;; *) echo "UPD_RESULT=badurl"; return 1 ;; esac
-  case "$1" in *[!A-Za-z0-9._/:+-]*) echo "UPD_RESULT=badurl"; return 1 ;; esac
+  url_ok "$1" || { echo "UPD_RESULT=badurl"; return 1; }
   rm -f "$ZIP" "$ZIP.part"; mkdir -p "$TMPD" "$HOME_DIR"
   { echo "- Downloading ${1##*/}"; echo "  from ${1%/*}"; } > "$PROG"
   [ -n "$(dl_tools)" ] || { echo "! No downloader found on this phone" >> "$PROG"; echo "UPD_RESULT=nodownloader"; return 1; }
@@ -127,6 +175,7 @@ install_zip() {
   z="${1:-$ZIP}"
   is_ours "$z" || { echo "! The file is not $OURS_TXT" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
   [ "$WHAT" = omk ] && { install_omk "$z"; return; }
+  [ "$WHAT" = pif ] && { install_pif "$z" "$2"; return; }
   m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
   : > "$HOME_DIR/auto_update"
@@ -171,7 +220,45 @@ install_omk() {
   else echo "! The installer failed (exit code $rc), see the lines above" >> "$PROG"; echo "UPD_RESULT=failed"; return 1; fi
 }
 
+# Play Integrity provider: the manager's installer, output to pif_update.log and the live progress file. It runs in
+# Zygisk, so the new build starts at the next boot.
+install_pif() {
+  m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
+  mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
+  rm -f "$HOME_DIR/update.rc"
+  _new=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | sed -n 's/^id=//p' | head -n 1)
+  _name=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | sed -n 's/^name=//p' | head -n 1)
+  echo "- Installing ${_name:-the Play Integrity provider} with ${m%% *}" >> "$PROG"
+  { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
+  rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
+  [ "$1" = "$ZIP" ] && rm -f "$ZIP"
+  if [ "$rc" -eq 0 ]; then
+    pif_swap "$2" "$_new"
+    echo "- Done: it starts at the next reboot" >> "$PROG"
+    echo "UPD_APPLY=reboot"; echo "UPD_RESULT=ok"
+  else echo "! The installer failed (exit code $rc), see the lines above" >> "$PROG"; echo "UPD_RESULT=failed"; return 1; fi
+}
+
+# A change of channel can change the module id (Play Integrity Fork v19 is playintegrityfix, newer builds are
+# playintegrityfork). Newer builds remove the old id themselves; an older build does not know the new one, and both
+# would then run. So when the installed id ($1) differs from the new one ($2): the old one is marked for removal at the
+# next boot, and the settings files that osm0sis's own installer carries from the old id to the new one are carried back.
+pif_swap() {
+  case "$1" in playintegrityfix|playintegrityfork) ;; *) return 0 ;; esac
+  [ -n "$2" ] && [ "$1" != "$2" ] && [ -d "$ADB/modules/$1" ] || return 0
+  _dst="$ADB/modules_update/$2"; [ -d "$_dst" ] || _dst="$ADB/modules/$2"
+  if [ -d "$_dst" ]; then
+    for _f in custom.app_replace_list.txt custom.pif.json custom.pif.prop skipdelprop skipmatchdevice skippersistprop; do
+      [ -f "$ADB/modules/$1/$_f" ] && [ ! -f "$_dst/$_f" ] && cp -af "$ADB/modules/$1/$_f" "$_dst/$_f" && echo "- Kept $_f" >> "$PROG"
+    done
+  fi
+  : > "$ADB/modules/$1/remove" && echo "- $1 is removed at the next reboot (replaced by $2)" >> "$PROG"
+  return 0
+}
+
 case "$1" in
+  pif-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog pif-update "fetch -> $r" ;;
+  pif-install) r=$(install_zip "$2" "$3"); echo "$r"; dlog pif-update "install -> $r" ;;
   omk-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog omk-update "fetch -> $r" ;;
   omk-install) r=$(install_zip "$2"); echo "$r"; dlog omk-update "install -> $r" ;;
   fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog update "fetch -> $r" ;;

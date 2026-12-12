@@ -38,7 +38,7 @@
   // Canary and pre-release builds open with a red "experimental build" popup. Once it is confirmed (I understand plus a
   // small sum) this file is written (it holds the version it was confirmed on) and the popup is not shown again.
   const EXP_ACK = HOME + '/experimental_ack';
-  // Language, theme and update channel. Kept in the browser storage for a fast start, and in this file too: some managers
+  // Language, theme and the update channels (this addon, Play Integrity provider). Kept in the browser storage for a fast start, and in this file too: some managers
   // do not keep a WebUI's browser storage between openings, and then the choice was lost. The file wins at start.
   const PREFS = HOME + '/webui_prefs';
   const AUTO_SH = '/data/adb/modules/omk_control/autotarget.sh';
@@ -61,6 +61,11 @@
   const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
   // GitHub repos of the providers, for the public releases API (no login). inject and main are both KOWX712's PIF repo.
   const PIF_REPO = { inject: 'KOWX712/PlayIntegrityFix', main: 'KOWX712/PlayIntegrityFix', fork: 'osm0sis/PlayIntegrityFork' };
+  // Canary channel of the providers: forks that build the maintainer's newest commit every day and keep it as one rolling
+  // pre-release under the tag "Canary" (their .github/workflows/canary.yml). KOWX712's non-inject PIF ("main") has none.
+  const PIF_CANARY = { inject: 'Najip/PlayIntegrityFix', fork: 'AndroidGamingWiki/PlayIntegrityFork' };
+  const PIF_CH_KEY = 'omk_control_pif_channel';
+  const PIF_CHANNELS = ['canary', 'release'];
 
   // ---------- shell bridge ----------
   // Never end a command with "exit" (or call exit anywhere in it): the manager runs each command in a root shell that
@@ -409,7 +414,7 @@
       const m = kvOf(pf.out);
       const mods = pf.out.split('\n').filter((l) => l.startsWith('PIF_MOD=')).map((l) => {
         const a = l.slice(8).split('|');
-        return { id: a[0], name: a[1] || a[0], version: a[2] || '', variant: a[3] || 'other', on: a[4] === '1', status: a[5] || 'inactive', reason: a[6] || '' };
+        return { id: a[0], name: a[1] || a[0], version: a[2] || '', variant: a[3] || 'other', on: a[4] === '1', status: a[5] || 'inactive', reason: a[6] || '', code: a[7] || '' };
       });
       state.pif = { status: m.PIF_STATUS, mods, conflict: m.PIF_CONFLICT || '', zygisk: m.ZYGISK_STATE === 'found' ? { name: m.ZYGISK_NAME || 'Zygisk', on: m.ZYGISK_ENABLED === '1' } : null };
     }
@@ -1386,51 +1391,113 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.length ? h('div', { class: 'actions' }, ...actions) : null);
   }
 
-  // Compare provider versions by their leading numbers: "v17" -> [17], "v4.5-inject-s" -> [4,5]; null when either is
-  // not a version. Used to tell "update available" from "up to date" and from "installed is newer than any release"
-  // (a canary / self-built, so there is no release update to offer).
-  function pifNum(v) { const m = String(v || '').match(/(\d+(?:\.\d+)*)/); return m ? m[1].split('.').map(Number) : null; }
-  function pifCmp(a, b) {
-    const x = pifNum(a), y = pifNum(b); if (!x || !y) return null;
-    for (let i = 0; i < Math.max(x.length, y.length); i++) { const xi = x[i] || 0, yi = y[i] || 0; if (xi !== yi) return xi < yi ? -1 : 1; }
-    return 0;
+  // Provider updates, on two channels (dropdown, saved like the Settings channel):
+  //   release  the maintainer's own newest release of the installed variant (KOWX712 / osm0sis)
+  //   canary   the daily build of the maintainer's newest commit from the Canary forks (PIF_CANARY): unofficial, may break
+  // One press of Check looks up both channels for that provider (two GitHub requests, no login), so switching the dropdown
+  // needs no new request. Updating downloads the zip with this module's own downloader and hands it to the root manager
+  // (selfupdate.sh pif-fetch / pif-install, same window as this addon's own update). Fingerprints and spoof settings stay
+  // in the provider's own WebUI (KOWX712 asks that prints not be fetched with third-party tools).
+  function pifChannel() {
+    let c = 'release';
+    try { c = localStorage.getItem(PIF_CH_KEY) || 'release'; } catch (e) { /* ignore */ }
+    return PIF_CHANNELS.includes(c) ? c : 'release';
   }
-  // Provider updates. The maintainers publish public GitHub releases, so the latest tag is read and deep-linked.
-  // Fingerprints and spoof settings stay in the provider's own WebUI (KOWX712 asks that prints not be fetched with
-  // third-party tools), so this is status + updates, not a config editor.
+  const shaOk = (a) => (a && /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest : '');
   async function checkPifUpdate(variant) {
     const repo = PIF_REPO[variant]; if (!repo) return;
+    const V = window.OMKVer;
     state.pifUpd[variant] = { checking: true }; render();
+    const dl = (r) => 'https://github.com/' + r + '/releases/download/';
+    const out = {};
     try {
-      const list = await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=10');
-      const rel = (list || []).find((r) => r && !r.draft);
-      state.pifUpd[variant] = rel ? { tag: String(rel.tag_name || ''), url: rel.html_url || ('https://github.com/' + repo + '/releases') } : { err: true };
-    } catch (e) { state.pifUpd[variant] = { err: true }; }
+      const rel = V.pifPickRelease(await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=20'), variant);
+      const a = rel && (rel.assets || []).find((x) => /\.zip$/i.test(x.name || '') && String(x.browser_download_url || '').startsWith(dl(repo)));
+      out.release = rel ? { tag: String(rel.tag_name || ''), url: rel.html_url || ('https://github.com/' + repo + '/releases'), zip: a ? a.browser_download_url : '', size: (a && a.size) || 0, sha: shaOk(a) } : { none: true };
+    } catch (e) { out.release = { err: true, url: 'https://github.com/' + repo + '/releases' }; }
+    const cr = PIF_CANARY[variant];
+    if (!cr) out.canary = { unsupported: true };
+    else {
+      const page = 'https://github.com/' + cr + '/releases/tag/Canary';
+      try {
+        const rel = await ghJson('https://api.github.com/repos/' + cr + '/releases/tags/Canary');
+        const ci = V.pifCanaryInfo(rel);
+        const zip = ci && String(ci.asset.browser_download_url || '').startsWith(dl(cr) + 'Canary/') ? ci.asset.browser_download_url : '';
+        out.canary = ci ? { tag: ci.tag, code: ci.code, url: rel.html_url || page, zip, size: ci.asset.size || 0, sha: shaOk(ci.asset) } : { none: true };
+      } catch (e) {
+        // 404: no Canary posted (or it is being reposted right now); anything else: could not ask GitHub
+        out.canary = /http 404/.test((e && e.message) || '') ? { none: true } : { err: true, url: page };
+      }
+    }
+    state.pifUpd[variant] = out;
     render();
   }
+  const pifAct = (m, ch, lt) => window.OMKVer.pifAction({ version: m.version, code: m.code }, ch, lt);
   function pifUpdateCard() {
     const p = state.pif;
     if (!p || !p.mods.length) return null;
-    const vars = [];
-    p.mods.forEach((m) => { if (PIF_REPO[m.variant] && vars.indexOf(m.variant) < 0) vars.push(m.variant); });
-    if (!vars.length) return null;
-    const rows = [h('p', { class: 'note' }, t('pif.cfg'))];
-    vars.forEach((v) => {
-      const u = state.pifUpd[v] || {};
-      const installed = (p.mods.find((m) => m.variant === v) || {}).version || '';
-      let right;
-      if (u.checking) right = checkingRow();
-      else if (u.err) right = h('button', { class: 'btn small', onclick: () => openExternal(PIF_RELEASES[v === 'fork' ? 'fork' : 'kow']) }, t('pif.upd.err'));
-      else if (u.tag) {
-        const c = pifCmp(installed, u.tag);
-        const key = c === -1 ? 'pif.upd.newer' : c === 1 ? 'pif.upd.canary' : c === 0 ? 'pif.upd.current' : 'pif.upd.latest';
-        right = h('div', { class: 'actions' },
-          h('small', {}, t(key, { tag: u.tag })),
-          h('button', { class: 'btn small', onclick: () => openExternal(u.url) }, t('pif.upd.open')));
-      } else right = h('button', { class: 'btn small', onclick: () => checkPifUpdate(v) }, t('pif.upd.check'));
-      rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, t('pif.v.' + v))), right));
+    const mods = [];
+    p.mods.forEach((m) => { if (PIF_REPO[m.variant] && !mods.some((x) => x.variant === m.variant)) mods.push(m); });
+    if (!mods.length) return null;
+    const ch = pifChannel();
+    // "available" beside a channel in the dropdown: a newer build there (a switch to Canary counts: it is built from the
+    // newest commit; a switch back to Release does not, that can be an older build)
+    const avail = (c) => mods.some((m) => {
+      const lt = (state.pifUpd[m.variant] || {})[c]; const a = lt && lt.tag ? pifAct(m, c, lt) : null;
+      return a === 'update' || (a === 'switch' && c === 'canary');
     });
-    return h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('pif.upd.title')), ...rows);
+    const sel = h('select', { 'aria-label': t('upd.channel') }, ...PIF_CHANNELS.map((c) => h('option', { value: c }, t('pif.ch.' + c) + (avail(c) ? ' · ' + t('upd.avail') : ''))));
+    sel.value = ch;
+    sel.addEventListener('change', () => { lsSet(PIF_CH_KEY, sel.value); bg(savePrefs()); render(); });
+    const busy = selfUi.busy;
+    const blocks = mods.map((m) => {
+      const v = m.variant, u = state.pifUpd[v] || {}, lt = u[ch];
+      const rows = [h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('upd.installed')), h('span', { class: 'info-v' }, m.version || '?'))];
+      if (lt && lt.tag) rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('pif.row.' + ch)), h('span', { class: 'info-v' }, lt.tag)));
+      const notes = [], acts = [];
+      const done = selfUi.kind === 'pif' && selfUi.variant === v && !selfUi.busy;
+      if (done && selfUi.updated) {
+        // the update window has the details; the card offers the next step again in case the window was closed
+        notes.push(h('p', { class: 'note warn' }, t('pif.inst.rebootNote')));
+        acts.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+        acts.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
+      } else if (u.checking) acts.push(checkingRow());
+      else {
+        if (done && selfUi.failed) {
+          notes.push(h('p', { class: 'note warn' }, t('prog.failed', { why: selfUi.failed })));
+          acts.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
+        }
+        if (lt && lt.unsupported) notes.push(h('p', { class: 'note' }, t('pif.ch.noCanary')));
+        else if (lt && lt.none) notes.push(h('p', { class: 'note' }, t('pif.ch.none.' + ch)));
+        else if (lt && lt.err) {
+          notes.push(h('p', { class: 'note warn' }, t('pif.upd.err')));
+          acts.push(h('button', { class: 'btn', onclick: () => openExternal(lt.url) }, t('pif.upd.open')));
+        } else if (lt && lt.tag) {
+          const a = pifAct(m, ch, lt);
+          if (a === 'current') notes.push(h('p', { class: 'note' }, t('pif.upd.current')));
+          else if (a === 'ahead') notes.push(h('p', { class: 'note' }, t('pif.upd.canary')));
+          if (a === 'update' || a === 'switch') {
+            // a Canary version is long and already shown in the row above: its buttons do not repeat it
+            const label = a === 'switch' ? t('pif.ch.switch.' + ch, { tag: lt.tag }) : ch === 'canary' ? t('pif.ch.updateCanary') : t('self.update', { tag: lt.tag });
+            if (lt.zip) acts.push(confirmBtn(label, 'btn primary', () => installSelfUpdate(Object.assign({ variant: v, id: m.id }, lt), 'pif')));
+            else acts.push(h('button', { class: 'btn primary', onclick: () => openExternal(lt.url) }, label));
+          }
+          acts.push(h('button', { class: 'btn', onclick: () => openExternal(lt.url) }, t('pif.upd.open')));
+        }
+        acts.push(h('button', { class: 'btn', disabled: busy ? 'disabled' : null, onclick: () => checkPifUpdate(v) }, t('omk.checkUpdate')));
+      }
+      return h('div', { class: 'pif-upd' },
+        h('div', { class: 'app-pkg' }, t('pif.v.' + v)),
+        h('div', { class: 'info-list' }, ...rows),
+        ...notes,
+        h('div', { class: 'actions' }, ...acts));
+    });
+    return h('div', { class: 'card', id: 'pif-upd-card' },
+      h('div', { class: 'card-title' }, t('pif.upd.title')),
+      h('p', { class: 'note' }, t('pif.cfg')),
+      h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
+      ch === 'canary' ? h('p', { class: 'note warn' }, t('pif.ch.warn')) : null,
+      ...blocks);
   }
 
   // Shortcuts into the provider's own tooling: run its action (its fingerprint fetch) over our root shell, and a
@@ -1826,13 +1893,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Notes and buttons of the window, for the state the update is in (nothing while it runs: it cannot be stopped midway).
   function renderUpdWin() {
-    updWin.title.textContent = selfUi.kind === 'omk' ? t(selfUi.fresh ? 'omk.instTitle' : 'omk.updTitle') : t('upd.title');
+    updWin.title.textContent = selfUi.kind === 'omk' ? t(selfUi.fresh ? 'omk.instTitle' : 'omk.updTitle') : selfUi.kind === 'pif' ? t('pif.inst.title') : t('upd.title');
     updWin.notes.textContent = ''; updWin.actions.textContent = '';
     const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t('btn.close'));
     if (selfUi.busy) return;
     if (selfUi.updated) {
       if (selfUi.apply === 'reboot') {
-        updWin.notes.appendChild(h('p', { class: 'note warn' }, t(selfUi.kind === 'omk' ? 'omk.rebootNote' : 'prog.rebootNote')));
+        updWin.notes.appendChild(h('p', { class: 'note warn' }, t({ omk: 'omk.rebootNote', pif: 'pif.inst.rebootNote' }[selfUi.kind] || 'prog.rebootNote')));
         updWin.actions.appendChild(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
         // Oh My Keymint only starts at the next boot, but its files are in place now: reopening the WebUI re-reads its
         // state (the greyed-out controls come back), so offer a reload beside the reboot.
@@ -1988,14 +2055,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function stopRetryTimer() { if (retryTimer) { clearInterval(retryTimer); retryTimer = null; } }
   const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
-  // kind: 'self' (this addon) or 'omk' (Oh My Keymint itself: same window, its own zip and checks, always ends in a reboot).
+  // kind: 'self' (this addon), 'omk' (Oh My Keymint itself) or 'pif' (the Play Integrity provider: sl.variant, and sl.id
+  // is the id installed now). The last two use the same window with their own zip and checks, and always end in a reboot.
   async function installSelfUpdate(sl, kind, fresh) {
     if (selfUi.busy) return;
-    kind = kind === 'omk' ? 'omk' : 'self';
-    const ZIP = kind === 'omk' ? '/data/local/tmp/omk_original_update.zip' : ZIP_FILE;
-    const CMD = kind === 'omk' ? 'omk-' : '';
+    kind = kind === 'omk' || kind === 'pif' ? kind : 'self';
+    const ZIP = { omk: '/data/local/tmp/omk_original_update.zip', pif: '/data/local/tmp/omk_pif_update.zip' }[kind] || ZIP_FILE;
+    const CMD = kind === 'self' ? '' : kind + '-';
     stopClose(); stopRetryTimer();
     selfUi.busy = true; selfUi.kind = kind; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false; selfUi.lastSl = sl;
+    selfUi.variant = kind === 'pif' ? sl.variant : '';
     selfUi.fresh = kind === 'omk' && fresh === true;   // a first install, not an update: changes only the wording shown
     let cliPrefix = '';
     progCli(''); progShow(true); progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run', true);
@@ -2066,20 +2135,27 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       phase = 'install'; t0 = Date.now();
       progSet(t('prog.installing'), 60, 'run');
       startPoll();
-      r = await shBg('sh ' + q(SELFUPD) + ' ' + CMD + 'install');
+      // the provider's installed id goes along: a change of channel can change it (see pif_swap in selfupdate.sh)
+      r = await shBg('sh ' + q(SELFUPD) + ' ' + CMD + 'install' + (kind === 'pif' ? " '' " + q(sl.id || '') : ''));
       res = selfResult(r.out);
       await stopPoll();
       if (res !== 'ok') { fail(res || r.err || '?', r.out); return; }
       setFailCount(0); selfUi.failCount = 0;
-      await sh('rm -f /data/adb/omk_control/' + (kind === 'omk' ? 'update.note' : 'self_update.note') + '; sh /data/adb/modules/omk_control/status.sh');
+      if (kind !== 'pif') await sh('rm -f /data/adb/omk_control/' + (kind === 'omk' ? 'update.note' : 'self_update.note') + '; sh /data/adb/modules/omk_control/status.sh');
       selfUi.updated = sl.tag;
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
-      progSet(t(selfUi.kind === 'omk' ? 'omk.progDone' : (selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot'), { tag: sl.tag }), 100, 'ok');
+      progSet(t({ omk: 'omk.progDone', pif: 'pif.inst.progDone' }[kind] || (selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot'), { tag: sl.tag }), 100, 'ok');
       await progWait();   // let the bar reach 100 % before anything else
       if (kind === 'omk') toast(t('omk.doneReboot', { tag: sl.tag }), false, 9000);
+      else if (kind === 'pif') toast(t('pif.inst.doneReboot', { tag: sl.tag }), false, 9000);
       else if (selfUi.apply === 'reboot') toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
       else { toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000); setTimeout(startClose, 700); }
-    } finally { done = true; selfUi.busy = false; renderUpdWin(); if (kind === 'omk' && selfUi.updated) await loadAll(); render(); }
+    } finally {
+      done = true; selfUi.busy = false; renderUpdWin();
+      if (kind === 'omk' && selfUi.updated) await loadAll();
+      if (kind === 'pif' && selfUi.updated) await loadPif();   // the provider now shows "restart: updated"
+      render();
+    }
   }
   function updateCard() {
     const removing = !!(state.link && state.link.selfRemoving);
@@ -2100,7 +2176,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (sl && sl.none) rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('omk.row.latest')), h('span', { class: 'info-v' }, t('upd.noneShort'))));
     const actions = [];
     const notes = [];
-    const mine = selfUi.kind !== 'omk';   // the window may hold an Oh My Keymint update: that one shows on the Main tab
+    // the window may hold an Oh My Keymint update (shown on the Main tab) or a provider update (Play Integrity tab)
+    const mine = (selfUi.kind || 'self') === 'self';
     if (selfUi.updated && mine) {
       // the update window has the details; the card offers the next step again in case the window was closed
       if (selfUi.apply === 'reboot') {
@@ -2437,7 +2514,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         confirmBtn(t('prompt.update'), 'btn primary', onUpdate),
         h('button', { class: 'btn', onclick: () => putOff(key) }, t('prompt.later')),
         h('button', { class: 'btn link-quiet', onclick: () => openExternal(url) }, t('prompt.news'))));
-    if (sl && sl.newer && sl.zip && !selfUi.busy && !(selfUi.updated && selfUi.kind !== 'omk')) {
+    if (sl && sl.newer && sl.zip && !selfUi.busy && !(selfUi.updated && (selfUi.kind || 'self') === 'self')) {
       const key = 'self|' + ch + '|' + sl.tag;
       if (!(state.later || []).includes(key)) out.push(card(t('prompt.self', { tag: sl.tag, ch: CH[ch] }), () => installSelfUpdate(sl), sl.url, key));
     }
@@ -3580,11 +3657,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage can be unavailable */ } };
-  // Write all three choices to PREFS (checked by reading it back); a failure only costs the choice on the next opening.
+  // Write all four choices to PREFS (checked by reading it back); a failure only costs the choice on the next opening.
   async function savePrefs() {
-    const p = { lang: I.getMode(), theme: document.documentElement.getAttribute('data-theme') || 'system', channel: updChannel() };
+    const p = { lang: I.getMode(), theme: document.documentElement.getAttribute('data-theme') || 'system', channel: updChannel(), pifchannel: pifChannel() };
     state.prefs = p;
-    const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel;
+    const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel + '\npifchannel=' + p.pifchannel;
     const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + "; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(PREFS)),
       'webui_prefs', () => fileIs(PREFS, body));
     if (!r.ok) noteErr('webui_prefs: not saved (' + r.err + '): the choice may be lost when the WebUI is opened again');
@@ -3598,7 +3675,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (f.lang && f.lang !== I.getMode()) { I.setMode(f.lang); changed = true; }
     if (f.theme && f.theme !== (document.documentElement.getAttribute('data-theme') || 'system')) applyTheme(f.theme);
     if (f.channel && UPD_CHANNELS.includes(f.channel) && f.channel !== updChannel()) lsSet(UPD_KEY, f.channel);
+    if (f.pifchannel && PIF_CHANNELS.includes(f.pifchannel) && f.pifchannel !== pifChannel()) lsSet(PIF_CH_KEY, f.pifchannel);
     if (changed) applyStaticI18n();
+    // a file from before the Play Integrity channel: add that line (after the file's own choices were applied above)
+    if (!f.pifchannel) bg(savePrefs());
   }
 
   function applyStaticI18n() {

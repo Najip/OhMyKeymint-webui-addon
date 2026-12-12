@@ -231,6 +231,9 @@ html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
 /* keybox sources */
 .src-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .src-item { display: inline-flex; gap: 4px; align-items: center; }
+/* Play Integrity tab: one block per installed provider under the channel picker */
+.pif-upd { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.pif-upd > .app-pkg { margin-bottom: 6px; }
 .src-editor:not(:empty) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .src-editor .field { gap: 8px; }
 .repo-overlay { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; flex-direction: column; }

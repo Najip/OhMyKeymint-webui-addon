@@ -89,5 +89,45 @@ FAKE_ZIP="$T/omk.zip" PATH="$T/bin:$PATH" R omk-fetch "$OMKURL" >/dev/null
 export OMK_TEST_MANAGER="$T/bin/mgr"; O=$(R omk-install)
 chk "omk: install runs the manager, no marker, ends in reboot" '[ "$(val "$O")" = ok ] && [ "$(applyof "$O")" = reboot ] && grep -q "marker missing" "$T/adb/omk_control/omk_update.log" && [ ! -f "$T/tmp/omk_original_update.zip" ]'
 chk "omk: a failed install says so" 'cp "$T/omk.zip" "$T/tmp/omk_original_update.zip"; [ "$(FAKE_RC=2 val "$(FAKE_RC=2 R omk-install)")" = failed ]'
+# Play Integrity provider (pif-fetch / pif-install): KOWX712's and osm0sis's own releases and the Canary forks only
+mkpif() {  # file id name updateJson
+  rm -rf "$T/pp"; mkdir -p "$T/pp"; printf 'id=%s\nname=%s\nversion=v1\nversionCode=1\n' "$2" "$3" > "$T/pp/module.prop"
+  [ -n "$4" ] && printf 'updateJson=%s\n' "$4" >> "$T/pp/module.prop"; (cd "$T/pp" && zip -q "$T/$1" module.prop)
+}
+mkpif kow.zip playintegrityfix 'Play Integrity Fix [INJECT]' https://fastly.jsdelivr.net/gh/KOWX712/playintegrityfix@inject_s/update.json
+mkpif kowcan.zip playintegrityfix 'Play Integrity Fix [INJECT]' https://github.com/Najip/PlayIntegrityFix/releases/download/Canary/update.json
+mkpif kowmain.zip playintegrityfix 'Play Integrity Fix' ''
+mkpif fork19.zip playintegrityfix 'Play Integrity Fork' https://raw.githubusercontent.com/osm0sis/PlayIntegrityFork/main/update.json
+mkpif forkcan.zip playintegrityfork 'Play Integrity Fork' https://github.com/AndroidGamingWiki/PlayIntegrityFork/releases/download/Canary/update.json
+mkpif stranger.zip playintegrityfix 'Play Integrity Fix' https://example.com/update.json
+mkpif notpif.zip playintegrityfork 'Something Else' ''
+KOWREL="https://github.com/KOWX712/PlayIntegrityFix/releases/download/v4.9-inject-s/PlayIntegrityFix_v4.9-inject-s.zip"
+KOWCAN="https://github.com/Najip/PlayIntegrityFix/releases/download/Canary/PlayIntegrityFix-v4.9-inject-s-Canary-261211-84bd463.zip"
+FORKREL="https://github.com/osm0sis/PlayIntegrityFork/releases/download/v19/PlayIntegrityFork-v19.zip"
+FORKCAN="https://github.com/AndroidGamingWiki/PlayIntegrityFork/releases/download/Canary/PlayIntegrityFork-v19-Canary-261211-ae1aa8e.zip"
+pf() { FAKE_ZIP="$T/$1" PATH="$T/bin:$PATH" R pif-fetch "$2"; }
+chk "pif: this addon's release link refused" '[ "$(val "$(R pif-fetch "$GOOD")")" = badurl ]'
+chk "pif: another fork's Canary refused" '[ "$(val "$(R pif-fetch https://github.com/someone/PlayIntegrityFix/releases/download/Canary/a.zip)")" = badurl ]'
+chk "pif: a fork's other tags refused" '[ "$(val "$(R pif-fetch https://github.com/Najip/PlayIntegrityFix/releases/download/v1/a.zip)")" = badurl ]'
+chk "pif: KOWX712 release accepted" '[ "$(val "$(pf kow.zip "$KOWREL")")" = ok ] && [ -f "$T/tmp/omk_pif_update.zip" ]'
+chk "pif: KOWX712 non-inject (no update link) accepted" '[ "$(val "$(pf kowmain.zip "https://github.com/KOWX712/PlayIntegrityFix/releases/download/v19.2/PlayIntegrityFix_v19.2.zip")")" = ok ]'
+chk "pif: Canary of PIF Inject accepted" '[ "$(val "$(pf kowcan.zip "$KOWCAN")")" = ok ]'
+chk "pif: osm0sis v19 (old id) accepted" '[ "$(val "$(pf fork19.zip "$FORKREL")")" = ok ]'
+chk "pif: Canary of PIFork (new id) accepted" '[ "$(val "$(pf forkcan.zip "$FORKCAN")")" = ok ]'
+chk "pif: PIFork id from the KOWX712 address refused" '[ "$(val "$(pf forkcan.zip "$KOWCAN")")" = badzip ] && [ ! -f "$T/tmp/omk_pif_update.zip" ]'
+chk "pif: unknown update link refused" '[ "$(val "$(pf stranger.zip "$KOWREL")")" = badzip ]'
+chk "pif: not a Play Integrity module refused" '[ "$(val "$(pf notpif.zip "$FORKCAN")")" = badzip ]'
+chk "pif: this addon's zip refused" '[ "$(val "$(pf good.zip "$KOWREL")")" = badzip ]'
+export OMK_TEST_MANAGER="$T/bin/mgr"
+pf kowcan.zip "$KOWCAN" >/dev/null; O=$(R pif-install '' playintegrityfix)
+chk "pif: install runs the manager, no marker, ends in reboot" '[ "$(val "$O")" = ok ] && [ "$(applyof "$O")" = reboot ] && grep -q "marker missing" "$T/adb/omk_control/pif_update.log" && [ ! -f "$T/tmp/omk_pif_update.zip" ]'
+chk "pif: same id -> nothing removed" 'mkdir -p "$T/adb/modules/playintegrityfix"; R pif-install "$T/kow.zip" playintegrityfix >/dev/null; [ ! -f "$T/adb/modules/playintegrityfix/remove" ]'
+# Canary (playintegrityfork) back to Release v19 (playintegrityfix): the Canary copy goes, its settings come along
+mkdir -p "$T/adb/modules/playintegrityfork" "$T/adb/modules_update/playintegrityfix"; echo '{"custom":1}' > "$T/adb/modules/playintegrityfork/custom.pif.json"
+O=$(R pif-install "$T/fork19.zip" playintegrityfork)
+chk "pif: id change -> old one marked for removal" '[ "$(val "$O")" = ok ] && [ -f "$T/adb/modules/playintegrityfork/remove" ] && grep -q "playintegrityfork is removed at the next reboot" "$P"'
+chk "pif: id change -> custom.pif.json carried over" 'grep -q custom "$T/adb/modules_update/playintegrityfix/custom.pif.json"'
+chk "pif: odd installed id ignored" 'mkdir -p "$T/adb/modules/omk_control"; rm -f "$T/adb/modules/omk_control/remove"; R pif-install "$T/kow.zip" omk_control >/dev/null; [ ! -f "$T/adb/modules/omk_control/remove" ]'
+chk "pif: a failed install removes nothing" 'rm -f "$T/adb/modules/playintegrityfork/remove"; [ "$(FAKE_RC=2 val "$(FAKE_RC=2 R pif-install "$T/fork19.zip" playintegrityfork)")" = failed ] && [ ! -f "$T/adb/modules/playintegrityfork/remove" ]'
 rm -rf "$T"
 exit $fail

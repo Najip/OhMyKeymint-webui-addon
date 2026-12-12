@@ -9,7 +9,7 @@
 #
 # PIF_STATUS: active | restart | inactive | missing
 # PIF_REASON: installed | updated | enabled | disabled | removed | ""   (why a restart is needed, or "disabled")
-# PIF_MOD lines (one per installed provider): id|name|version|variant|enabled|status|reason
+# PIF_MOD lines (one per installed provider): id|name|version|variant|enabled|status|reason|versionCode
 # PIF_CONFLICT: ids of the providers when more than one is enabled
 # PIF_VARIANT: inject (PIF Inject, KOWX712) | main (PIF, KOWX712, no inject) | fork (osm0sis) | other
 #   The variant is a guess from the name, author and update link in module.prop; the name and version are shown as they are.
@@ -107,13 +107,14 @@ eval_module() {
 }
 
 # One PIF_MOD line per installed provider, so several can be installed and the enabled one is visible.
-# PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason
+# PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason|versionCode
+#   (versionCode last, so readers of the first seven fields are not affected; the Canary updates compare it)
 clean() { printf '%s' "$1" | tr '|' '/'; }
 mods_out=""; conflict=""; n=0
 for m in $PIF_IDS; do
   eval_module "$m"
   mods_out="$mods_out
-PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason"
+PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason|$(clean "$vcode")"
   if [ "$en" = 1 ]; then n=$((n+1)); conflict="$conflict $m"; fi
 done
 [ "$n" -lt 2 ] && conflict=""

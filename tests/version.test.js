@@ -60,4 +60,45 @@ assert.strictEqual(V.canaryNewer('1770123456', ci), false);
 assert.strictEqual(V.canaryNewer('1770999999', ci), false, 'never offers a downgrade');
 assert.strictEqual(V.canaryNewer('?', ci), null);
 assert.strictEqual(V.canaryNewer('1770000000', { code: 0 }), null);
+// ---- Play Integrity providers (Play Integrity tab)
+assert.strictEqual(V.pifCmp('v4.9-inject-s', 'v4.10-inject-s'), -1);
+assert.strictEqual(V.pifCmp('v19', 'v19'), 0);
+assert.strictEqual(V.pifCmp('v19.2', 'v19'), 1);
+assert.strictEqual(V.pifCmp('latest', 'v19'), null);
+// KOWX712 keeps inject builds and the final non-inject PIF in one repo: each variant gets its own line
+const kow = [rel('v4.9-inject-s'), rel('v5.0-inject-s', { prerelease: true }), rel('v4.8-inject-s'), rel('v19.2'), rel('v3.3-inject-vending')];
+assert.strictEqual(V.pifPickRelease([rel('v5.0-inject-s', { draft: true })].concat(kow), 'inject').tag_name, 'v4.9-inject-s', 'no drafts or pre-releases');
+assert.strictEqual(V.pifPickRelease(kow, 'main').tag_name, 'v19.2', 'main is never offered an inject build');
+assert.strictEqual(V.pifPickRelease([rel('v19'), rel('v18')], 'fork').tag_name, 'v19');
+assert.strictEqual(V.pifPickRelease([], 'fork'), null);
+assert.strictEqual(V.pifPickRelease(null, 'inject'), null);
+// the Canary release of the forks
+const pc = { tag_name: 'Canary', name: 'Canary · v4.9-inject-s · 261211-84bd463', html_url: 'https://github.com/Najip/PlayIntegrityFix/releases/tag/Canary',
+  body: '<!-- canary:sha=84bd463301ec9a3c7f0109de1fa5f016cb1c2ec3 code=26121109 -->\nUnofficial **Canary** build\n\nVersion `v4.9-inject-s-Canary (261211-84bd463)` · versionCode `26121109`\n',
+  assets: [{ name: 'changelog.md' }, { name: 'PlayIntegrityFix-v4.9-inject-s-Canary-261211-84bd463.zip', size: 698607 }, { name: 'update.json' }] };
+const pci = V.pifCanaryInfo(pc);
+assert.strictEqual(pci.tag, 'v4.9-inject-s-Canary (261211-84bd463)');
+assert.strictEqual(pci.code, 26121109);
+assert.strictEqual(pci.sha, '84bd463301ec9a3c7f0109de1fa5f016cb1c2ec3');
+assert.strictEqual(pci.asset.size, 698607);
+assert.strictEqual(V.pifCanaryInfo(Object.assign({}, pc, { body: 'no marker' })), null);
+assert.strictEqual(V.pifCanaryInfo(Object.assign({}, pc, { assets: [{ name: 'update.json' }] })), null, 'no zip -> nothing to offer');
+assert.strictEqual(V.pifCanaryInfo(Object.assign({}, pc, { draft: true })), null);
+assert.strictEqual(V.pifCanaryInfo(Object.assign({}, pc, { body: pc.body.replace(/^Version.*$/m, '') })).tag, pc.name, 'no Version line -> the title');
+assert.ok(V.pifIsCanary('v19-Canary (261211-ae1aa8e)'));
+assert.ok(!V.pifIsCanary('v19'));
+assert.ok(!V.pifIsCanary('v19(190001)-CI #12'), "osm0sis's own CI builds are not Canary");
+// what each channel offers
+const onRel = { version: 'v4.9-inject-s', code: '490' }, onCan = { version: 'v4.9-inject-s-Canary (261211-84bd463)', code: '26121109' };
+assert.strictEqual(V.pifAction(onRel, 'release', { tag: 'v4.9-inject-s' }), 'current');
+assert.strictEqual(V.pifAction(onRel, 'release', { tag: 'v5.0-inject-s' }), 'update');
+assert.strictEqual(V.pifAction({ version: 'v5.1-inject-s' }, 'release', { tag: 'v5.0-inject-s' }), 'ahead');
+assert.strictEqual(V.pifAction(onRel, 'canary', { tag: pci.tag, code: pci.code }), 'switch');
+assert.strictEqual(V.pifAction(onCan, 'canary', { tag: pci.tag, code: 26121109 }), 'current');
+assert.strictEqual(V.pifAction(onCan, 'canary', { tag: 'v4.9-inject-s-Canary (261212-0000000)', code: 26121221 }), 'update');
+assert.strictEqual(V.pifAction(onCan, 'canary', { tag: 'older', code: 26120101 }), 'current', 'never offers an older Canary');
+assert.strictEqual(V.pifAction({ version: onCan.version }, 'canary', { tag: onCan.version }), 'current', 'no versionCode: by version text');
+assert.strictEqual(V.pifAction(onCan, 'release', { tag: 'v4.9-inject-s' }), 'switch', 'Canary installed, Release picked: a switch, even if older');
+assert.strictEqual(V.pifAction(onRel, 'release', null), null);
+assert.strictEqual(V.pifAction({ version: 'custom' }, 'release', { tag: 'v19' }), null);
 console.log('version ok');

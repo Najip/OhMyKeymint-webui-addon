@@ -98,7 +98,81 @@
     return a && b ? cmp(a, b, ignorePre) < 0 : null;
   }
 
-  var api = { parse: parse, cmp: cmp, isFull: isFull, pickLatestFull: pickLatestFull, isCanary: isCanary, pickLatestPre: pickLatestPre, canaryInfo: canaryInfo, canaryNewer: canaryNewer, isNewer: isNewer };
+  // ---- Play Integrity providers (Play Integrity tab). Two channels:
+  //   release  the maintainer's own newest full release (KOWX712 / osm0sis)
+  //   canary   a daily build of the maintainer's newest commit, kept as one rolling pre-release under the tag "Canary" in
+  //            the forks Najip/PlayIntegrityFix and AndroidGamingWiki/PlayIntegrityFork. Its notes start with the marker
+  //            "<!-- canary:sha=<commit> code=<versionCode> -->" and a line "Version `<version>`".
+
+  // Leading numbers of a provider version: "v17" -> [17], "v4.5-inject-s" -> [4,5]; null when there are none.
+  function pifNum(v) { var m = String(v == null ? '' : v).match(/(\d+(?:\.\d+)*)/); return m ? m[1].split('.').map(Number) : null; }
+  // -1, 0, 1 by those numbers; null when either side is not a version.
+  function pifCmp(a, b) {
+    var x = pifNum(a), y = pifNum(b);
+    if (!x || !y) return null;
+    for (var i = 0; i < Math.max(x.length, y.length); i++) {
+      var xi = x[i] || 0, yi = y[i] || 0;
+      if (xi !== yi) return xi < yi ? -1 : 1;
+    }
+    return 0;
+  }
+
+  // From the maintainer's release list (newest first): the newest published full release of this variant. KOWX712 keeps
+  // two lines in one repo: the inject builds ("v4.9-inject-s", earlier "-inject-vending") and the final non-inject PIF
+  // ("v19.2"), so a "main" install must not be offered an inject build or the other way round.
+  function pifPickRelease(list, variant) {
+    for (var i = 0; i < (list || []).length; i++) {
+      var rel = list[i];
+      if (!rel || rel.draft || rel.prerelease) continue;
+      var inj = /inject/i.test(String(rel.tag_name || ''));
+      if (variant === 'inject' && !inj) continue;
+      if (variant === 'main' && inj) continue;
+      return rel;
+    }
+    return null;
+  }
+
+  // The Canary release (GET releases/tags/Canary). Returns { tag, sha, code, asset } or null; tag is the version that
+  // module.prop carries once it is installed ("v4.9-inject-s-Canary (261211-84bd463)").
+  function pifCanaryInfo(rel) {
+    if (!rel || rel.draft) return null;
+    var body = String(rel.body || '');
+    var mk = /<!-- canary:sha=([0-9a-f]{7,40}) code=(\d+) -->/.exec(body);
+    var ver = /^Version `([^`]+)`/m.exec(body);
+    var asset = null;
+    (rel.assets || []).forEach(function (a) { if (!asset && /\.zip$/i.test(String((a && a.name) || ''))) asset = a; });
+    if (!mk || !asset) return null;
+    return { tag: ver ? ver[1] : String(rel.name || rel.tag_name || ''), sha: mk[1], code: +mk[2], asset: asset };
+  }
+
+  // A Canary build says so in its version ("...-Canary (yymmdd-sha)").
+  function pifIsCanary(version) { return /-Canary\b/.test(String(version == null ? '' : version)); }
+
+  // What a channel offers for one installed provider:
+  //   update   a newer build on the channel that is installed now
+  //   switch   the other channel is installed now (Canary -> Release can be an older build: it is a change of channel)
+  //   current  nothing newer
+  //   ahead    a release channel, but the installed build is newer than any release (self-built)
+  //   null     cannot tell
+  // installed { version, code }, channel 'release' | 'canary', latest { tag, code }
+  function pifAction(installed, channel, latest) {
+    if (!latest || !latest.tag) return null;
+    var mine = installed || {};
+    var onCanary = pifIsCanary(mine.version);
+    if (channel === 'canary') {
+      if (!onCanary) return 'switch';
+      var a = parseInt(mine.code, 10), b = parseInt(latest.code, 10);
+      if (a > 0 && b > 0) return a < b ? 'update' : 'current';
+      return latest.tag === mine.version ? 'current' : 'update';
+    }
+    if (onCanary) return 'switch';
+    var c = pifCmp(mine.version, latest.tag);
+    if (c === null) return latest.tag === mine.version ? 'current' : null;
+    return c < 0 ? 'update' : c > 0 ? 'ahead' : 'current';
+  }
+
+  var api = { parse: parse, cmp: cmp, isFull: isFull, pickLatestFull: pickLatestFull, isCanary: isCanary, pickLatestPre: pickLatestPre, canaryInfo: canaryInfo, canaryNewer: canaryNewer, isNewer: isNewer,
+    pifCmp: pifCmp, pifPickRelease: pifPickRelease, pifCanaryInfo: pifCanaryInfo, pifIsCanary: pifIsCanary, pifAction: pifAction };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OMKVer = api;
 })(typeof window !== 'undefined' ? window : this);
