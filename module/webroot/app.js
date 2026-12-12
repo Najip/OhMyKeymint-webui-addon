@@ -3949,26 +3949,21 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // only releases a file through its own page). A status line underneath reads RKP's verdict on the keybox in use.
     function repoList(slot, go) {
       const ic = h('span', { class: 'imp-ic', 'aria-hidden': 'true' }); ic.innerHTML = IMP_ICON.repo;
-      const mfrSel = h('select', { 'aria-label': t('keybox.repoMatchLabel') });
       const refreshBtn = h('button', { class: 'btn small', 'aria-label': t('keybox.repoRefresh'), onclick: () => load(true) }, '↻');
+      const headEl = h('div', { class: 'kb-repo-list-lbl dim small-label' });
+      const noteEl = h('p', { class: 'note', hidden: 'hidden' });
       const listEl = h('div', { class: 'kb-repo-list' });
       const statusEl = h('p', { class: 'note kb-repo-status', hidden: 'hidden' });
       state.repoKb = state.repoKb || {};
-      let items = null, loading = true, expanded = false;
+      let items = null, loading = true, expanded = false, detMfr = '', noMatch = false;
       const SHOWN = 5;
-      const fillMfr = (mfr) => {
-        const list = []; if (mfr) list.push(mfr);
-        KB_MFRS.forEach((m) => { if (!list.some((x) => x.toLowerCase() === m.toLowerCase())) list.push(m); });
-        mfrSel.textContent = '';
-        list.forEach((m) => mfrSel.appendChild(h('option', { value: m }, m)));
-        mfrSel.appendChild(h('option', { value: '__all' }, t('keybox.repoAll')));
-        mfrSel.value = mfr || list[0];
-      };
+      const rkpOn = () => !!(state.omk && state.omk.mfr === 'installed');   // the companion is present and enabled
       const rowText = (it) => 'TAKR ' + it.id + ' · ' + String(it.key_format || '').toUpperCase() +
         (it.nearest_expiry ? ' · ' + t('keybox.repoExp', { date: String(it.nearest_expiry).slice(0, 10) }) : '') +
         (it._brand ? ' (' + it._brand + ')' : '');
       const savedOf = (id) => (lib[slot] || []).find((x) => x.name === 'repo-' + id + '.xml' || x.name === 'repo-' + id);
       const inUseHash = () => (slot === 'tee' ? lib.teeHash : lib.sbHash);
+      const renderHead = () => { headEl.textContent = detMfr ? t('keybox.repoListLabel', { mfr: detMfr }) : t('keybox.repoListLabelAny'); };
       const rowEl = (it) => {
         const saved = savedOf(it.id);
         const used = !!(saved && saved.hash && saved.hash === inUseHash());
@@ -3990,6 +3985,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           onclick: () => { expanded = !expanded; renderRows(); } },
           expanded ? t('keybox.repoShowLess') : t('keybox.repoShowMore', { n: items.length - SHOWN })));
       };
+      // Nothing matches the detected maker: with RKP installed, any keybox is fine (it spoofs the maker to match);
+      // without RKP, a keybox from another maker will not match on its own, so point them to RKP.
+      const renderNote = () => {
+        if (loading || !noMatch) { noteEl.hidden = true; return; }
+        noteEl.textContent = ''; noteEl.hidden = false;
+        if (rkpOn()) { noteEl.classList.remove('warn'); noteEl.textContent = t('keybox.repoNoMatchRkp', { mfr: detMfr || '?' }); return; }
+        noteEl.classList.add('warn');
+        noteEl.appendChild(document.createTextNode(t('keybox.repoNoMatchNoRkp', { mfr: detMfr || '?' }) + ' '));
+        noteEl.appendChild(h('a', { href: RKP.repo, onclick: (e) => { e.preventDefault(); openExternal(RKP.repo); } }, t('keybox.repoGetRkp') + ' ↗'));
+      };
       async function refreshStatus() {
         let v = null; try { v = await rkpVerdict(); } catch (e) { v = null; }
         if (!v || !v.isRkp) { statusEl.hidden = true; return; }
@@ -4007,36 +4012,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           renderRows(); refreshStatus(); return;
         }
         toast(t('keybox.repoViaPage'));
-        openRepo(slot, mfrSel.value === '__all' ? '' : mfrSel.value, () => { renderRows(); refreshStatus(); });
+        openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); });
       }
       async function load(force) {
-        const mfr = mfrSel.value === '__all' ? '' : mfrSel.value;
-        const key = (mfr || '__all').toLowerCase();
-        if (!force && state.repoKb[key]) { items = state.repoKb[key]; loading = false; renderRows(); refreshStatus(); return; }
-        loading = true; renderRows();
+        loading = true; noteEl.hidden = true; renderRows();
+        const mk = 'm:' + (detMfr || '').toLowerCase();
         try {
-          if (!mfr) { items = await kbRepoAll(); }
-          else {
-            items = await kbRepoMatch(mfr);
-            if (!items.length) { items = (!force && state.repoKb.__all) ? state.repoKb.__all : await kbRepoAll(); state.repoKb.__all = items; }
-          }
-          state.repoKb[key] = items;
-        } catch (e) { items = []; toastErr('KBX-06', (e && e.message) || t('keybox.repoListErr')); }
-        loading = false; renderRows(); refreshStatus();
+          let matches = [];
+          if (detMfr) matches = (!force && state.repoKb[mk]) ? state.repoKb[mk] : await kbRepoMatch(detMfr);
+          if (detMfr) state.repoKb[mk] = matches;
+          if (matches.length) { items = matches; noMatch = false; }
+          else { items = (!force && state.repoKb.__all) ? state.repoKb.__all : await kbRepoAll(); state.repoKb.__all = items; noMatch = true; }
+        } catch (e) { items = []; noMatch = false; toastErr('KBX-06', (e && e.message) || t('keybox.repoListErr')); }
+        loading = false; renderRows(); renderNote(); refreshStatus();
       }
-      mfrSel.addEventListener('change', () => { expanded = false; load(false); });
-      fillMfr(''); renderRows();
-      realMfr().then((m) => { fillMfr(m || ''); load(false); });
+      renderHead(); renderRows();
+      realMfr().then((m) => { detMfr = (m || '').trim(); renderHead(); load(false); });
       const credit = h('a', { class: 'kb-repo-credit dim', href: REPO_KB_URL, onclick: (e) => { e.preventDefault(); openExternal(REPO_KB_URL); } }, t('keybox.repoCredit') + ' ↗');
       const repoBtn = h('button', { class: 'btn small primary kb-repo-open', type: 'button',
-        onclick: go(() => { toast(t('keybox.repoViaPage')); openRepo(slot, mfrSel.value === '__all' ? '' : mfrSel.value, () => { renderRows(); refreshStatus(); }); }) }, t('keybox.repoOpen'));
+        onclick: go(() => { toast(t('keybox.repoViaPage')); openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); }); }) }, t('keybox.repoOpen'));
       return h('div', { class: 'kb-repo' },
         h('div', { class: 'kb-repo-head' }, ic, h('span', { class: 'kb-repo-lbl' }, t('keybox.impRepo')), h('span', { class: 'imp-note' }, t('keybox.impRecommended'))),
-        h('div', { class: 'kb-repo-sel-lbl dim small-label' }, t('keybox.repoMatchLabel')),
-        h('div', { class: 'kb-repo-row' }, mfrSel, refreshBtn),
-        h('div', { class: 'kb-repo-list-lbl dim small-label' }, t('keybox.repoListLabel')),
-        listEl, statusEl, repoBtn,
-        h('p', { class: 'note' }, t('keybox.repoFallback')),
+        h('div', { class: 'kb-repo-row kb-repo-head-row' }, headEl, refreshBtn),
+        noteEl, listEl, statusEl, repoBtn,
         credit);
     }
     // Ways to bring in a keybox, for one slot. TEE: Repo (recommended), File, AOSP. StrongBox: File only (plus the link

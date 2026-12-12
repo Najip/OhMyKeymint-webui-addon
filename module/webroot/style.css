@@ -178,6 +178,8 @@ textarea.mono { font-size: 12.5px; }
 .kb-repo-dot { flex: none; font-size: 10px; line-height: 1; }
 .kb-repo-used { flex: none; font-size: 11px; color: var(--ok); font-weight: 600; }
 .kb-repo-list-lbl { margin: 2px 0 6px; }
+.kb-repo-head-row { margin-bottom: 8px; }
+.kb-repo-head-row > .kb-repo-list-lbl { flex: 1; margin: 0; }
 .kb-repo-open { align-self: flex-start; margin-top: 2px; }
 .kb-repo-saved { flex: none; font-size: 11px; }
 .kb-repo-more { align-self: flex-start; }
