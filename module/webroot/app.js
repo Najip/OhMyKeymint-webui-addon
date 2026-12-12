@@ -3889,6 +3889,38 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('button', { class: 'btn small import-btn', onclick }, ic, h('span', {}, label)),
         note ? h('span', { class: 'imp-note' }, note) : null);
     }
+    // Real manufacturer for the repo match: RKP-Mfr-Auto-Match's recorded value (it may have changed the live prop),
+    // else the vendor partition (modules do not spoof it), else the base prop.
+    async function realMfr() {
+      const r = await sh('m=$(head -n 1 /data/adb/rkp_mfr_auto.real_mfr 2>/dev/null); ' +
+        '[ -n "$m" ] || m=$(getprop ro.product.vendor.manufacturer 2>/dev/null); ' +
+        '[ -n "$m" ] || m=$(getprop ro.product.manufacturer 2>/dev/null); printf %s "$m"');
+      return ((r && r.out) || '').trim();
+    }
+    // "From Repo" as a compact dropdown. Keybox-first: a tick (on by default) prefills the repository's manufacturer
+    // search with this device's real manufacturer, so a keybox that matches it comes up first and no spoofing is needed.
+    // Untick to browse all; RKP-Mfr-Auto-Match then spoofs the one picked to fit (the fallback). The listing, numbering
+    // and green/red status are shown on kowx712's repository page, opened in-frame so any check there is solved in place.
+    function repoDropdown(slot, go) {
+      const ic = h('span', { class: 'imp-ic', 'aria-hidden': 'true' }); ic.innerHTML = IMP_ICON.repo;
+      const tick = h('input', { type: 'checkbox' }); tick.checked = true;
+      const lbl = h('span', {}, t('keybox.repoMatchGeneric'));
+      const matchRow = h('label', { class: 'kb-repo-match' }, tick, lbl);
+      let mfr = '';
+      const openBtn = h('button', { class: 'btn small primary', onclick: go(() => openRepo(slot, tick.checked && mfr ? mfr : null)) }, t('keybox.repoOpen'));
+      realMfr().then((m) => {
+        mfr = m;
+        if (m) lbl.textContent = t('keybox.repoMatch', { mfr: m });
+        else { tick.checked = false; tick.disabled = true; matchRow.classList.add('disabled'); }
+      });
+      const credit = h('a', { class: 'kb-repo-credit dim', href: REPO_KB_URL, onclick: (e) => { e.preventDefault(); openExternal(REPO_KB_URL); } }, t('keybox.repoCredit') + ' ↗');
+      return h('details', { class: 'kb-repo' },
+        h('summary', {}, ic, h('span', { class: 'kb-repo-lbl' }, t('keybox.impRepo')), h('span', { class: 'imp-note' }, t('keybox.impRecommended'))),
+        matchRow,
+        h('div', { class: 'actions', style: 'margin-top:0' }, openBtn),
+        h('p', { class: 'note' }, t('keybox.repoFallback')),
+        credit);
+    }
     // Ways to bring in a keybox, for one slot. TEE: Repo (recommended), File, AOSP. StrongBox: File only (plus the link
     // field below it); the repository page and the AOSP test key are TEE keyboxes, not StrongBox ones.
     function importStack(slot, guard, fileInput) {
@@ -3896,7 +3928,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const pick = () => openFilePicker({ onPick: (text, name) => importTo(slot, text, name), fallback: () => fileInput.click() });
       if (slot === 'sb') return h('div', { class: 'import-stack' }, impBtn('file', t('keybox.impFile'), go(pick)), fileInput);
       return h('div', { class: 'import-stack' },
-        impBtn('repo', t('keybox.impRepo'), go(() => openRepo(slot)), t('keybox.impRecommended')),
+        repoDropdown(slot, go),
         impBtn('file', t('keybox.impFile'), go(pick)),
         impBtn('aosp', t('keybox.impAosp'), go(async () => {
           let text = '';
@@ -3938,10 +3970,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (await importTo('tee', txt, (seg || 'download') + (/\.xml$/i.test(seg) ? '' : '-url'))) urlIn.value = '';
       } catch (e) { toastErr('KBX-06', String((e && e.message) || e)); }
     }
-    // Public repository page (same handshake protocol as Tricky Addon). The keybox lands in the library.
-    function openRepo(slot) {
+    // Public repository page by kowx712 (same handshake protocol as Tricky Addon). The keybox lands in the library.
+    // mfr (optional): prefill the page's manufacturer search so matches for this device come up first (keybox-first, no
+    // spoofing when a match exists). Best-effort — the query is dropped harmlessly if the site ignores it (a standard
+    // filter is being requested upstream). The origin is unchanged, so the handshake still matches REPO_KB_URL.
+    function openRepo(slot, mfr) {
       const overlay = h('div', { class: 'repo-overlay' });
-      const iframe = h('iframe', { class: 'repo-frame', src: REPO_KB_URL, allow: 'clipboard-read *; clipboard-write *' });
+      const src = REPO_KB_URL + (mfr ? '/?q=' + encodeURIComponent(mfr) : '');
+      const iframe = h('iframe', { class: 'repo-frame', src: src, allow: 'clipboard-read *; clipboard-write *' });
       let timer = null;
       const stop = () => { if (timer) { clearInterval(timer); timer = null; } window.removeEventListener('message', onMsg); overlay.remove(); };
       const ping = () => { try { iframe.contentWindow.postMessage({ type: 'handshake' }, REPO_KB_URL); } catch (e) { /* not loaded yet */ } };
