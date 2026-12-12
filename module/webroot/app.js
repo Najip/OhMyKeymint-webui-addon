@@ -4161,15 +4161,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       }
       renderHead(); renderRows();
       realMfr().then((m) => { detMfr = (m || '').trim(); renderHead(); load(false); });
-      const credit = h('a', { class: 'kb-repo-credit dim', href: REPO_KB_URL, onclick: (e) => { e.preventDefault(); openExternal(REPO_KB_URL); } }, t('keybox.repoCredit') + ' ↗');
-      // One repo control: the "From Repo" row is itself the button that opens the repository (like From File / From AOSP),
-      // keeping its Recommended tag. The list below it is reference only; there is no second "Open repository" button.
+      const credit = h('p', { class: 'kb-repo-credit dim' }, t('keybox.repoCredit'));   // plain attribution, not a link
+      // The "From Repo" row is the button that opens the repository (like From File / From AOSP), keeping its Recommended
+      // tag. It is returned on its own so importStack can place it right above From File; the list above is reference only.
       const repoBtn = impBtn('repo', t('keybox.impRepo'), go(() => { toast(t('keybox.repoViaPage')); openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); }); }), t('keybox.impRecommended'));
-      return h('div', { class: 'kb-repo' },
-        repoBtn,
-        h('div', { class: 'kb-repo-row kb-repo-head-row' }, headEl, refreshBtn),
-        noteEl, listEl, statusEl, compatEl,
-        credit);
+      return {
+        list: h('div', { class: 'kb-repo' },
+          h('div', { class: 'kb-repo-row kb-repo-head-row' }, headEl, refreshBtn),
+          noteEl, listEl, statusEl, compatEl,
+          credit),
+        button: repoBtn,
+      };
     }
     // Ways to bring in a keybox, for one slot. TEE: Repo (recommended), File, AOSP. StrongBox: File only (plus the link
     // field below it); the repository page and the AOSP test key are TEE keyboxes, not StrongBox ones.
@@ -4177,8 +4179,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const go = (fn) => () => { if (guard && !guard()) return; fn(); };
       const pick = () => openFilePicker({ onPick: (text, name) => importTo(slot, text, name), fallback: () => fileInput.click() });
       if (slot === 'sb') return h('div', { class: 'import-stack' }, impBtn('file', t('keybox.impFile'), go(pick)), fileInput);
+      const repo = repoList(slot, go);
       return h('div', { class: 'import-stack' },
-        repoList(slot, go),
+        repo.list,
+        repo.button,
         impBtn('file', t('keybox.impFile'), go(pick)),
         impBtn('aosp', t('keybox.impAosp'), go(async () => {
           let text = '';
