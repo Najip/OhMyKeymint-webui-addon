@@ -139,6 +139,16 @@ chk "OMK with its own icon is left alone" 'grep -qx "webuiIcon=icon.png" "$OMK/m
 L off >/dev/null
 chk "...and keeps it after off" 'grep -qx "webuiIcon=icon.png" "$OMK/module.prop"'
 
+# --- after a hot install where the manager swapped in a fresh module folder (fresh webroot, no webui): sync puts it right
+rm -rf "$OMK"; mkdir -p "$OMK"; printf 'id=oh_my_keymint\n' > "$OMK/module.prop"
+L on >/dev/null
+rm -rf "$OURS"; mkdir -p "$OURS/webroot"; echo "<html>new</html>" > "$OURS/webroot/index.html"
+chk "fresh swap: OMK link is dangling" '[ ! -f "$OMK/webroot/index.html" ]'
+L sync >/dev/null
+chk "sync after the swap: new files on the OMK card, own card hidden again" 'grep -q new "$OMK/webroot/index.html" && [ ! -e "$OURS/webroot" ] && [ -f "$OURS/webui/index.html" ]'
+chk "the post-install script runs that sync" 'grep -q "link.sh\" sync" module/omk_hot.sh'
+L off >/dev/null
+
 # --- Tricky Addon state (it is only reported, never changed by us)
 mkdir -p "$TA/webui"; printf 'id=TA_utl\nversion=v5.0\n' > "$TA/module.prop"
 chk "TA installed" '[ "$(val "$(L status)" TA_STATE)" = installed ]'

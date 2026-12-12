@@ -12,5 +12,8 @@ if [ "$(cat "$HOME_DIR/.hot_tee" 2>/dev/null)" = replace ] && [ -f "$MODDIR/tee_
   sh "$MODDIR/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1
 fi
 rm -f "$HOME_DIR/.hot_tee"
+# ksud swapped in a fresh folder: while linked to the Oh My Keymint card our files must be in "webui" (not "webroot") and
+# the card's link points there. Done now instead of at the next boot, so the update is complete without a reboot.
+[ -f "$MODDIR/link.sh" ] && sh "$MODDIR/link.sh" sync >/dev/null 2>&1
 # Show the live status on the module card.
 [ -f "$MODDIR/status.sh" ] && sh "$MODDIR/status.sh"
