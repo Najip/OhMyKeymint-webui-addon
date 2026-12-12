@@ -4001,6 +4001,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       async function doImport() {
         const id = kbSel.value;
         if (!id) return;
+        // Already in the library (downloaded before)? Re-apply the local copy — no round trip to the repo.
+        const nm = 'repo-' + id;
+        const have = (lib[slot] || []).find((x) => x.name === nm + '.xml' || x.name === nm);
+        if (have) {
+          if (have.hash === (slot === 'tee' ? lib.teeHash : lib.sbHash)) toast(t('keybox.repoHave', { name: have.name }));
+          else await useFor(have, t('keybox.repoReapplied', { name: have.name }));
+          return;
+        }
         importBtn.disabled = true; toast(t('keybox.fetching'));
         let xml = '';
         try { xml = await kbRepoGet(id); } catch (e) { xml = ''; }
