@@ -5,6 +5,8 @@
 # to the target list (autotarget.sh, switched on/off in the Targets tab). The module has no mounts and no native code.
 MODDIR="${0%/*}"
 [ -f "$MODDIR/link.sh" ] && sh "$MODDIR/link.sh" sync >/dev/null 2>&1
+# Hot-swapped Play Integrity providers: the one not picked stays paused (an update may have brought its files back).
+[ -f "$MODDIR/pif_pick.sh" ] && sh "$MODDIR/pif_pick.sh" sync >/dev/null 2>&1
 [ -f "$MODDIR/autotarget.sh" ] && sh "$MODDIR/autotarget.sh" start >/dev/null 2>&1
 # Remember which Play Integrity / Zygisk modules are enabled at boot, so the WebUI can tell when a restart is needed.
 [ -f "$MODDIR/pif_check.sh" ] && sh "$MODDIR/pif_check.sh" snapshot >/dev/null 2>&1

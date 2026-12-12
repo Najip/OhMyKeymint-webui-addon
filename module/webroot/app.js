@@ -420,9 +420,9 @@
       const m = kvOf(pf.out);
       const mods = pf.out.split('\n').filter((l) => l.startsWith('PIF_MOD=')).map((l) => {
         const a = l.slice(8).split('|');
-        return { id: a[0], name: a[1] || a[0], version: a[2] || '', variant: a[3] || 'other', on: a[4] === '1', status: a[5] || 'inactive', reason: a[6] || '', code: a[7] || '', want: a[8] === undefined ? a[4] === '1' : a[8] === '1', web: a[9] !== '0', act: a[10] !== '0' };
+        return { id: a[0], name: a[1] || a[0], version: a[2] || '', variant: a[3] || 'other', on: a[4] === '1', status: a[5] || 'inactive', reason: a[6] || '', code: a[7] || '', want: a[8] === undefined ? a[4] === '1' : a[8] === '1', web: a[9] !== '0', act: a[10] !== '0', paused: a[11] === '1' };
       });
-      state.pif = { status: m.PIF_STATUS, mods, conflict: m.PIF_CONFLICT || '', zygisk: m.ZYGISK_STATE === 'found' ? { name: m.ZYGISK_NAME || 'Zygisk', on: m.ZYGISK_ENABLED === '1' } : null };
+      state.pif = { status: m.PIF_STATUS, mods, conflict: m.PIF_CONFLICT || '', pick: m.PIF_PICK || '', zygisk: m.ZYGISK_STATE === 'found' ? { name: m.ZYGISK_NAME || 'Zygisk', on: m.ZYGISK_ENABLED === '1' } : null };
     }
     state.loading.pif = false;
   }
@@ -1453,8 +1453,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (state.loading.pif) return h('div', { class: 'card keep-active' }, h('div', { class: 'card-title' }, t('pif.title')), checkingRow());
     const p = state.pif;
     if (!p) return null;
-    const EM = { active: '✅', restart: '🔄', inactive: '💤', missing: '🟡' };
-    const KIND = { active: 'ok', restart: 'info', inactive: 'info', missing: 'warn' };
+    const EM = { active: '✅', restart: '🔄', inactive: '💤', missing: '🟡', paused: '⏸️' };
+    const KIND = { active: 'ok', restart: 'info', inactive: 'info', missing: 'warn', paused: 'info' };
     const rows = [];
     if (!p.mods.length) {
       rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('small', {}, t('pif.d.missing'))),
@@ -1467,7 +1467,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const label = (m) => (['inject', 'main', 'fork'].includes(m.variant) ? t('pif.v.' + m.variant) : m.name);
       p.mods.forEach((m) => {
         const known = ['inject', 'main', 'fork'].includes(m.variant);
-        rows.push(h('div', { class: 'rec-row pif-row' + (many && !m.want ? ' dim' : '') },
+        const chosen = p.pick && p.mods.some((x) => x.id === p.pick) ? m.id === p.pick : m.want;
+        rows.push(h('div', { class: 'rec-row pif-row' + (many && !chosen ? ' dim' : '') },
           h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, label(m)),
             h('small', {}, [known && m.name !== t('pif.v.' + m.variant) ? m.name : '', m.version].filter(Boolean).join(' · '))),
           h('span', { class: 'pill ' + (KIND[m.status] || 'warn') }, (EM[m.status] || '⚠️') + ' ' + t('pif.st.' + m.status))));
@@ -1482,14 +1483,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // which one runs, at the bottom of the card
     if (p.mods.length > 1) {
       const label = (m) => (['inject', 'main', 'fork'].includes(m.variant) ? t('pif.v.' + m.variant) : m.name);
+      // the hot-swap pick (both on, the other paused), else the only one switched on
       const on = p.mods.filter((m) => m.want);
-      const cur = on.length === 1 ? on[0].id : '';
+      const cur = p.pick && p.mods.some((m) => m.id === p.pick) ? p.pick : on.length === 1 ? on[0].id : '';
       rows.push(h('div', { class: 'field', style: 'margin:10px 0 4px' }, h('span', { class: 'lbl' }, t('pif.use.title')),
         h('div', { class: 'seg', role: 'radiogroup', 'aria-label': t('pif.use.title') },
           ...p.mods.map((m) => h('button', { type: 'button', role: 'radio', 'aria-checked': m.id === cur ? 'true' : 'false',
             class: 'seg-btn' + (m.id === cur ? ' on' : ''), onclick: () => { if (m.id !== cur) pifUse(m.id); } }, label(m))))));
       const pending = p.mods.some((m) => m.status === 'restart');
-      rows.push(h('p', { class: 'note' + (pending ? ' warn' : '') }, t(pending ? 'pif.use.pending' : 'pif.use.note')));
+      const hot = p.mods.every((m) => m.variant === 'inject' || m.variant === 'fork');
+      rows.push(h('p', { class: 'note' + (pending ? ' warn' : '') }, t(pending ? (hot ? 'pif.use.pendingHot' : 'pif.use.pending') : (hot ? 'pif.use.noteHot' : 'pif.use.note'))));
     }
     const actions = [];
     if (p.mods.some((m) => m.status === 'restart')) actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
@@ -1508,9 +1511,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const ids = ((state.pif || {}).mods || []).map((m) => m.id);
     const r = await sh('sh ' + q(SELFUPD) + ' pif-use ' + q(id) + ' ' + ids.map(q).join(' '));
     if (!/UPD_RESULT=ok/.test(r.out || '')) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); }
+    const hot = /PICK_HOT=1/.test(r.out || '');
     await loadPif();
-    const restart = ((state.pif || {}).mods || []).some((m) => m.status === 'restart');
-    toast(t(restart ? 'pif.use.reboot' : 'pif.use.same'));
+    const mods = (state.pif || {}).mods || [];
+    const picked = mods.find((m) => m.id === id);
+    // live switch: the picked one runs now (it was loaded at boot) and the other is paused; else a reboot finishes it
+    if (state.pif && state.pif.conflict) toast(t('pif.use.both'), true);
+    else if (picked && picked.status === 'restart') toast(t('pif.use.reboot'));
+    else toast(t(hot ? 'pif.use.hot' : 'pif.use.same'));
     render();
   }
   // Provider updates, on two channels (dropdown, saved like the Settings channel):

@@ -166,26 +166,43 @@ printf 'PREV_ID=$(touch %s)\nPREV_VERSION=x\n' "$T/pwned" > "$T/adb/omk_control/
 mv "$T/adb/omk_control/prev/pif/info" "$T/adb/omk_control/prev/pif/info.ok"; mv "$T/adb/omk_control/prev/pif/info.bad" "$T/adb/omk_control/prev/pif/info"
 chk "revert: the kept info is never run" '[ "$(val "$(PATH="$T/bin:$PATH" R pif-revert playintegrityfix)")" = noprev ] && [ ! -f "$T/pwned" ]'
 mv "$T/adb/omk_control/prev/pif/info.ok" "$T/adb/omk_control/prev/pif/info"
-# A second provider next to the running one: installed switched off; then pif-use picks which one runs
+# A second provider next to the running one (PIF Inject + Play Integrity Fork): installed on but paused (hot swap)
 rm -rf "$T/pk"; mkdir -p "$T/pk/zygisk"; printf 'id=playintegrityfork\nname=Play Integrity Fork\nauthor=osm0sis\nversion=v20-Canary\nversionCode=26121200\nupdateJson=https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/update.json\n' > "$T/pk/module.prop"
-echo so > "$T/pk/zygisk/arm64-v8a.so"; (cd "$T/pk" && zip -q -r "$T/fork.zip" .)
-rm -rf "$T/adb/modules/playintegrityfork" "$T/adb/modules_update/playintegrityfork"
+echo so > "$T/pk/zygisk/arm64-v8a.so"; echo "fork dex 20" > "$T/pk/classes.dex"; (cd "$T/pk" && zip -q -r "$T/fork.zip" .)
+F="$T/adb/modules/playintegrityfork"; FS="$T/adb/modules_update/playintegrityfork"; SO="$T/adb/pif_script_only"
+rm -rf "$F" "$FS"
 O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/fork.zip" "" off)
-chk "second provider: installed switched off, nothing to reboot for" '[ "$(val "$O")" = ok ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=off" && [ -f "$T/adb/modules_update/playintegrityfork/disable" ] && [ ! -f "$L/disable" ]'
-R pif-use playintegrityfork playintegrityfix playintegrityfork >/dev/null
-chk "pif-use: the chosen one on, the other off (live and staged)" '[ -f "$L/disable" ] && [ ! -f "$T/adb/modules_update/playintegrityfork/disable" ] && [ ! -f "$T/adb/modules/playintegrityfork/disable" ]'
+chk "second provider: installed paused, the running one untouched, no reboot" '[ "$(val "$O")" = ok ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=off" && [ ! -f "$FS/disable" ] && [ -f "$FS/classes.dex.omkpause" ] && [ ! -f "$FS/classes.dex" ] && [ ! -f "$L/disable" ] && [ ! -f "$SO" ]'
+chk "the pick is kept" '[ "$(cat "$T/adb/omk_control/pif_pick")" = playintegrityfix ]'
+# make the staged copy live, as a boot would
+rm -rf "$F"; mv "$FS" "$F"; rm -f "$F/update"
+: > "$KILL_LOG"; O=$(PATH="$T/bin:$PATH" R pif-use playintegrityfork playintegrityfix playintegrityfork)
+chk "hot swap to Fork: both on, Fork resumed, PIF Inject paused by its own switch, Play services restarted" 'printf "%s\n" "$O" | grep -qx "PICK_HOT=1" && [ -f "$F/classes.dex" ] && [ ! -f "$F/classes.dex.omkpause" ] && [ -f "$SO" ] && [ ! -f "$L/disable" ] && [ ! -f "$F/disable" ] && grep -qx com.google.android.gms.unstable "$KILL_LOG"'
+chk "status: PIF Inject paused, not a conflict" 'S=$(sh module/pif_check.sh); printf "%s\n" "$S" | grep -q "^PIF_MOD=playintegrityfix|.*|paused|.*|1$" && printf "%s\n" "$S" | grep -qx "PIF_CONFLICT=" && printf "%s\n" "$S" | grep -qx "PIF_PICK=playintegrityfork"'
 R pif-use playintegrityfix playintegrityfix playintegrityfork >/dev/null
-chk "pif-use back: as before" '[ ! -f "$L/disable" ] && [ -f "$T/adb/modules_update/playintegrityfork/disable" ]'
-chk "pif-use: odd ids ignored" '[ "$(val "$(R pif-use x "../x" "a;b")")" = ok ] && [ ! -e "$T/adb/x" ]'
-# an update of the switched-off one: stays off, goes in place now, no reboot
-mkdir -p "$T/adb/modules/playintegrityfork"; cp "$T/pk/module.prop" "$T/adb/modules/playintegrityfork/"; : > "$T/adb/modules/playintegrityfork/disable"
-sed -i 's/v20-Canary/v21-Canary/' "$T/pk/module.prop"; rm -f "$T/fork2.zip"; (cd "$T/pk" && zip -q -r "$T/fork2.zip" .)
+chk "hot swap back: PIF Inject resumed, Fork paused" '[ ! -f "$SO" ] && [ -f "$F/classes.dex.omkpause" ] && [ ! -f "$F/classes.dex" ]'
+: > "$SO"; rm -f "$T/adb/omk_control/pif_so_ours"; R pif-use playintegrityfix playintegrityfix playintegrityfork >/dev/null
+chk "a script-only mode set in PIF's own WebUI is left alone" '[ -f "$SO" ]'
+rm -f "$SO"
+chk "pif-use: odd ids ignored" '[ "$(val "$(R pif-use x "../x" "a;b")")" = "" ] && [ ! -e "$T/adb/x" ]'
+# an update of the paused one: goes in place now, stays paused (its new classes.dex set aside), no reboot
+sed -i 's/v20-Canary/v21-Canary/' "$T/pk/module.prop"; echo "fork dex 21" > "$T/pk/classes.dex"; rm -f "$T/fork2.zip"; (cd "$T/pk" && zip -q -r "$T/fork2.zip" .)
 O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/fork2.zip" playintegrityfork)
-chk "update while switched off: in place, still off, no reboot" '[ "$(applyof "$O")" = hot ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=off" && grep -q v21-Canary "$T/adb/modules/playintegrityfork/module.prop" && [ -f "$T/adb/modules/playintegrityfork/disable" ] && [ ! -d "$T/adb/modules_update/playintegrityfork" ]'
-: > "$T/adb/modules/playintegrityfork/remove"; R pif-use playintegrityfork playintegrityfix playintegrityfork >/dev/null
-chk "pif-use: picking one also cancels its pending removal" '[ ! -f "$T/adb/modules/playintegrityfork/remove" ] && [ ! -f "$T/adb/modules/playintegrityfork/disable" ]'
-R pif-use playintegrityfix playintegrityfix playintegrityfork >/dev/null
-rm -rf "$T/adb/modules_update/playintegrityfork" "$T/adb/modules/playintegrityfork"
+chk "update while paused: in place, still paused, no reboot" '[ "$(applyof "$O")" = hot ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=off" && grep -q v21-Canary "$F/module.prop" && [ ! -f "$F/classes.dex" ] && grep -q "dex 21" "$F/classes.dex.omkpause" && [ ! -d "$FS" ]'
+# boot after an update outside the WebUI brought classes.dex back: sync pauses it again
+echo "fork dex 22" > "$F/classes.dex"; sh module/pif_pick.sh sync
+chk "boot sync: pick applied again" '[ ! -f "$F/classes.dex" ] && grep -q "dex 22" "$F/classes.dex.omkpause"'
+# a switched-off one (plain way) is still updated in place and stays off
+cp "$T/pk/module.prop" "$F/"; : > "$F/disable"; rm -f "$T/adb/omk_control/pif_pick"; mv "$F/classes.dex.omkpause" "$F/classes.dex"
+sed -i 's/v21-Canary/v22-Canary/' "$T/pk/module.prop"; rm -f "$T/fork3.zip"; (cd "$T/pk" && zip -q -r "$T/fork3.zip" .)
+O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/fork3.zip" playintegrityfork)
+chk "update while switched off: in place, still off, no reboot" '[ "$(applyof "$O")" = hot ] && grep -q v22-Canary "$F/module.prop" && [ -f "$F/disable" ] && [ ! -d "$FS" ]'
+: > "$F/remove"; R pif-use playintegrityfork playintegrityfix playintegrityfork >/dev/null
+chk "pif-use: picking one also cancels its pending removal" '[ ! -f "$F/remove" ] && [ ! -f "$F/disable" ]'
+# uninstall of this module: the picked one keeps running, the other is switched off the plain way and nothing stays paused
+sh module/pif_pick.sh release
+chk "release: Fork (picked) on, PIF Inject off by the manager, no pause left" '[ ! -f "$F/disable" ] && [ -f "$L/disable" ] && [ ! -f "$SO" ] && [ -f "$F/classes.dex" ] && [ ! -f "$T/adb/omk_control/pif_pick" ]'
+rm -f "$L/disable"; rm -rf "$F" "$FS"
 : > "$KILL_LOG"
 O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/live3.zip" playintegrityfix)
 chk "pif live: changed Zygisk code -> reboot, says why" '[ "$(applyof "$O")" = reboot ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=zygisk" && grep -q "Zygisk code changed" "$P"'

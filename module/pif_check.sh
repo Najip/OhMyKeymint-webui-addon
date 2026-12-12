@@ -70,11 +70,13 @@ have_snap=0
 # the providers, looked up once (the list and the summary below both use it)
 PIF_IDS=$(ids | sed -n 's/^pif //p')
 
-pick() { # prefer an enabled one, then a live one, then any
+# the one picked for hot swap (pif_pick.sh), when it is installed and on
+PICKED=$(head -n 1 "$ADB/omk_control/pif_pick" 2>/dev/null)
+pick() { # prefer the hot-swap pick, then an enabled one, then a live one, then any
   best=""; rank=9
   for i in $PIF_IDS; do
     r=3
-    if live_en "$i"; then r=0; elif [ -f "$MODS/$i/module.prop" ]; then r=1; elif [ -f "$UPD/$i/module.prop" ]; then r=2; fi
+    if [ "$i" = "$PICKED" ] && live_en "$i"; then r=-1; elif live_en "$i"; then r=0; elif [ -f "$MODS/$i/module.prop" ]; then r=1; elif [ -f "$UPD/$i/module.prop" ]; then r=2; fi
     [ "$r" -lt "$rank" ] && { best="$i"; rank="$r"; }
   done
   echo "$best"
@@ -110,7 +112,7 @@ eval_module() {
 }
 
 # One PIF_MOD line per installed provider, so several can be installed and the enabled one is visible.
-# PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason|versionCode|on after the next boot(0/1)|has a WebUI|has an Action button
+# PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason|versionCode|on after the next boot(0/1)|has a WebUI|has an Action button|paused by hot swap
 #   (versionCode last, so readers of the first seven fields are not affected; the Canary updates compare it)
 clean() { printf '%s' "$1" | tr '|' '/'; }
 mods_out=""; conflict=""; n=0
@@ -121,9 +123,17 @@ for m in $PIF_IDS; do
   # what its own card offers in the manager (installed copy): a WebUI (webroot/index.html) and an Action button (action.sh)
   hasweb=0; [ -f "$MODS/$m/webroot/index.html" ] && hasweb=1
   hasact=0; [ -f "$MODS/$m/action.sh" ] && hasact=1
+  # paused by pif_pick.sh (both installed, switched by hot swap): loaded but doing nothing
+  paused=0
+  case "$variant" in
+    inject) [ -f "$ADB/pif_script_only" ] && [ -f "$ADB/omk_control/pif_so_ours" ] && paused=1 ;;
+    fork) [ -f "$MODS/$m/classes.dex.omkpause" ] && [ ! -f "$MODS/$m/classes.dex" ] && paused=1 ;;
+  esac
+  # a paused one never asks for a reboot: it does nothing either way
+  if [ "$paused" = 1 ] && [ "$want" = 1 ]; then status=paused; reason=""; fi
   mods_out="$mods_out
-PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason|$(clean "$vcode")|$want|$hasweb|$hasact"
-  if [ "$en" = 1 ]; then n=$((n+1)); conflict="$conflict $m"; fi
+PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason|$(clean "$vcode")|$want|$hasweb|$hasact|$paused"
+  if [ "$en" = 1 ] && [ "$paused" = 0 ]; then n=$((n+1)); conflict="$conflict $m"; fi
 done
 [ "$n" -lt 2 ] && conflict=""
 conflict=$(echo $conflict)
@@ -233,6 +243,7 @@ echo "PIF_AUTHOR=$author"
 echo "PIF_VARIANT=$variant"
 echo "PIF_ENABLED=$en"
 echo "PIF_CONFLICT=$conflict"
+echo "PIF_PICK=$PICKED"
 [ -n "$mods_out" ] && printf '%s\n' "$mods_out" | sed '/^$/d'
 echo "ZYGISK_STATE=$zstate"
 echo "ZYGISK_NAME=$zname"

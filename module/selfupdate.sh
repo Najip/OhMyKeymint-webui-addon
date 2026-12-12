@@ -12,7 +12,7 @@
 #           not running (UPD_APPLY=reboot, UPD_WHY=boot|stopped|staged|restart). See omk_live.
 #   omk-revert | pif-revert [installed id] | prev omk|pif   go back to the version that the last update replaced (a copy
 #           of its module folder is kept before each update, see keep_prev); prev prints PREV_ID/PREV_VERSION of it.
-#   pif-use <id|-> <ids...>   which installed provider runs (the others are switched off; see pif_use)
+#   pif-use <id> <ids...>   which installed provider runs (see pif_pick.sh: live when PIF Inject and Fork)
 #   pif-fetch <url> [sha256] | pif-install [zip] [installed id] [off]   the same for the Play Integrity provider (Play
 #           Integrity tab): PIF Inject by KOWX712 or Play Integrity Fork by osm0sis, from the maintainer's own releases or
 #           from the daily Canary build of the forks Najip/PlayIntegrityFix and Najip-dev/PlayIntegrityFork.
@@ -283,26 +283,37 @@ install_pif() {
   # a second provider next to a running one (off): only when no module with that id is there yet, else it replaces it
   _pre=0; [ -f "$ADB/modules/$_new/module.prop" ] && _pre=1
   _wasoff=0; [ -f "$ADB/modules/$_new/disable" ] && _wasoff=1
+  # paused by hot swap counts the same: it is not doing anything, so its update needs no reboot
+  [ -f "${0%/*}/pif_pick.sh" ] && [ "$(sh "${0%/*}/pif_pick.sh" ispaused "$_new")" = 1 ] && _wasoff=2
   { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
   rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
   [ "$1" = "$ZIP" ] && rm -f "$ZIP"
   if [ "$rc" -eq 0 ]; then
     if [ "$3" = off ] && [ -n "$_new" ] && [ "$_pre" = 0 ]; then
+      # next to the running one: PIF Inject and Play Integrity Fork can be switched live (pif_pick.sh), so the new one
+      # stays on but paused; any other pair: switched off with the manager's marker
+      _run=$(sh "${0%/*}/pif_check.sh" 2>/dev/null | sed -n -e 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|inject|1|.*/\1/p' -e 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|fork|1|.*/\1/p' | grep -vx "$_new" | head -n 1)
+      if [ -n "$_run" ] && [ -f "${0%/*}/pif_pick.sh" ] && sh "${0%/*}/pif_pick.sh" use "$_run" "$_run" "$_new" | grep -q "PICK_HOT=1"; then
+        echo "- Installed paused: the provider that runs now stays as it is; switch to it in the WebUI after one reboot" >> "$PROG"
+        echo "UPD_APPLY=hot"; echo "UPD_WHY=off"; echo "UPD_RESULT=ok"; return 0
+      fi
       for _d in "$ADB/modules_update/$_new" "$ADB/modules/$_new"; do [ -d "$_d" ] && : > "$_d/disable"; done
       echo "- Installed switched off: the provider that runs now stays as it is" >> "$PROG"
       echo "UPD_APPLY=hot"; echo "UPD_WHY=off"; echo "UPD_RESULT=ok"; return 0
     fi
     # an update of a provider that is switched off (the other one runs): it stays off, and since its Zygisk code is not
     # loaded, the new files can go in place now; nothing to reboot for
-    if [ "$_wasoff" = 1 ] && [ -d "$ADB/modules_update/$_new" ] && [ -d "$ADB/modules/$_new" ]; then
+    if [ "$_wasoff" != 0 ] && [ -d "$ADB/modules_update/$_new" ] && [ -d "$ADB/modules/$_new" ]; then
       if cp -af "$ADB/modules_update/$_new/." "$ADB/modules/$_new/" 2>/dev/null; then
-        rm -rf "$ADB/modules_update/$_new"; rm -f "$ADB/modules/$_new/update"; : > "$ADB/modules/$_new/disable"
+        rm -rf "$ADB/modules_update/$_new"; rm -f "$ADB/modules/$_new/update"
+        if [ "$_wasoff" = 1 ]; then : > "$ADB/modules/$_new/disable"; else sh "${0%/*}/pif_pick.sh" sync; fi
         echo "- It is switched off, so it was updated in place: nothing to reboot for" >> "$PROG"
         echo "UPD_APPLY=hot"; echo "UPD_WHY=off"; echo "UPD_RESULT=ok"; return 0
       fi
     fi
     pif_swap "$2" "$_new"
     _why=$(pif_live "${2:-$_new}" "$_new")
+    [ -f "${0%/*}/pif_pick.sh" ] && sh "${0%/*}/pif_pick.sh" sync kick
     if [ -z "$_why" ]; then
       echo "- Done: live now, no reboot needed" >> "$PROG"
       echo "UPD_APPLY=hot"
@@ -341,22 +352,6 @@ pif_live() {
   for _p in com.google.android.gms.unstable com.android.vending; do killall "$_p" >/dev/null 2>&1 || pkill -f "$_p" >/dev/null 2>&1; done
   echo "- Restarted Play services (DroidGuard) and the Play Store" >> "$PROG"
   return 0
-}
-# Which provider runs, when two are installed: pif-use <id to switch on, or - for none> <every installed provider id>.
-# The others get the manager's "disable" marker (also inside a staged, not yet booted install, so it is still off after
-# the boot that finishes it). Takes effect at the next boot; pif_check.sh compares with the boot state, so switching back
-# to what was running at boot needs no reboot.
-pif_use() {
-  _keep="$1"; shift
-  for _i in "$@"; do
-    case "$_i" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
-    [ -d "$ADB/modules/$_i" ] || [ -d "$ADB/modules_update/$_i" ] || continue
-    for _d in "$ADB/modules/$_i" "$ADB/modules_update/$_i"; do
-      [ -d "$_d" ] || continue
-      if [ "$_i" = "$_keep" ]; then rm -f "$_d/disable" "$_d/remove"; else : > "$_d/disable"; fi
-    done
-  done
-  echo "UPD_RESULT=ok"
 }
 # Previous version, for "Revert": before an update replaces it, the installed module folder is copied (as it is, with
 # its permissions) to $HOME_DIR/prev/<kind>/mod, with its id and version in prev/<kind>/info. One copy per kind.
@@ -398,7 +393,7 @@ revert() {
   _hold="$PREV_ID"; _hver="$PREV_VERSION"
   keep_prev "$1" "${2:-$PREV_ID}"
   if [ "$1" = omk ]; then _why=$(omk_live)
-  else pif_swap "${2:-$_hold}" "$_hold"; _why=$(pif_live "${2:-$_hold}" "$_hold"); fi
+  else pif_swap "${2:-$_hold}" "$_hold"; _why=$(pif_live "${2:-$_hold}" "$_hold"); [ -f "${0%/*}/pif_pick.sh" ] && sh "${0%/*}/pif_pick.sh" sync kick; fi
   echo "- Reverted to $_hver" >> "$PROG"
   if [ -z "$_why" ]; then echo "- Done: live now, no reboot needed" >> "$PROG"; echo "UPD_APPLY=hot"
   else echo "- It starts at the next reboot" >> "$PROG"; echo "UPD_APPLY=reboot"; echo "UPD_WHY=$_why"; fi
@@ -439,7 +434,7 @@ pif_swap() {
 case "$1" in
   pif-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog pif-update "fetch -> $r" ;;
   pif-revert)  r=$(revert pif "$2"); echo "$r"; dlog pif-update "revert -> $r" ;;
-  pif-use)     shift; r=$(pif_use "$@"); echo "$r"; dlog pif-update "use $* -> $r" ;;
+  pif-use)     shift; r=$(sh "${0%/*}/pif_pick.sh" use "$@"); echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "use $* -> $r" ;;
   omk-revert)  r=$(revert omk oh_my_keymint); echo "$r"; dlog omk-update "revert -> $r" ;;
   prev)        prev_info "$2" ;;
   pif-install) r=$(install_zip "$2" "$3" "$4"); echo "$r"; dlog pif-update "install -> $r" ;;

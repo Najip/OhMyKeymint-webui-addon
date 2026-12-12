@@ -57,7 +57,7 @@ if [ "$1" = fix ]; then
     pif-keep)
       keep=$3; n=0
       # only the providers pif_check.sh lists as enabled; the kept one must be one of them
-      list=$(sh "$D/pif_check.sh" 2>/dev/null | sed -n 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|[^|]*|1|.*/\1/p')
+      list=$(sh "$D/pif_check.sh" 2>/dev/null | grep -v '^PIF_MOD=.*|1$' | sed -n 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|[^|]*|1|.*/\1/p')
       printf '%s\n' "$list" | grep -qx "$keep" || { echo "FIX=not an enabled provider"; exit 1; }
       for id in $list; do
         [ "$id" = "$keep" ] && continue
@@ -233,6 +233,8 @@ fi
 # 7. one Play Integrity provider
 if want 7; then
 PIF=$(sh "$D/pif_check.sh" 2>/dev/null)
+# on and not paused by hot swap (pif_pick.sh: loaded, but doing nothing)
+PIF=$(printf '%s\n' "$PIF" | grep -v '^PIF_MOD=.*|1$')
 pon=$(printf '%s\n' "$PIF" | grep -c '^PIF_MOD=[^|]*|[^|]*|[^|]*|[^|]*|1|')
 pall=$(printf '%s\n' "$PIF" | grep -c '^PIF_MOD=')
 parg=$(printf '%s\n' "$PIF" | sed -n 's/^PIF_MOD=\([^|]*\)|\([^|]*\)|\([^|]*\)|[^|]*|1|.*/\1 \2 \3/p' | while read -r i n v; do printf '%s=%s;' "$i" "$(clean "$n $v")"; done)
