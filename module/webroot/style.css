@@ -491,7 +491,9 @@ html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
 .app-list.aosp-list:empty { display: none; }
 
 /* Play Integrity provider picker (several installed): one choice, the other provider greyed out */
-.pif-row { padding: 6px 0; }
+.pif-row { padding: 6px 0; flex-wrap: nowrap; align-items: flex-start; }
+.pif-row .rec-text { min-width: 0; flex: 1 1 auto; }
+.pif-row .pill { flex: 0 0 auto; white-space: nowrap; margin-top: 2px; }
 .pif-row.dim { opacity: .5; }
 .seg { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .seg-btn { flex: 1 1 0; min-width: 120px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--btn-border); background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
