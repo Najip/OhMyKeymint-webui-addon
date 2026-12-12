@@ -2031,6 +2031,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   function debugCard() {
+    const DEV_FLAG = HOME + '/dev_options';   // set by "Keep developer options"; keeps the dev tools after a reload
     const box = h('div', { class: 'log-box' }, t('debug.empty'));
     const sw = h('input', { type: 'checkbox' });
     const report = h('button', { class: 'btn primary', disabled: 'disabled' }, t('btn.report'));
@@ -2045,10 +2046,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       devBusy = true; devSave.classList.add('locked');
       try { await saveDevLog(); await load(); } finally { devBusy = false; devSave.classList.toggle('locked', !sw.checked); }
     } }, t('dev.save'));
+    // "Keep developer options": persists the unlock in a root-only flag so Save log to Download stays after a reload.
+    const devKeep = h('input', { type: 'checkbox' });
+    devKeep.addEventListener('change', async () => {
+      await sh(devKeep.checked ? ('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; : > ' + q(DEV_FLAG) + ' && chmod 0600 ' + q(DEV_FLAG)) : ('rm -f ' + q(DEV_FLAG)));
+      devUnlocked = true;   // stays unlocked this session either way
+    });
     let devBox = null;
     const load = async () => {
-      const [st, tl] = await Promise.all([sh('sh ' + q(DBG_SH) + ' status'), sh('tail -n 100 ' + q(HOME + '/debug.log') + ' 2>/dev/null')]);
+      const [st, tl, df] = await Promise.all([sh('sh ' + q(DBG_SH) + ' status'), sh('tail -n 100 ' + q(HOME + '/debug.log') + ' 2>/dev/null'), sh('[ -f ' + q(DEV_FLAG) + ' ] && echo 1 || echo 0')]);
       const on = /^DBG_ON=1$/m.test(st.out);
+      const keep = /^1$/m.test((df.out || '').trim());
+      if (keep) devUnlocked = true;   // the toggle was left on in an earlier session
+      devKeep.checked = keep;
+      if (devBox) devBox.style.display = devUnlocked ? '' : 'none';
       sw.checked = on; report.disabled = !on; hint.style.display = on ? 'none' : '';
       devSave.classList.toggle('locked', !on || devBusy); devSave.setAttribute('aria-disabled', on ? 'false' : 'true'); devHint.style.display = on ? 'none' : '';
       box.textContent = (tl.out || '').trim() || t('debug.empty');
@@ -2075,6 +2086,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     devBox = h('div', { class: 'dev-box', style: devUnlocked ? '' : 'display:none' },
       h('div', { class: 'setting-title' }, t('dev.title')),
       h('small', { class: 'dim' }, t('dev.desc')),
+      h('div', { class: 'setting-row' },
+        h('div', { class: 'text' }, h('div', { class: 'setting-title' }, t('dev.keep')), h('small', {}, t('dev.keepDesc'))),
+        h('label', { class: 'switch' }, devKeep, h('span', { class: 'slider' }))),
       devHint,
       h('div', { class: 'actions' }, devSave, refresh, copy, clear),
       box);
