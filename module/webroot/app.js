@@ -1159,7 +1159,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       rows.push([t('omk.row.daemon'), st === 'restart' ? t('omk.pending') : yes(o.running), st !== 'restart' && !o.running]);
       rows.push([t('omk.row.config'), st === 'restart' ? t('omk.pending') : yes(state.cfgOk), st !== 'restart' && !state.cfgOk]);
     }
-    if (state.latest && state.latest.tag) rows.push([t('pif.row.' + state.latest.channel), state.latest.tag, false]);
     const info = h('div', { class: 'card info-rows' },
       ...rows.map((r) => h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, r[0]), h('span', { class: 'info-v' + (r[2] ? ' bad' : '') }, r[1]))));
 
@@ -1168,20 +1167,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.appendChild(h('button', { class: 'btn primary', onclick: () => installOmkLatest() }, t('omk.install')));
     }
     if (st === 'restart') actions.appendChild(confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); }));
-    const l = state.latest, act = l && (l.action === 'update' || l.action === 'switch');
-    // a Canary version is long and already shown in the row above: its buttons do not repeat it
-    const lbl = l && (l.action === 'switch' ? t('pif.ch.switch.' + l.channel, { tag: l.tag }) : l.channel === 'canary' ? t('pif.ch.updateCanary') : t('omk.updateTo', { tag: l.tag }));
-    if (act && l.zip && !(selfUi.kind === 'omk' && selfUi.updated)) {
-      actions.appendChild(confirmBtn(lbl, 'btn primary', () => installSelfUpdate(l, 'omk')));
-    } else if (act && !selfUi.updated) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(l.url || OMK_RELEASES) }, lbl));
-    if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { state.kbUse = undefined; await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
-    if (state.latest && state.latest.tag) actions.appendChild(h('button', { class: 'btn', onclick: () => openOmkLog(state.latest) }, t('log.btn')));
-    if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
     // a fork (or an OMK that cannot be verified) is a variant of OMK, not an error: a quiet note says so
     const variantNote = present && (o.variant === 'fork' || o.variant === 'unverified')
       ? h('p', { class: 'note' }, t(o.variant === 'fork' ? 'omk.forkNote' : 'omk.unverifiedNote', { author: o.author || '?' })) : null;
-    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, variantNote, omkChannelField(), actions);
+    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, variantNote, actions, present ? omkUpdateCard() : omkChannelField());
   }
 
   // Rewrites the description shown in the module manager (module/status.sh).
@@ -1289,6 +1279,42 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (!l || !l.tag || !l.zip) { toast(t(l && l.err ? 'omk.checkFailed' : 'upd.noFull'), true); return; }
     installSelfUpdate(Object.assign({}, l, { newer: true }), 'omk', true);
   }
+  // Oh My Keymint updates, in one card laid out like the Settings updater: channel, installed and latest version, then
+  // the update button next to What's new and Check for update, so a found update is always right where it was checked.
+  function omkUpdateCard() {
+    const o = state.omk || {}, l = state.latest;
+    const rows = [h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('upd.installed')), h('span', { class: 'info-v' }, o.version || '?'))];
+    if (l && l.tag) rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('pif.row.' + l.channel)), h('span', { class: 'info-v' }, l.tag)));
+    const notes = [], acts = [];
+    const done = selfUi.kind === 'omk' && !selfUi.busy;
+    if (done && selfUi.updated) {
+      if (selfUi.apply !== 'reboot') notes.push(h('p', { class: 'note' }, t('omk.liveNote')));
+      else if (!selfUi.rebootLater) {
+        notes.push(h('p', { class: 'note warn' }, t({ boot: 'omk.rebootBoot', restart: 'omk.rebootRestart' }[selfUi.why] || 'omk.rebootNote')));
+        acts.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+        acts.push(h('button', { class: 'btn', onclick: () => { selfUi.rebootLater = true; render(); } }, t('btn.rebootLater')));
+      }
+    } else if (l && l.tag) {
+      if (l.action === 'current') notes.push(h('p', { class: 'note' }, t('pif.upd.current')));
+      else if (l.action === 'ahead') notes.push(h('p', { class: 'note' }, t('pif.upd.canary')));
+      if (l.action === 'update' || l.action === 'switch') {
+        // a Canary version is long and already shown in the row above: its buttons do not repeat it
+        const lbl = l.action === 'switch' ? t('pif.ch.switch.' + l.channel, { tag: l.tag }) : l.channel === 'canary' ? t('pif.ch.updateCanary') : t('omk.updateTo', { tag: l.tag });
+        acts.push(l.zip ? confirmBtn(lbl, 'btn primary', () => installSelfUpdate(l, 'omk')) : h('button', { class: 'btn primary', onclick: () => openExternal(l.url || OMK_RELEASES) }, lbl));
+      }
+    } else if (l && l.none) notes.push(h('p', { class: 'note' }, t('pif.ch.none.' + l.channel)));
+    else if (l && l.err) notes.push(h('p', { class: 'note warn' }, t('omk.checkFailed')));
+    if (done && selfUi.failed) notes.push(h('p', { class: 'note warn' }, t('prog.failed', { why: selfUi.failed })));
+    if (done && (selfUi.updated || selfUi.failed)) acts.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
+    if (l && l.tag) acts.push(h('button', { class: 'btn', onclick: () => openOmkLog(l) }, t('log.btn')));
+    acts.push(h('button', { class: 'btn', disabled: selfUi.busy ? 'disabled' : null, onclick: () => checkUpdate() }, t('omk.checkUpdate')));
+    return h('div', { class: 'card', id: 'omk-upd-card' },
+      h('div', { class: 'card-title' }, t('omk.ch.label')),
+      omkChannelField(),
+      h('div', { class: 'info-list' }, ...rows),
+      ...notes,
+      h('div', { class: 'actions' }, ...acts));
+  }
   // Channel picker of the OMK card, with the short Canary note under it (closed for good with its Dismiss button)
   function omkChannelField() {
     const ch = omkChannel();
@@ -1300,7 +1326,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       await omkSelect(); render();
     });
     return h('div', {},
-      h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('omk.ch.label')), sel),
+      h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
       ch === 'canary' && !state.omkAck ? canaryNote([['Oh My Keymint', 'qwq233']], OMK_ACK, 'omk_canary_ack', () => { state.omkAck = true; }) : null);
   }
 
