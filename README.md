@@ -1,10 +1,27 @@
-# OhMyKeymint-webui-addon
+<p align="center">
+  <img src="module/webroot/logo.png" width="128" alt="OhMyKeymint-webui-addon">
+</p>
 
-**English** | [简体中文](README.zh-CN.md)
+<h1 align="center">OhMyKeymint-webui-addon</h1>
+
+<p align="center">
+  <a href="https://github.com/Najip/OhMyKeymint-webui-addon/releases"><img src="https://img.shields.io/github/v/release/Najip/OhMyKeymint-webui-addon?include_prereleases&label=release" alt="release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Najip/OhMyKeymint-webui-addon" alt="license"></a>
+  <img src="https://img.shields.io/badge/root-KernelSU%20%7C%20APatch%20%7C%20Magisk-3d85f8" alt="root">
+</p>
+
+<p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a></p>
 
 A control plane for [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) (OMK), delivered as a systemless root module with a WebUI. OMK is a user-space KeyMint implementation with an injector that routes selected apps' keystore traffic to it; this addon configures, supervises and maintains that installation and never takes part in a keystore transaction itself.
 
 The design is specified in the [Technical reference](docs/technical.md): system model, numbered invariants, write protocols, verification method and known limitations. Every error code in [Troubleshooting](docs/troubleshooting.md) links to the section that specifies the mechanism behind it.
+
+<table align="center">
+  <tr>
+    <td><img src="docs/images/main.png" width="280" alt="Main tab"></td>
+    <td><img src="docs/images/keybox.png" width="280" alt="Keybox tab"></td>
+  </tr>
+</table>
 
 ## Design properties
 

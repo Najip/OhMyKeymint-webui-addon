@@ -1,10 +1,27 @@
-# OhMyKeymint-webui-addon
+<p align="center">
+  <img src="module/webroot/logo.png" width="128" alt="OhMyKeymint-webui-addon">
+</p>
 
-[English](README.md) | **简体中文**
+<h1 align="center">OhMyKeymint-webui-addon</h1>
+
+<p align="center">
+  <a href="https://github.com/Najip/OhMyKeymint-webui-addon/releases"><img src="https://img.shields.io/github/v/release/Najip/OhMyKeymint-webui-addon?include_prereleases&label=release" alt="release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Najip/OhMyKeymint-webui-addon" alt="license"></a>
+  <img src="https://img.shields.io/badge/root-KernelSU%20%7C%20APatch%20%7C%20Magisk-3d85f8" alt="root">
+</p>
+
+<p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a></p>
 
 [Oh My Keymint](https://github.com/qwq233/OhMyKeymint)（OMK）的控制面，以带 WebUI 的免系统修改 root 模块形式提供。OMK 是用户态的 KeyMint 实现，并带有把选定应用的密钥库请求转发给它的注入器；本附加模块负责配置、监督和维护这套安装，自身从不参与任何密钥库事务。
 
 设计规范见[技术参考（英文）](docs/technical.md)：系统模型、带编号的不变量、写入协议、验证方法和已知局限。[故障排查](docs/zh-CN/troubleshooting.md)中的每个错误代码都链接到规定其背后机制的章节。
+
+<table align="center">
+  <tr>
+    <td><img src="docs/images/main.png" width="280" alt="主页"></td>
+    <td><img src="docs/images/keybox.png" width="280" alt="密钥库页"></td>
+  </tr>
+</table>
 
 ## 设计性质
 
