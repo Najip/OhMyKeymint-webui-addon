@@ -3972,11 +3972,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const rowEl = (it) => {
         const saved = savedOf(it.id);
         const used = !!(saved && saved.hash && saved.hash === inUseHash());
+        const right = used ? h('span', { class: 'kb-repo-used' }, '✓ ' + t('keybox.repoUsedLabel'))
+          : (saved ? h('span', { class: 'kb-repo-saved dim' }, t('keybox.repoSaved')) : null);
         return h('button', { class: 'btn small kb-repo-item' + (used ? ' used' : ''), type: 'button',
           'aria-label': rowText(it) + (used ? ' — ' + t('keybox.repoUsedLabel') : ''), onclick: go(() => pick(it)) },
-          h('span', { class: 'kb-repo-tick' + (used ? ' on' : ''), 'aria-hidden': 'true' }, used ? '✓' : ''),
+          h('span', { class: 'kb-repo-dot', 'aria-hidden': 'true' }, '🟢'),
           h('span', { class: 'kb-repo-item-tx' }, rowText(it)),
-          saved && !used ? h('span', { class: 'kb-repo-saved dim' }, t('keybox.repoSaved')) : null);
+          right);
       };
       const renderRows = () => {
         listEl.textContent = '';
@@ -4026,12 +4028,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       fillMfr(''); renderRows();
       realMfr().then((m) => { fillMfr(m || ''); load(false); });
       const credit = h('a', { class: 'kb-repo-credit dim', href: REPO_KB_URL, onclick: (e) => { e.preventDefault(); openExternal(REPO_KB_URL); } }, t('keybox.repoCredit') + ' ↗');
+      const repoBtn = h('button', { class: 'btn small primary kb-repo-open', type: 'button',
+        onclick: go(() => { toast(t('keybox.repoViaPage')); openRepo(slot, mfrSel.value === '__all' ? '' : mfrSel.value, () => { renderRows(); refreshStatus(); }); }) }, t('keybox.repoOpen'));
       return h('div', { class: 'kb-repo' },
         h('div', { class: 'kb-repo-head' }, ic, h('span', { class: 'kb-repo-lbl' }, t('keybox.impRepo')), h('span', { class: 'imp-note' }, t('keybox.impRecommended'))),
         h('div', { class: 'kb-repo-sel-lbl dim small-label' }, t('keybox.repoMatchLabel')),
         h('div', { class: 'kb-repo-row' }, mfrSel, refreshBtn),
-        h('p', { class: 'note dim kb-repo-hint' }, t('keybox.repoGetHint')),
-        listEl, statusEl,
+        h('div', { class: 'kb-repo-list-lbl dim small-label' }, t('keybox.repoListLabel')),
+        listEl, statusEl, repoBtn,
         h('p', { class: 'note' }, t('keybox.repoFallback')),
         credit);
     }

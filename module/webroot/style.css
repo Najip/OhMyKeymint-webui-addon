@@ -175,6 +175,10 @@ textarea.mono { font-size: 12.5px; }
 .kb-repo-item-tx { flex: 1; min-width: 0; white-space: normal; }
 .kb-repo-tick { flex: none; width: 1em; color: var(--ok); font-weight: 700; }
 .kb-repo-item.used { border-color: var(--ok); color: var(--ok); }
+.kb-repo-dot { flex: none; font-size: 10px; line-height: 1; }
+.kb-repo-used { flex: none; font-size: 11px; color: var(--ok); font-weight: 600; }
+.kb-repo-list-lbl { margin: 2px 0 6px; }
+.kb-repo-open { align-self: flex-start; margin-top: 2px; }
 .kb-repo-saved { flex: none; font-size: 11px; }
 .kb-repo-more { align-self: flex-start; }
 .kb-repo-status { margin: 8px 0 0; }
