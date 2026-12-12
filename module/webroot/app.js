@@ -3889,35 +3889,41 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('button', { class: 'btn small import-btn', onclick }, ic, h('span', {}, label)),
         note ? h('span', { class: 'imp-note' }, note) : null);
     }
-    // Real manufacturer for the repo match: RKP-Mfr-Auto-Match's recorded value (it may have changed the live prop),
-    // else the vendor partition (modules do not spoof it), else the base prop.
+    // The phone's true manufacturer, to default the repo match to. Read the vendor partition first (RKP does not spoof it;
+    // the base prop can read the keybox value), then the other partitions, then RKP's saved value, then the base prop.
     async function realMfr() {
-      const r = await sh('m=$(head -n 1 /data/adb/rkp_mfr_auto.real_mfr 2>/dev/null); ' +
-        '[ -n "$m" ] || m=$(getprop ro.product.vendor.manufacturer 2>/dev/null); ' +
-        '[ -n "$m" ] || m=$(getprop ro.product.manufacturer 2>/dev/null); printf %s "$m"');
+      const r = await sh('v=$(getprop ro.product.vendor.manufacturer 2>/dev/null); ' +
+        '[ -n "$v" ] || v=$(getprop ro.product.odm.manufacturer 2>/dev/null); ' +
+        '[ -n "$v" ] || v=$(getprop ro.product.system.manufacturer 2>/dev/null); ' +
+        '[ -n "$v" ] || v=$(head -n 1 /data/adb/rkp_mfr_auto.real_mfr 2>/dev/null | tr -d "\\r"); ' +
+        '[ -n "$v" ] || v=$(getprop ro.product.manufacturer 2>/dev/null); printf %s "$v"');
       return ((r && r.out) || '').trim();
     }
-    // "From Repo" as a compact dropdown. Keybox-first: a tick (on by default) prefills the repository's manufacturer
-    // search with this device's real manufacturer, so a keybox that matches it comes up first and no spoofing is needed.
-    // Untick to browse all; RKP-Mfr-Auto-Match then spoofs the one picked to fit (the fallback). The listing, numbering
-    // and green/red status are shown on kowx712's repository page, opened in-frame so any check there is solved in place.
+    // "From Repo" as a plain dropdown, like the update-channel picker: pick the manufacturer to match — defaulting to this
+    // phone's, but changeable so a wrong guess never traps you — then Open repository. Keybox-first: a keybox that matches
+    // the phone needs no spoofing; pick "All manufacturers" to browse everything and let RKP spoof the one you take (the
+    // fallback). The listing, numbering and green/red status are on kowx712's page, opened in-frame.
+    const KB_MFRS = ['Samsung', 'Google', 'Xiaomi', 'Redmi', 'POCO', 'OnePlus', 'Oppo', 'realme', 'vivo', 'Motorola', 'Nothing', 'HONOR', 'HUAWEI', 'Sony', 'ASUS', 'Lenovo', 'Nokia'];
     function repoDropdown(slot, go) {
       const ic = h('span', { class: 'imp-ic', 'aria-hidden': 'true' }); ic.innerHTML = IMP_ICON.repo;
-      const tick = h('input', { type: 'checkbox' }); tick.checked = true;
-      const lbl = h('span', {}, t('keybox.repoMatchGeneric'));
-      const matchRow = h('label', { class: 'kb-repo-match' }, tick, lbl);
-      let mfr = '';
-      const openBtn = h('button', { class: 'btn small primary', onclick: go(() => openRepo(slot, tick.checked && mfr ? mfr : null)) }, t('keybox.repoOpen'));
-      realMfr().then((m) => {
-        mfr = m;
-        if (m) lbl.textContent = t('keybox.repoMatch', { mfr: m });
-        else { tick.checked = false; tick.disabled = true; matchRow.classList.add('disabled'); }
-      });
+      const sel = h('select', { 'aria-label': t('keybox.repoMatchLabel') });
+      const fill = (mfr) => {
+        const list = [];
+        if (mfr) list.push(mfr);
+        KB_MFRS.forEach((m) => { if (!list.some((x) => x.toLowerCase() === m.toLowerCase())) list.push(m); });
+        sel.textContent = '';
+        list.forEach((m) => sel.appendChild(h('option', { value: m }, m)));
+        sel.appendChild(h('option', { value: '__all' }, t('keybox.repoAll')));
+        sel.value = mfr || list[0];
+      };
+      fill('');
+      realMfr().then((m) => { if (m) fill(m); });
+      const openBtn = h('button', { class: 'btn small primary', onclick: go(() => openRepo(slot, sel.value === '__all' ? null : sel.value)) }, t('keybox.repoOpen'));
       const credit = h('a', { class: 'kb-repo-credit dim', href: REPO_KB_URL, onclick: (e) => { e.preventDefault(); openExternal(REPO_KB_URL); } }, t('keybox.repoCredit') + ' ↗');
-      return h('details', { class: 'kb-repo' },
-        h('summary', {}, ic, h('span', { class: 'kb-repo-lbl' }, t('keybox.impRepo')), h('span', { class: 'imp-note' }, t('keybox.impRecommended'))),
-        matchRow,
-        h('div', { class: 'actions', style: 'margin-top:0' }, openBtn),
+      return h('div', { class: 'kb-repo' },
+        h('div', { class: 'kb-repo-head' }, ic, h('span', { class: 'kb-repo-lbl' }, t('keybox.impRepo')), h('span', { class: 'imp-note' }, t('keybox.impRecommended'))),
+        h('div', { class: 'kb-repo-sel-lbl dim small-label' }, t('keybox.repoMatchLabel')),
+        h('div', { class: 'kb-repo-row' }, sel, openBtn),
         h('p', { class: 'note' }, t('keybox.repoFallback')),
         credit);
     }
