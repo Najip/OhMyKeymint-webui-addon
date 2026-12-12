@@ -11,7 +11,8 @@
 #   pif-fetch <url> [sha256] | pif-install [zip] [installed id]   the same for the Play Integrity provider (Play
 #           Integrity tab): PIF Inject by KOWX712 or Play Integrity Fork by osm0sis, from the maintainer's own releases or
 #           from the daily Canary build of the forks Najip/PlayIntegrityFix and AndroidGamingWiki/PlayIntegrityFork.
-#           It runs in Zygisk, so it always ends in "reboot". See pif_swap for a change of module id.
+#           Applied live (UPD_APPLY=hot: files in place, Play services and the Play Store restarted) unless its Zygisk
+#           code changed or its module id did (UPD_APPLY=reboot, UPD_WHY=zygisk|id|staged). See pif_live and pif_swap.
 # Prints UPD_RESULT=... lines (after install also UPD_APPLY=hot|reboot); the installer's own output is in /data/adb/omk_control/update.log.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
@@ -220,8 +221,8 @@ install_omk() {
   else echo "! The installer failed (exit code $rc), see the lines above" >> "$PROG"; echo "UPD_RESULT=failed"; return 1; fi
 }
 
-# Play Integrity provider: the manager's installer, output to pif_update.log and the live progress file. It runs in
-# Zygisk, so the new build starts at the next boot.
+# Play Integrity provider: the manager's installer, output to pif_update.log and the live progress file. Then applied
+# live when it can be (pif_live), else it starts at the next boot.
 install_pif() {
   m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
@@ -234,9 +235,57 @@ install_pif() {
   [ "$1" = "$ZIP" ] && rm -f "$ZIP"
   if [ "$rc" -eq 0 ]; then
     pif_swap "$2" "$_new"
-    echo "- Done: it starts at the next reboot" >> "$PROG"
-    echo "UPD_APPLY=reboot"; echo "UPD_RESULT=ok"
+    _why=$(pif_live "${2:-$_new}" "$_new")
+    if [ -z "$_why" ]; then
+      echo "- Done: live now, no reboot needed" >> "$PROG"
+      echo "UPD_APPLY=hot"
+    else
+      case "$_why" in
+        zygisk) echo "- Its Zygisk code changed: that part starts at the next reboot" >> "$PROG" ;;
+        id)     echo "- Its module id changed: the new one starts at the next reboot" >> "$PROG" ;;
+        *)      echo "- Done: it starts at the next reboot" >> "$PROG" ;;
+      esac
+      echo "UPD_APPLY=reboot"; echo "UPD_WHY=$_why"
+    fi
+    echo "UPD_RESULT=ok"
   else echo "! The installer failed (exit code $rc), see the lines above" >> "$PROG"; echo "UPD_RESULT=failed"; return 1; fi
+}
+
+# Apply a provider update without a reboot. Its Zygisk library is loaded into zygote at boot and stays there, so only
+# a change of that code needs a reboot. Everything else is read from the module folder each time Play services starts
+# (classes.dex, pif.prop / pif.json, the scripts), so when the zygisk/ folder is byte for byte the same, the manager's
+# staged copy is put in place (as the manager would at boot), its pending-update marker cleared, and DroidGuard and the
+# Play Store restarted (what osm0sis's killpi.sh does) to load it. A new module id is not loaded in zygote at all.
+# $1 installed id, $2 new id. Prints nothing when applied live, else why not: id | staged | zygisk | copy.
+pif_live() {
+  _ln="$ADB/modules_update/$2"; _ll="$ADB/modules/$2"
+  [ "$1" = "$2" ] || { echo id; return 0; }
+  [ -d "$_ln" ] && [ -d "$_ll" ] || { echo staged; return 0; }
+  same_zygisk "$_ll" "$_ln" || { echo zygisk; return 0; }
+  cp -af "$_ln/." "$_ll/" 2>/dev/null || { echo copy; return 0; }
+  rm -rf "$_ln"; rm -f "$_ll/update"
+  echo "- Its Zygisk code is unchanged: applied live" >> "$PROG"
+  # pif_check.sh compares with the versionCode seen at boot: this one is live now
+  _snap="$ADB/omk_control/boot_modules.txt"
+  if [ -f "$_snap" ]; then
+    _vc=$(sed -n 's/^versionCode=//p' "$_ll/module.prop" 2>/dev/null | tr -d '\r' | head -n 1)
+    sed -i "s/^$2|[^|]*|/$2|$_vc|/" "$_snap" 2>/dev/null
+  fi
+  for _p in com.google.android.gms.unstable com.android.vending; do killall "$_p" >/dev/null 2>&1 || pkill -f "$_p" >/dev/null 2>&1; done
+  echo "- Restarted Play services (DroidGuard) and the Play Store" >> "$PROG"
+  return 0
+}
+# Same files with the same bytes in both zygisk/ folders (none in either counts as the same).
+same_zygisk() {
+  _za="$TMPD/.pifz.a.$$"; _zb="$TMPD/.pifz.b.$$"
+  (cd "$1/zygisk" 2>/dev/null && find . -type f | sort) > "$_za"
+  (cd "$2/zygisk" 2>/dev/null && find . -type f | sort) > "$_zb"
+  _r=0
+  if cmp -s "$_za" "$_zb"; then
+    while IFS= read -r _f; do cmp -s "$1/zygisk/$_f" "$2/zygisk/$_f" || { _r=1; break; }; done < "$_za"
+  else _r=1; fi
+  rm -f "$_za" "$_zb"
+  return $_r
 }
 
 # A change of channel can change the module id (Play Integrity Fork v19 is playintegrityfix, newer builds are

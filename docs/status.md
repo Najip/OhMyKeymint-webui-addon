@@ -33,6 +33,8 @@ Oh My Keymint is checked against its own update link: the `update.json` on the `
 
 When there is a newer one, **Update OMK to …** (tap twice) installs it in the same update window as this addon's own updates: progress bar, live output, the SHA-256 GitHub publishes for the zip, and a check that it is qwq233's original (id, author and update link). Your manager's installer does the install; OMK's service is replaced at the next boot, so it always ends with **Reboot device**. The installer output is kept in `/data/adb/omk_control/omk_update.log`. The note on the module card (`⬆️ OMK-update: …`) is stored in `/data/adb/omk_control/update.note` and cleared once you are up to date.
 
+**What's new** on the Oh My Keymint card shows OMK's own changelog (the `changelog` link of that `update.json`; if it cannot be read, the notes of the GitHub release) in a popup.
+
 ### This addon's own updates
 
 **Settings > Updates** does the same for this addon: it compares the installed version with the newest full release of the addon's repository and shows **Get update** when there is one. A `-pre` build you installed counts as older than the full release with the same numbers. The module manager's own update check uses `update.json`, which is written only by full releases.

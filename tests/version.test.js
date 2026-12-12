@@ -101,4 +101,26 @@ assert.strictEqual(V.pifAction({ version: onCan.version }, 'canary', { tag: onCa
 assert.strictEqual(V.pifAction(onCan, 'release', { tag: 'v4.9-inject-s' }), 'switch', 'Canary installed, Release picked: a switch, even if older');
 assert.strictEqual(V.pifAction(onRel, 'release', null), null);
 assert.strictEqual(V.pifAction({ version: 'custom' }, 'release', { tag: 'v19' }), null);
+// the Canary "What's new" history, as the forks' canary.yml writes it
+const hist = [
+  '<!-- canary:sha=84bd463301ec9a3c7f0109de1fa5f016cb1c2ec3 code=26121209 -->', 'Unofficial', '', '## What\'s new', '<!-- history:start -->',
+  '### 2026-12-12 21:20 UTC · [`9f1c2aa`](https://github.com/KOWX712/PlayIntegrityFix/commit/9f1c2aa000)', '',
+  '2 new commits since the previous Canary [`84bd463`](https://github.com/KOWX712/PlayIntegrityFix/commit/84bd463) · [compare](https://github.com/KOWX712/PlayIntegrityFix/compare/84bd463...9f1c2aa000)', '',
+  '- fix: a &lt;thing&gt; for @​someone (#​12) ([`9f1c2aa`](https://github.com/KOWX712/PlayIntegrityFix/commit/9f1c2aa000))',
+  '- sneaky ([`1111111`](https://github.com/evil/repo/commit/1111111))', '', '<!-- entry -->',
+  '### 2026-12-11 09:31 UTC · [`84bd463`](https://github.com/KOWX712/PlayIntegrityFix/commit/84bd463)', '', 'Rebuild of the same upstream commit, no new commits.',
+  '<!-- entry -->', '### 2026-12-10 09:31 UTC · [`0000001`](https://github.com/KOWX712/PlayIntegrityFix/commit/0000001)', '', '14 new commits since release v4.9-inject-s · [compare](https://github.com/KOWX712/PlayIntegrityFix/compare/a...b)', '',
+  '- one ([`0000001`](https://github.com/KOWX712/PlayIntegrityFix/commit/0000001))', '- …and 13 more', '<!-- history:end -->'].join('\n');
+const lg = V.pifCanaryLog(hist, 'KOWX712/PlayIntegrityFix');
+assert.strictEqual(lg.length, 3, 'one entry per build, newest first');
+assert.strictEqual(lg[0].when, '2026-12-12 21:20 UTC');
+assert.strictEqual(lg[0].summary, '2 new commits since the previous Canary 84bd463');
+assert.ok(lg[0].compare.startsWith('https://github.com/KOWX712/PlayIntegrityFix/compare/'));
+assert.strictEqual(lg[0].commits[0].subject, 'fix: a <thing> for @​someone (#​12)', 'escapes undone, mentions stay broken');
+assert.strictEqual(lg[0].commits[1].url, '', 'a link outside the maintainer\'s repo is dropped');
+assert.strictEqual(lg[1].summary, 'Rebuild of the same upstream commit, no new commits.');
+assert.strictEqual(lg[1].commits.length, 0);
+assert.strictEqual(lg[2].more, '…and 13 more');
+assert.deepStrictEqual(V.pifCanaryLog('no history here', 'KOWX712/PlayIntegrityFix'), []);
+assert.strictEqual(V.pifCanaryLog(hist, 'someone/else')[0].url, '', 'other repo: no links at all');
 console.log('version ok');

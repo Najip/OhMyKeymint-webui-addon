@@ -171,8 +171,47 @@
     return c < 0 ? 'update' : c > 0 ? 'ahead' : 'current';
   }
 
+  // The "What's new" history of a Canary release, for the changelog popup. The notes keep the newest builds between
+  // <!-- history:start --> and <!-- history:end -->, one per <!-- entry -->:
+  //   ### <date> UTC · [`<sha7>`](https://github.com/<upstream>/commit/<sha>)
+  //   <n> new commits since <...> · [compare](https://github.com/<upstream>/compare/<a>...<b>)
+  //   - <subject> ([`<sha7>`](https://github.com/<upstream>/commit/<sha>))
+  //   - …and <n> more
+  // A link is kept only when it points into the maintainer's own repo (upstream, "owner/name"): the popup is there so
+  // people can check the changes are theirs. Returns [{ when, sha, url, summary, compare, commits: [{ subject, sha, url }],
+  // more }], newest first.
+  function pifCanaryLog(body, upstream) {
+    var m = /<!-- history:start -->([\s\S]*?)<!-- history:end -->/.exec(String(body || ''));
+    if (!m) return [];
+    var base = ('https://github.com/' + String(upstream || '') + '/').toLowerCase();
+    var own = function (u) { return u && String(u).toLowerCase().indexOf(base) === 0 && !/[\s"'<>]/.test(u) ? String(u) : ''; };
+    var plain = function (s) {
+      return String(s).replace(/\[([^\]]*)\]\(([^)\s]*)\)/g, '$1').replace(/`/g, '')
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+    };
+    var out = [];
+    m[1].split('<!-- entry -->').forEach(function (chunk) {
+      var lines = chunk.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+      var hd = lines.length ? /^### (.+?) · \[`([0-9a-f]+)`\]\(([^)\s]+)\)/.exec(lines[0]) : null;
+      if (!hd) return;
+      var e = { when: hd[1], sha: hd[2], url: own(hd[3]), summary: '', compare: '', commits: [], more: '' };
+      lines.slice(1).forEach(function (l) {
+        var c = /^- (.*) \(\[`([0-9a-f]+)`\]\(([^)\s]+)\)\)$/.exec(l);
+        if (c) { e.commits.push({ subject: plain(c[1]), sha: c[2], url: own(c[3]) }); return; }
+        if (/^- /.test(l)) { e.more = plain(l.slice(2)); return; }
+        if (!e.summary) {
+          var cmp = /\[compare\]\(([^)\s]+)\)/.exec(l);
+          if (cmp) e.compare = own(cmp[1]);
+          e.summary = plain(l.replace(/\s*·\s*\[compare\]\([^)]*\)/, ''));
+        }
+      });
+      out.push(e);
+    });
+    return out;
+  }
+
   var api = { parse: parse, cmp: cmp, isFull: isFull, pickLatestFull: pickLatestFull, isCanary: isCanary, pickLatestPre: pickLatestPre, canaryInfo: canaryInfo, canaryNewer: canaryNewer, isNewer: isNewer,
-    pifCmp: pifCmp, pifPickRelease: pifPickRelease, pifCanaryInfo: pifCanaryInfo, pifIsCanary: pifIsCanary, pifAction: pifAction };
+    pifCmp: pifCmp, pifPickRelease: pifPickRelease, pifCanaryInfo: pifCanaryInfo, pifIsCanary: pifIsCanary, pifAction: pifAction, pifCanaryLog: pifCanaryLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OMKVer = api;
 })(typeof window !== 'undefined' ? window : this);

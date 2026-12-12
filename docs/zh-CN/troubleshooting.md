@@ -9,7 +9,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 | 代码 | 范围 |
 | --- | --- |
 | [应用在更改后无法使用](#app-broke) | 银行应用崩溃或 RCS 失效——重装即可修复 |
-| [UPD-01 至 UPD-09](#upd-01) | 更新本模块（设置 > 更新） |
+| [UPD-01 至 UPD-09](#upd-01) | 更新：本模块（设置 > 更新）、Oh My Keymint（主页）和 Play Integrity 提供模块（Play Integrity 标签页） |
 | [INS-01 至 INS-08](#ins-01) | 在主页安装 Oh My Keymint 或 RKP-Mfr-Auto-Match |
 | [LNK-01 至 LNK-04](#lnk-01) | 本 WebUI 位于 Oh My Keymint 卡片上 |
 | [CFG-01 至 CFG-03](#cfg-01) | 保存或恢复 OMK 的设置 |
@@ -39,7 +39,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 这一部分的原理与设计：[技术参考（英文）](../technical.md#7-distribution-and-update-integrity)。
 
 ### UPD-01
-**下载链接被拒绝。** 更新器只从本模块自己的 GitHub 发布页下载。链接不同说明发布列表看起来不对。请再次点 **检查更新**；如果反复出现，请反馈。
+**下载链接被拒绝。** 更新器只从本模块自己的 GitHub 发布页下载（Oh My Keymint：qwq233 的发布页；Play Integrity 提供模块：KOWX712 或 osm0sis 的发布页，或分支仓库 Najip/PlayIntegrityFix 和 AndroidGamingWiki/PlayIntegrityFork 的 `Canary` 发布）。链接不同说明发布列表看起来不对。请再次点 **检查更新**；如果反复出现，请反馈。
 
 ### UPD-02
 **手机上没有下载工具。** 本模块自带下载器（`bin/dl.jar`，通过 Android 的 `app_process` 运行）。如果缺失，说明模块是用旧压缩包安装的：请手动刷入一次最新压缩包，之后即可在 WebUI 中更新。健康检查中显示为 [HC-09](#hc-09)。
@@ -51,7 +51,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 **下载的文件与 GitHub 公布的 SHA-256 不一致。** 文件已删除，未安装任何内容。文件在传输中损坏或被改动（代理、认证页面、网络不稳定）。请重试，最好换一个网络。如果再次出现，请反馈。
 
 ### UPD-05
-**下载的文件不是本模块。** 未安装任何内容。通常是返回了网页（登录或认证页面）而不是压缩包。请换一个网络重试；如果反复出现，请反馈。
+**下载的文件不是本模块**（或不是原版 Oh My Keymint，或不是 id、名称和更新链接都符合的 PIF Inject / Play Integrity Fork）。未安装任何内容。通常是返回了网页（登录或认证页面）而不是压缩包。请换一个网络重试；如果反复出现，请反馈。
 
 ### UPD-06
 **找不到 Root 管理器的安装程序。** 更新器使用 KernelSU（`ksud`）、APatch（`apd`）或 Magisk 安装。如果都找不到，请在管理器中手动安装压缩包，并附上管理器名称和版本进行反馈。

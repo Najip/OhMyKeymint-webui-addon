@@ -11,7 +11,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | Codes | Area |
 | --- | --- |
 | [App stopped working after a change](#app-broke) | A banking app crashes, or RCS stops — a reinstall fixes it |
-| [UPD-01 to UPD-09](#upd-01) | Updating this module (Settings > Updates) |
+| [UPD-01 to UPD-09](#upd-01) | Updates: this module (Settings > Updates), Oh My Keymint (Main) and the Play Integrity provider (Play Integrity tab) |
 | [INS-01 to INS-08](#ins-01) | Installing Oh My Keymint or RKP-Mfr-Auto-Match from the Main tab |
 | [LNK-01 to LNK-04](#lnk-01) | This WebUI on the Oh My Keymint card |
 | [CFG-01 to CFG-03](#cfg-01) | Saving or restoring OMK's settings |
@@ -41,7 +41,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 How this part works, and why: [Technical reference](technical.md#7-distribution-and-update-integrity).
 
 ### UPD-01
-**The download link was refused.** The updater only downloads from this module's own GitHub releases. A different link means the release list looked wrong. Press **Check for update** again; if it keeps happening, report it.
+**The download link was refused.** The updater only downloads from this module's own GitHub releases (for Oh My Keymint: qwq233's releases; for the Play Integrity provider: KOWX712's or osm0sis's releases, or the `Canary` release of the forks Najip/PlayIntegrityFix and AndroidGamingWiki/PlayIntegrityFork). A different link means the release list looked wrong. Press **Check for update** again; if it keeps happening, report it.
 
 ### UPD-02
 **No downloader on this phone.** The module brings its own (`bin/dl.jar`, run with Android's `app_process`). If it is missing, the module was installed from an old zip: flash the latest zip once by hand, then updates work from the WebUI again. The health check shows this as [HC-09](#hc-09).
@@ -53,7 +53,7 @@ How this part works, and why: [Technical reference](technical.md#7-distribution-
 **The downloaded file does not match the SHA-256 GitHub publishes for it.** The file was deleted and nothing was installed. It was damaged on the way or changed in between (a proxy, a captive portal page, a bad connection). Try again, on another network if you can. If it happens again, report it.
 
 ### UPD-05
-**The downloaded file is not this module.** Nothing was installed. Usually a web page (login or captive portal) came back instead of the zip. Try again on another network; if it keeps happening, report it.
+**The downloaded file is not this module** (or not the original Oh My Keymint, or not PIF Inject / Play Integrity Fork with the expected id, name and update link). Nothing was installed. Usually a web page (login or captive portal) came back instead of the zip. Try again on another network; if it keeps happening, report it.
 
 ### UPD-06
 **No root manager installer found.** The updater installs with KernelSU (`ksud`), APatch (`apd`) or Magisk. If none of them is found, install the zip by hand from your manager, and report it with your manager's name and version.

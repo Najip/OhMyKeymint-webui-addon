@@ -296,6 +296,21 @@ Installation is *hot*: the module has no component that must be loaded at boot, 
 through a staging directory (the old one stays if the swap fails), copies the scripts, writes `module.prop` last and
 clears the manager's pending-update marker. OMK itself has a native service and always requires a reboot.
 
+The Play Integrity providers (PIF Inject by KOWX712, Play Integrity Fork by osm0sis) follow the same path with their own
+trust anchors. The accepted URL prefixes are the maintainer's `releases/download/` and the `releases/download/Canary/` of
+the two Canary forks; the prefix fixes the module id the archive must carry (`playintegrityfix` for KOWX712's line,
+either id for osm0sis's, who renamed it after v19), its `name` must contain "Play Integrity", and an `updateJson`, when
+present, must be one of the maintainer's or the Canary release's. The Canary forks build the maintainer's commit
+unchanged except `module.prop` (version, a date-based versionCode, and `updateJson` set before compiling, since PIF
+Inject regenerates `module.prop` from values compiled into its library); the release notes carry
+`<!-- canary:sha=<commit> code=<versionCode> -->` and a bounded history whose links the WebUI keeps only when they point
+into the maintainer's repository. Activation differs from this addon: a provider's Zygisk library is mapped into zygote
+at boot, whereas its payload (`classes.dex`) and fingerprint are read from the module directory by its companion on
+every specialization of a target process. Hence an update whose `zygisk/` tree is byte-identical to the live one is
+activated by copying the manager's staged tree over the live one, clearing the pending marker, updating the boot
+snapshot that `pif_check.sh` compares against, and killing `com.google.android.gms.unstable` and `com.android.vending`;
+any difference in `zygisk/`, or a change of module id (a directory zygote never loaded), defers to the next boot.
+
 A release is promoted from a build of `main` only: the promotion workflow selects builds of `main` and refuses any
 commit that is not an ancestor of `main`.
 

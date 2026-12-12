@@ -129,5 +129,26 @@ chk "pif: id change -> old one marked for removal" '[ "$(val "$O")" = ok ] && [ 
 chk "pif: id change -> custom.pif.json carried over" 'grep -q custom "$T/adb/modules_update/playintegrityfix/custom.pif.json"'
 chk "pif: odd installed id ignored" 'mkdir -p "$T/adb/modules/omk_control"; rm -f "$T/adb/modules/omk_control/remove"; R pif-install "$T/kow.zip" omk_control >/dev/null; [ ! -f "$T/adb/modules/omk_control/remove" ]'
 chk "pif: a failed install removes nothing" 'rm -f "$T/adb/modules/playintegrityfork/remove"; [ "$(FAKE_RC=2 val "$(FAKE_RC=2 R pif-install "$T/fork19.zip" playintegrityfork)")" = failed ] && [ ! -f "$T/adb/modules/playintegrityfork/remove" ]'
+# Live apply: a fake manager that stages like KernelSU / Magisk (modules_update/<id> + an "update" marker on the live one)
+printf '#!/bin/sh\nid=$(unzip -p "$1" module.prop | sed -n "s/^id=//p")\nrm -rf "$OMK_TEST_ADB/modules_update/$id"; mkdir -p "$OMK_TEST_ADB/modules_update/$id" "$OMK_TEST_ADB/modules/$id"\nunzip -o -q "$1" -d "$OMK_TEST_ADB/modules_update/$id"\ntouch "$OMK_TEST_ADB/modules/$id/update"\n' > "$T/bin/mgrstage"; chmod +x "$T/bin/mgrstage"
+printf '#!/bin/sh\necho "$*" >> "$KILL_LOG"\n' > "$T/bin/killall"; chmod +x "$T/bin/killall"
+mkz() {  # file version zygisk-bytes
+  rm -rf "$T/pz"; mkdir -p "$T/pz/zygisk"; printf 'id=playintegrityfix\nname=Play Integrity Fix [INJECT]\nversion=%s\nversionCode=%s\nupdateJson=https://github.com/Najip/PlayIntegrityFix/releases/download/Canary/update.json\n' "$2" "$4" > "$T/pz/module.prop"
+  printf '%s' "$3" > "$T/pz/zygisk/arm64-v8a.so"; echo "dex $2" > "$T/pz/classes.dex"; (cd "$T/pz" && zip -q -r "$T/$1" .)
+}
+mkz live1.zip v1-Canary NATIVE_A 26121109; mkz live2.zip v2-Canary NATIVE_A 26121209; mkz live3.zip v3-Canary NATIVE_B 26121309
+L="$T/adb/modules/playintegrityfix"; rm -rf "$L" "$T/adb/modules_update"; mkdir -p "$L"; (cd "$L" && unzip -q -o "$T/live1.zip"); echo '{"mine":1}' > "$L/custom.pif.json"
+printf '#boot=x\nplayintegrityfix|26121109|1\nother|5|1\n' > "$T/adb/omk_control/boot_modules.txt"
+export KILL_LOG="$T/kill.log"; : > "$KILL_LOG"
+O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/live2.zip" playintegrityfix)
+chk "pif live: same Zygisk code -> hot" '[ "$(val "$O")" = ok ] && [ "$(applyof "$O")" = hot ]'
+chk "pif live: new files in place, staged copy and marker gone" 'grep -q "dex v2" "$L/classes.dex" && grep -q "^version=v2-Canary" "$L/module.prop" && [ ! -d "$T/adb/modules_update/playintegrityfix" ] && [ ! -f "$L/update" ]'
+chk "pif live: user files kept" 'grep -q mine "$L/custom.pif.json"'
+chk "pif live: boot snapshot follows, other lines untouched" 'grep -qx "playintegrityfix|26121209|1" "$T/adb/omk_control/boot_modules.txt" && grep -qx "other|5|1" "$T/adb/omk_control/boot_modules.txt"'
+chk "pif live: DroidGuard and the Play Store restarted" 'grep -qx com.google.android.gms.unstable "$KILL_LOG" && grep -qx com.android.vending "$KILL_LOG"'
+: > "$KILL_LOG"
+O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/live3.zip" playintegrityfix)
+chk "pif live: changed Zygisk code -> reboot, says why" '[ "$(applyof "$O")" = reboot ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=zygisk" && grep -q "Zygisk code changed" "$P"'
+chk "pif live: ...and it stays staged for the manager, nothing restarted" 'grep -q "dex v2" "$L/classes.dex" && [ -d "$T/adb/modules_update/playintegrityfix" ] && [ -f "$L/update" ] && [ ! -s "$KILL_LOG" ]'
 rm -rf "$T"
 exit $fail

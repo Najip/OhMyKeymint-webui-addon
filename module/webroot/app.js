@@ -66,6 +66,8 @@
   // Canary channel of the providers: forks that build the maintainer's newest commit every day and keep it as one rolling
   // pre-release under the tag "Canary" (their .github/workflows/canary.yml). KOWX712's non-inject PIF ("main") has none.
   const PIF_CANARY = { inject: 'Najip/PlayIntegrityFix', fork: 'AndroidGamingWiki/PlayIntegrityFork' };
+  // Who to tell when a Canary breaks: it is the maintainer's own code, unchanged
+  const PIF_DEV = { inject: 'KOWX712', fork: 'osm0sis' };
   const PIF_CH_KEY = 'omk_control_pif_channel';
   const PIF_CHANNELS = ['canary', 'release'];
 
@@ -1169,6 +1171,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     } else if (state.latest && state.latest.newer && !selfUi.updated) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
     if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { state.kbUse = undefined; await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
+    if (state.latest && state.latest.tag) actions.appendChild(h('button', { class: 'btn', onclick: () => openOmkLog(state.latest) }, t('log.btn')));
     if (present) actions.appendChild(h('button', { class: 'btn', onclick: () => checkUpdate() }, t('omk.checkUpdate')));
     // a fork (or an OMK that cannot be verified) is a variant of OMK, not an error: a quiet note says so
     const variantNote = present && (o.variant === 'fork' || o.variant === 'unverified')
@@ -1219,7 +1222,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (a) { size = a.size || 0; sha = /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest : ''; }
       } catch (e) { /* the zip is still checked to be the original OMK; only the checksum is skipped */ }
     }
-    state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0 };
+    // OMK's own changelog (the "changelog" link of its update.json, on its changelog branch), for What's new
+    const changelog = String(u.changelog || '').startsWith('https://raw.githubusercontent.com/qwq233/OhMyKeymint/') ? String(u.changelog) : '';
+    state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0, changelog };
     // "OMK-update" on the card, so it cannot be mistaken for an update of this WebUI ("WebUI-update").
     const note = newer ? '⬆️ OMK-update: ' + tag : '';
     await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"'));
@@ -1296,14 +1301,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!rel) return { none: true };
       const cmp = V.isNewer(state.selfVersion, rel.tag_name, false);
       const a = assetOf(rel);
-      return { tag: String(rel.tag_name), url: rel.html_url || (REPO_URL + '/releases'), zip: a ? a.browser_download_url : '', size: (a && a.size) || 0, sha: (a && a.digest) || '', newer: cmp === true, comparable: cmp !== null };
+      return { tag: String(rel.tag_name), url: rel.html_url || (REPO_URL + '/releases'), zip: a ? a.browser_download_url : '', size: (a && a.size) || 0, sha: (a && a.digest) || '', newer: cmp === true, comparable: cmp !== null, body: String(rel.body || '') };
     };
     let canary = { none: true };
     const ci = V.canaryInfo(cj);
     if (ci) {
       const n = V.canaryNewer(state.selfCode, ci);
       const zip = String(ci.asset.browser_download_url || '').startsWith(dl) ? ci.asset.browser_download_url : '';
-      canary = { tag: ci.tag, url: cj.html_url || (REPO_URL + '/releases/tag/canary'), zip, size: ci.asset.size || 0, sha: ci.asset.digest || '', newer: n === null ? ci.tag !== state.selfVersion : n, comparable: n !== null };
+      canary = { tag: ci.tag, url: cj.html_url || (REPO_URL + '/releases/tag/canary'), zip, size: ci.asset.size || 0, sha: ci.asset.digest || '', newer: n === null ? ci.tag !== state.selfVersion : n, comparable: n !== null, body: String(cj.body || '') };
     }
     state.selfLatest = { release: mk(V.pickLatestFull(list)), pre: mk(V.pickLatestPre(list)), canary };
     // kept for the check when the WebUI opens (valid while this version is installed)
@@ -1416,7 +1421,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     try {
       const rel = V.pifPickRelease(await ghJson('https://api.github.com/repos/' + repo + '/releases?per_page=20'), variant);
       const a = rel && (rel.assets || []).find((x) => /\.zip$/i.test(x.name || '') && String(x.browser_download_url || '').startsWith(dl(repo)));
-      out.release = rel ? { tag: String(rel.tag_name || ''), url: rel.html_url || ('https://github.com/' + repo + '/releases'), zip: a ? a.browser_download_url : '', size: (a && a.size) || 0, sha: shaOk(a) } : { none: true };
+      out.release = rel ? { tag: String(rel.tag_name || ''), url: rel.html_url || ('https://github.com/' + repo + '/releases'), zip: a ? a.browser_download_url : '', size: (a && a.size) || 0, sha: shaOk(a), body: String(rel.body || '') } : { none: true };
     } catch (e) { out.release = { err: true, url: 'https://github.com/' + repo + '/releases' }; }
     const cr = PIF_CANARY[variant];
     if (!cr) out.canary = { unsupported: true };
@@ -1426,7 +1431,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const rel = await ghJson('https://api.github.com/repos/' + cr + '/releases/tags/Canary');
         const ci = V.pifCanaryInfo(rel);
         const zip = ci && String(ci.asset.browser_download_url || '').startsWith(dl(cr) + 'Canary/') ? ci.asset.browser_download_url : '';
-        out.canary = ci ? { tag: ci.tag, code: ci.code, url: rel.html_url || page, zip, size: ci.asset.size || 0, sha: shaOk(ci.asset) } : { none: true };
+        out.canary = ci ? { tag: ci.tag, code: ci.code, url: rel.html_url || page, zip, size: ci.asset.size || 0, sha: shaOk(ci.asset), body: String(rel.body || '') } : { none: true };
       } catch (e) {
         // 404: no Canary posted (or it is being reposted right now); anything else: could not ask GitHub
         out.canary = /http 404/.test((e && e.message) || '') ? { none: true } : { err: true, url: page };
@@ -1436,8 +1441,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     render();
   }
   // Short note when Canary is picked: the bold line says the code is the maintainer's own, unchanged (only the version and
-  // update link differ; the release page links the exact commit). Its ✕ closes it for good.
-  function pifCanaryNote() {
+  // update link differ; the release page links the exact commit), so a problem goes to that maintainer (named, in bold:
+  // the ones of the providers installed here). Its ✕ closes it for good.
+  function pifCanaryNote(mods) {
     const close = async () => {
       const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(PIF_ACK), 'pif_canary_ack', '[ -f ' + q(PIF_ACK) + ' ]');
       if (!w.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: w.err })); return; }
@@ -1445,7 +1451,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     };
     return h('div', { class: 'note warn pif-warn', role: 'note' },
       h('button', { type: 'button', class: 'pif-warn-x', 'aria-label': t('btn.close'), onclick: close }, '✕'),
-      h('b', {}, t('pif.ch.unmod')), ' ', t('pif.ch.warn'));
+      h('b', {}, t('pif.ch.unmod')), ' ', ...withDevs(mods));
+  }
+  // pif.ch.warn with {dev} filled by the maintainers' names in bold ("KOWX712", "osm0sis", or both joined by pif.ch.or)
+  function withDevs(mods) {
+    let devs = [];
+    (mods || []).forEach((m) => { const d = PIF_DEV[m.variant]; if (d && devs.indexOf(d) < 0) devs.push(d); });
+    if (!devs.length) devs = [PIF_DEV.inject, PIF_DEV.fork];
+    const names = [];
+    devs.forEach((d, i) => { if (i) names.push(t('pif.ch.or')); names.push(h('b', {}, d)); });
+    const MARK = '\u0000';
+    const parts = t('pif.ch.warn', { dev: MARK }).split(MARK);
+    return parts.length === 2 ? [parts[0], ...names, parts[1]] : [t('pif.ch.warn', { dev: devs.join(t('pif.ch.or')) })];
   }
   const pifAct = (m, ch, lt) => window.OMKVer.pifAction({ version: m.version, code: m.code }, ch, lt);
   function pifUpdateCard() {
@@ -1472,11 +1489,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const notes = [], acts = [];
       const done = selfUi.kind === 'pif' && selfUi.variant === v && !selfUi.busy;
       if (done && selfUi.updated) {
-        // the update window has the details; the card offers the next step again in case the window was closed
-        notes.push(h('p', { class: 'note warn' }, t('pif.inst.rebootNote')));
-        acts.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+        // after an update: live (nothing to do) or its Zygisk code changed (reboot now, or later: then only the status
+        // card above keeps saying a restart is needed)
+        if (selfUi.apply !== 'reboot') notes.push(h('p', { class: 'note' }, t('pif.inst.liveNote')));
+        else if (!selfUi.rebootLater) {
+          notes.push(h('p', { class: 'note warn' }, t(selfUi.why === 'id' ? 'pif.inst.rebootId' : 'pif.inst.rebootNote')));
+          acts.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+          acts.push(h('button', { class: 'btn', onclick: () => { selfUi.rebootLater = true; render(); } }, t('btn.rebootLater')));
+        }
         acts.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
-      } else if (u.checking) acts.push(checkingRow());
+      }
+      if (u.checking) acts.push(checkingRow());
       else {
         if (done && selfUi.failed) {
           notes.push(h('p', { class: 'note warn' }, t('prog.failed', { why: selfUi.failed })));
@@ -1497,6 +1520,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
             if (lt.zip) acts.push(confirmBtn(label, 'btn primary', () => installSelfUpdate(Object.assign({ variant: v, id: m.id }, lt), 'pif')));
             else acts.push(h('button', { class: 'btn primary', onclick: () => openExternal(lt.url) }, label));
           }
+          if (lt.body != null) acts.push(h('button', { class: 'btn', onclick: () => openPifLog(v, ch, lt) }, t('log.btn')));
           acts.push(h('button', { class: 'btn', onclick: () => openExternal(lt.url) }, t('pif.upd.open')));
         }
         acts.push(h('button', { class: 'btn', disabled: busy ? 'disabled' : null, onclick: () => checkPifUpdate(v) }, t('omk.checkUpdate')));
@@ -1511,7 +1535,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'card-title' }, t('pif.upd.title')),
       h('p', { class: 'note' }, t('pif.cfg')),
       h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
-      ch === 'canary' && !state.pifAck ? pifCanaryNote() : null,
+      ch === 'canary' && !state.pifAck ? pifCanaryNote(mods) : null,
       ...blocks);
   }
 
@@ -1862,6 +1886,114 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       devBox);
   }
 
+  // ---- What's new: a popup with the release notes of an update, or (Play Integrity Canary) the list of the maintainer's
+  // commits it was built from, each linking to that commit in the maintainer's own repo, so anyone can check what changed.
+  // Text only (no HTML from GitHub is ever put in the page): a small Markdown subset (headings, lists, **bold**, `code`,
+  // [links](https://...)); links open outside the WebUI. A tap outside the box or Close shuts it.
+  const logWin = (() => {
+    const title = h('div', { class: 'card-title' });
+    const note = h('p', { class: 'note' });
+    const body = h('div', { class: 'log-body' });
+    const actions = h('div', { class: 'actions' });
+    const box = h('div', { class: 'upd-win log-win', role: 'dialog', 'aria-modal': 'true' }, title, note, body, actions);
+    const wrap = h('div', { class: 'upd-overlay', style: 'display:none' }, box);
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) logWinOpen(false); });
+    document.body.appendChild(wrap);
+    return { wrap, title, note, body, actions };
+  })();
+  function logWinOpen(on) {
+    logWin.wrap.style.display = on ? '' : 'none';
+    document.querySelectorAll('body > .top, body > .container').forEach((el) => {
+      el.classList.toggle('upd-dim', on);
+      if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+    });
+  }
+  const httpsOk = (u) => /^https:\/\/[^\s"'<>]+$/.test(String(u || ''));
+  const extLink = (text, url, cls) => (httpsOk(url) ? h('a', { href: '#', class: cls || 'log-link', onclick: (e) => { e.preventDefault(); openExternal(url); } }, text) : text);
+  function mdInline(s) {
+    const out = [];
+    const re = /\[([^\]]+)\]\(([^)\s]+)\)|`([^`]+)`|\*\*([^*]+)\*\*/g;
+    let i = 0, m;
+    while ((m = re.exec(s))) {
+      if (m.index > i) out.push(s.slice(i, m.index));
+      if (m[1] !== undefined) out.push(extLink(m[1].replace(/`/g, ''), m[2]));
+      else if (m[3] !== undefined) out.push(h('code', {}, m[3]));
+      else out.push(h('b', {}, m[4]));
+      i = re.lastIndex;
+    }
+    if (i < s.length) out.push(s.slice(i));
+    return out;
+  }
+  function mdLite(text) {
+    const nodes = [];
+    let list = null;
+    const clean = String(text || '').replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    clean.split('\n').forEach((raw) => {
+      const l = raw.trim();
+      if (!l) { list = null; return; }
+      let m;
+      if ((m = /^#{1,6}\s+(.*)$/.exec(l))) { list = null; nodes.push(h('div', { class: 'log-h' }, ...mdInline(m[1]))); return; }
+      if ((m = /^(?:[-*+]|\d+\.)\s+(.*)$/.exec(l))) {
+        if (!list) { list = h('ul', {}); nodes.push(list); }
+        list.appendChild(h('li', {}, ...mdInline(m[1])));
+        return;
+      }
+      list = null;
+      nodes.push(h('p', {}, ...mdInline(l)));
+    });
+    return nodes;
+  }
+  // o: { title, note, text | entries (from OMKVer.pifCanaryLog), url, loading, failed }
+  function openLog(o) {
+    logWin.title.textContent = o.title;
+    logWin.note.textContent = o.note || '';
+    logWin.note.style.display = o.note ? '' : 'none';
+    logWin.body.textContent = '';
+    logWin.actions.textContent = '';
+    if (o.loading) logWin.body.appendChild(h('div', { class: 'inline-load' }, h('span', { class: 'mini-spin', 'aria-hidden': 'true' }), t('app.loading')));
+    else if (o.entries && o.entries.length) {
+      o.entries.forEach((e) => {
+        logWin.body.appendChild(h('div', { class: 'log-entry' },
+          h('div', { class: 'log-h' }, e.when + ' · ', extLink(e.sha, e.url, 'log-link mono')),
+          e.summary ? h('p', { class: 'dim' }, e.summary, e.compare ? ' · ' : '', e.compare ? extLink(t('log.compare'), e.compare) : '') : null,
+          e.commits.length ? h('ul', {}, ...e.commits.map((c) => h('li', {}, c.subject + ' ', extLink(c.sha, c.url, 'log-link mono log-sha')))) : null,
+          e.more ? h('p', { class: 'dim' }, e.more) : null));
+      });
+    } else if (o.text && o.text.trim()) mdLite(o.text).forEach((n) => logWin.body.appendChild(n));
+    else logWin.body.appendChild(h('p', { class: 'dim' }, t(o.failed ? 'log.failed' : 'log.empty')));
+    if (httpsOk(o.url)) logWin.actions.appendChild(h('button', { class: 'btn', onclick: () => openExternal(o.url) }, t('log.open')));
+    logWin.actions.appendChild(h('button', { class: 'btn primary', onclick: () => logWinOpen(false) }, t('btn.close')));
+    logWin.body.scrollTop = 0;
+    logWinOpen(true);
+  }
+  // Play Integrity provider: Canary -> the maintainer's commits it was built from (links only into their repo);
+  // Release -> the maintainer's own release notes.
+  function openPifLog(variant, ch, lt) {
+    const repo = PIF_REPO[variant];
+    const title = t('log.title', { name: t('pif.v.' + variant) + ' · ' + lt.tag });
+    if (ch === 'canary') openLog({ title, note: t('log.pifCanary', { repo }), entries: window.OMKVer.pifCanaryLog(lt.body, repo), url: lt.url });
+    else openLog({ title, note: t('log.pifRelease', { repo }), text: lt.body, url: lt.url });
+  }
+  // This addon: the notes of the release (or canary) the chosen channel offers.
+  function openSelfLog(sl) {
+    openLog({ title: t('log.title', { name: 'OhMyKeymint-webui-addon ' + sl.tag }), note: t('log.self'), text: sl.body, url: sl.url });
+  }
+  // Oh My Keymint: its own changelog file (the "changelog" link of its update.json), else the notes of its GitHub release.
+  async function openOmkLog(ol) {
+    const base = { title: t('log.title', { name: 'Oh My Keymint ' + ol.tag }), note: t('log.omk'), url: ol.url };
+    openLog(Object.assign({ loading: true }, base));
+    let text = '';
+    if (ol.changelog) {
+      try { const r = await fetch(ol.changelog + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) text = await r.text(); } catch (e) { /* the release notes below */ }
+    }
+    if (!text.trim()) {
+      try { text = String((await ghJson('https://api.github.com/repos/qwq233/OhMyKeymint/releases/tags/' + encodeURIComponent(ol.tag))).body || ''); } catch (e) { /* shown as failed */ }
+    }
+    if (logWin.wrap.style.display === 'none') return;   // closed while loading
+    openLog(Object.assign({ text, failed: !text.trim() }, base));
+  }
+
   // ---- Updates (Settings): the same whether the WebUI is opened from this module's own card or from the OhMyKeymint card.
   const selfUi = { busy: false, updated: '', apply: 'hot', count: 0, failed: '', failCount: 0, conn: false };
   // After a hot update the manager keeps showing its cached copy of the module. Closing the manager app lets it read the new
@@ -1910,16 +2042,23 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   function renderUpdWin() {
     updWin.title.textContent = selfUi.kind === 'omk' ? t(selfUi.fresh ? 'omk.instTitle' : 'omk.updTitle') : selfUi.kind === 'pif' ? t('pif.inst.title') : t('upd.title');
     updWin.notes.textContent = ''; updWin.actions.textContent = '';
-    const closeBtn = () => h('button', { class: 'btn', onclick: () => { stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t('btn.close'));
+    const closeBtn = (later) => h('button', { class: 'btn', onclick: () => { if (later) selfUi.rebootLater = true; stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t(later ? 'btn.rebootLater' : 'btn.close'));
     if (selfUi.busy) return;
     if (selfUi.updated) {
+      // a Play Integrity provider applied live: the tab behind has refreshed; nothing to close or reload
+      if (selfUi.kind === 'pif' && selfUi.apply !== 'reboot') {
+        updWin.notes.appendChild(h('p', { class: 'note' }, t('pif.inst.liveNote')));
+        updWin.actions.appendChild(closeBtn());
+        return;
+      }
       if (selfUi.apply === 'reboot') {
-        updWin.notes.appendChild(h('p', { class: 'note warn' }, t({ omk: 'omk.rebootNote', pif: 'pif.inst.rebootNote' }[selfUi.kind] || 'prog.rebootNote')));
+        const pifWhy = selfUi.why === 'id' ? 'pif.inst.rebootId' : 'pif.inst.rebootNote';
+        updWin.notes.appendChild(h('p', { class: 'note warn' }, t({ omk: 'omk.rebootNote', pif: pifWhy }[selfUi.kind] || 'prog.rebootNote')));
         updWin.actions.appendChild(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
         // Oh My Keymint only starts at the next boot, but its files are in place now: reopening the WebUI re-reads its
         // state (the greyed-out controls come back), so offer a reload beside the reboot.
         if (selfUi.kind === 'omk') updWin.actions.appendChild(h('button', { class: 'btn', onclick: () => location.reload() }, t('self.reloadBtn')));
-        updWin.actions.appendChild(closeBtn());
+        updWin.actions.appendChild(closeBtn(true));
       } else if (selfUi.count > 0) {
         updWin.actions.appendChild(h('button', { class: 'btn primary', onclick: () => { closeManager(); } }, t('self.closeNow')));
         updWin.actions.appendChild(h('button', { class: 'btn', onclick: () => { stopClose(); progSet(t('prog.notClosed'), 100, 'ok'); toast(t('self.closeCancelled'), false, 9000); renderUpdWin(); } }, t('btn.cancel')));
@@ -2079,7 +2218,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const CMD = kind === 'self' ? '' : kind + '-';
     stopClose(); stopRetryTimer();
     selfUi.busy = true; selfUi.kind = kind; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false; selfUi.lastSl = sl;
-    selfUi.variant = kind === 'pif' ? sl.variant : '';
+    selfUi.variant = kind === 'pif' ? sl.variant : ''; selfUi.why = ''; selfUi.rebootLater = false;
     selfUi.fresh = kind === 'omk' && fresh === true;   // a first install, not an update: changes only the wording shown
     let cliPrefix = '';
     progCli(''); progShow(true); progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run', true);
@@ -2159,10 +2298,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (kind !== 'pif') await sh('rm -f /data/adb/omk_control/' + (kind === 'omk' ? 'update.note' : 'self_update.note') + '; sh /data/adb/modules/omk_control/status.sh');
       selfUi.updated = sl.tag;
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
-      progSet(t({ omk: 'omk.progDone', pif: 'pif.inst.progDone' }[kind] || (selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot'), { tag: sl.tag }), 100, 'ok');
+      selfUi.why = ((r.out || '').match(/^UPD_WHY=(.*)$/m) || [])[1] || '';
+      const doneKey = kind === 'omk' ? 'omk.progDone' : kind === 'pif' ? (selfUi.apply === 'reboot' ? 'pif.inst.progDone' : 'pif.inst.doneHot')
+        : (selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot');
+      progSet(t(doneKey, { tag: sl.tag }), 100, 'ok');
       await progWait();   // let the bar reach 100 % before anything else
       if (kind === 'omk') toast(t('omk.doneReboot', { tag: sl.tag }), false, 9000);
-      else if (kind === 'pif') toast(t('pif.inst.doneReboot', { tag: sl.tag }), false, 9000);
+      // a provider: the Play Integrity tab refreshes behind the window (finally below); the WebUI stays open
+      else if (kind === 'pif') toast(t(selfUi.apply === 'reboot' ? 'pif.inst.doneReboot' : 'pif.inst.liveToast', { tag: sl.tag }), false, 9000);
       else if (selfUi.apply === 'reboot') toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
       else { toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000); setTimeout(startClose, 700); }
     } finally {
@@ -2209,6 +2352,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (mine && selfUi.failed && !selfUi.busy) notes.push(h('p', { class: 'note warn' }, t('prog.failed', { why: selfUi.failed })));
       if (sl && sl.newer && sl.zip) actions.push(confirmBtn(t('self.update', { tag: sl.tag }), 'btn primary', () => installSelfUpdate(sl)));
       else if (sl && sl.newer) actions.push(h('button', { class: 'btn primary', onclick: () => openExternal(sl.url) }, t('omk.update')));
+      if (sl && sl.tag) actions.push(h('button', { class: 'btn', onclick: () => openSelfLog(sl) }, t('log.btn')));
       actions.push(h('button', { class: 'btn', disabled: selfUi.busy ? 'disabled' : null, onclick: checkSelfUpdate }, t('omk.checkUpdate')));
       if (mine && selfUi.failed && !selfUi.busy) actions.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     }
@@ -2523,20 +2667,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const out = [];
     const CH = { release: 'Release', pre: 'Pre-release', canary: 'Canary' };
     const ch = updChannel(), sl = state.selfLatest && state.selfLatest[ch];
-    const card = (title, onUpdate, url, key) => h('div', { class: 'card upd-prompt keep-active' },
+    const card = (title, onUpdate, news, key) => h('div', { class: 'card upd-prompt keep-active' },
       h('div', { class: 'upd-prompt-title' }, title),
       h('div', { class: 'actions' },
         confirmBtn(t('prompt.update'), 'btn primary', onUpdate),
         h('button', { class: 'btn', onclick: () => putOff(key) }, t('prompt.later')),
-        h('button', { class: 'btn link-quiet', onclick: () => openExternal(url) }, t('prompt.news'))));
+        h('button', { class: 'btn link-quiet', onclick: news }, t('prompt.news'))));
     if (sl && sl.newer && sl.zip && !selfUi.busy && !(selfUi.updated && (selfUi.kind || 'self') === 'self')) {
       const key = 'self|' + ch + '|' + sl.tag;
-      if (!(state.later || []).includes(key)) out.push(card(t('prompt.self', { tag: sl.tag, ch: CH[ch] }), () => installSelfUpdate(sl), sl.url, key));
+      if (!(state.later || []).includes(key)) out.push(card(t('prompt.self', { tag: sl.tag, ch: CH[ch] }), () => installSelfUpdate(sl), () => openSelfLog(sl), key));
     }
     const ol = state.latest;
     if (ol && ol.newer && ol.zip && !selfUi.busy && !(selfUi.kind === 'omk' && selfUi.updated)) {
       const key = 'omk|' + ol.tag;
-      if (!(state.later || []).includes(key)) out.push(card(t('prompt.omk', { tag: ol.tag }), () => installSelfUpdate(ol, 'omk'), ol.url, key));
+      if (!(state.later || []).includes(key)) out.push(card(t('prompt.omk', { tag: ol.tag }), () => installSelfUpdate(ol, 'omk'), () => openOmkLog(ol), key));
     }
     const c = state.cross;
     if (c) {
