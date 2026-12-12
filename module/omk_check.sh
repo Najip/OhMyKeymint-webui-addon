@@ -28,10 +28,13 @@
 # Official identity (template/module.prop upstream): id oh_my_keymint, author "James Clef",
 # updateJson under raw.githubusercontent.com/qwq233/OhMyKeymint/. A fork keeps the id but
 # changes author and updateJson. Note: this reads module.prop only, it cannot see binaries.
+# The daily Canary build of qwq233's code (Najip/OhMyKeymint, release "Canary") is the original too: unmodified code,
+# only its version ("-Canary") and updateJson (that release) differ.
 
 ADB="${OMK_TEST_ADB:-/data/adb}"
 ID="oh_my_keymint"
 OFFICIAL_PREFIX="https://raw.githubusercontent.com/qwq233/ohmykeymint/"
+CANARY_PREFIX="https://github.com/najip/ohmykeymint/releases/download/canary/"
 LIVE="$ADB/modules/$ID"
 PEND="$ADB/modules_update/$ID"
 
@@ -59,8 +62,9 @@ if [ -n "$file" ]; then
   # compared in lower case; the spellings qwq233 uses need no tr process
   case "$uj" in
     https://raw.githubusercontent.com/qwq233/OhMyKeymint/*|"$OFFICIAL_PREFIX"*) uj_ok=1 ;;
+    https://github.com/Najip/OhMyKeymint/releases/download/Canary/*|"$CANARY_PREFIX"*) uj_ok=1 ;;
     *) lc=$(printf '%s' "$uj" | tr 'A-Z' 'a-z')
-       case "$lc" in "$OFFICIAL_PREFIX"*) uj_ok=1 ;; *) uj_ok=0 ;; esac ;;
+       case "$lc" in "$OFFICIAL_PREFIX"*|"$CANARY_PREFIX"*) uj_ok=1 ;; *) uj_ok=0 ;; esac ;;
   esac
   case "$author" in "James Clef"|"qwq233") au_ok=1 ;; *) au_ok=0 ;; esac
   if [ "$uj_ok" = "1" ] && [ "$au_ok" = "1" ]; then

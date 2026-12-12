@@ -6,11 +6,13 @@
 #           any volume key questions (marker file auto_update): it keeps what you chose before.
 #   remove  marks this module for removal at the next reboot (the manager runs uninstall.sh then; that puts the Oh My
 #           Keymint card back as it was). keep undoes that.
-#   omk-fetch <url> [sha256] | omk-install   the same for Oh My Keymint itself (qwq233's original only: id, author and
-#           update link are checked). Its native service is only replaced at the next boot, so it always ends in "reboot".
+#   omk-fetch <url> [sha256] | omk-install   the same for Oh My Keymint itself: qwq233's original (id, author and update
+#           link checked), from his releases or from the daily Canary build of his code (Najip/OhMyKeymint, "Canary").
+#           Applied live through OMK's own restart (UPD_APPLY=hot) unless a part that only runs at boot changed or it was
+#           not running (UPD_APPLY=reboot, UPD_WHY=boot|stopped|staged|restart). See omk_live.
 #   pif-fetch <url> [sha256] | pif-install [zip] [installed id]   the same for the Play Integrity provider (Play
 #           Integrity tab): PIF Inject by KOWX712 or Play Integrity Fork by osm0sis, from the maintainer's own releases or
-#           from the daily Canary build of the forks Najip/PlayIntegrityFix and AndroidGamingWiki/PlayIntegrityFork.
+#           from the daily Canary build of the forks Najip/PlayIntegrityFix and Najip-dev/PlayIntegrityFork.
 #           Applied live (UPD_APPLY=hot: files in place, Play services and the Play Store restarted) unless its Zygisk
 #           code changed or its module id did (UPD_APPLY=reboot, UPD_WHY=zygisk|id|staged). See pif_live and pif_swap.
 # Prints UPD_RESULT=... lines (after install also UPD_APPLY=hot|reboot); the installer's own output is in /data/adb/omk_control/update.log.
@@ -94,13 +96,13 @@ is_ours() {
     p=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r') || return 1
     printf '%s\n' "$p" | grep -q '^id=oh_my_keymint$' || return 1
     printf '%s\n' "$p" | grep -qE '^author=(James Clef|qwq233)$' || return 1
-    printf '%s\n' "$p" | tr 'A-Z' 'a-z' | grep -q '^updatejson=https://raw.githubusercontent.com/qwq233/ohmykeymint/'
+    printf '%s\n' "$p" | tr 'A-Z' 'a-z' | grep -qE '^updatejson=(https://raw.githubusercontent.com/qwq233/ohmykeymint/|https://github.com/najip/ohmykeymint/releases/download/canary/)'
     return
   fi
     [ "$WHAT" = pif ] && { is_pif "$1"; return; }
   unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | grep -q '^id=omk_control$'
 }
-OURS_TXT="this module (id omk_control)"; [ "$WHAT" = omk ] && OURS_TXT="the original Oh My Keymint (id, author and update link checked)"
+OURS_TXT="this module (id omk_control)"; [ "$WHAT" = omk ] && OURS_TXT="the original Oh My Keymint or its Canary build (id, author and update link checked)"
 [ "$WHAT" = pif ] && OURS_TXT="PIF Inject (KOWX712) or Play Integrity Fork (osm0sis), or their Canary build (id, name and update link checked)"
 
 # A Play Integrity provider zip: a known id (the one its download address belongs to, when known), "Play Integrity" in
@@ -117,6 +119,8 @@ is_pif() {
     ""|https://fastly.jsdelivr.net/gh/kowx712/playintegrityfix@*|https://cdn.jsdelivr.net/gh/kowx712/playintegrityfix@*) ;;
     https://raw.githubusercontent.com/kowx712/playintegrityfix/*|https://raw.githubusercontent.com/osm0sis/playintegrityfork/*) ;;
     https://github.com/najip/playintegrityfix/releases/download/canary/*) ;;
+    https://github.com/najip-dev/playintegrityfork/releases/download/canary/*) ;;
+    # a Canary built before the fork moved to Najip-dev (GitHub redirects the old address to it)
     https://github.com/androidgamingwiki/playintegrityfork/releases/download/canary/*) ;;
     *) return 1 ;;
   esac
@@ -130,13 +134,14 @@ url_ok() {
     case "$1" in
       https://github.com/KOWX712/PlayIntegrityFix/releases/download/*.zip|https://github.com/Najip/PlayIntegrityFix/releases/download/Canary/*.zip)
         PIF_WANT=" playintegrityfix " ;;
-      https://github.com/osm0sis/PlayIntegrityFork/releases/download/*.zip|https://github.com/AndroidGamingWiki/PlayIntegrityFork/releases/download/Canary/*.zip)
+      https://github.com/osm0sis/PlayIntegrityFork/releases/download/*.zip|https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/*.zip)
         PIF_WANT=" playintegrityfix playintegrityfork " ;;
       *) return 1 ;;
     esac
     return 0
   fi
   case "$1" in "$BASE"*.zip) return 0 ;; esac
+  [ "$WHAT" = omk ] && case "$1" in https://github.com/Najip/OhMyKeymint/releases/download/Canary/*.zip) return 0 ;; esac
   return 1
 }
 
@@ -216,9 +221,49 @@ install_omk() {
   rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
   [ "$1" = "$ZIP" ] && rm -f "$ZIP"
   if [ "$rc" -eq 0 ]; then
-    echo "- Done: Oh My Keymint is updated at the next reboot" >> "$PROG"
-    echo "UPD_APPLY=reboot"; echo "UPD_RESULT=ok"
+    _why=$(omk_live)
+    if [ -z "$_why" ]; then
+      echo "- Done: live now, no reboot needed" >> "$PROG"
+      echo "UPD_APPLY=hot"
+    else
+      case "$_why" in
+        boot)    echo "- A part that only runs at boot changed: Oh My Keymint is updated at the next reboot" >> "$PROG" ;;
+        restart) echo "- Oh My Keymint did not take the restart: it is updated at the next reboot" >> "$PROG" ;;
+        *)       echo "- Done: Oh My Keymint is updated at the next reboot" >> "$PROG" ;;
+      esac
+      echo "UPD_APPLY=reboot"; echo "UPD_WHY=$_why"
+    fi
+    echo "UPD_RESULT=ok"
   else echo "! The installer failed (exit code $rc), see the lines above" >> "$PROG"; echo "UPD_RESULT=failed"; return 1; fi
+}
+
+# Apply an Oh My Keymint update without a reboot, the way qwq233's own hot-update tool does: OMK's daemons
+# (daemon, daemon-injector) restart KeyMint and the keystore injector when /data/adb/omk/restart.all appears, and start
+# the binary from the module folder again. What only runs at boot (sepolicy.rule, post-fs-data.sh, service.sh and the
+# two daemon scripts themselves) must be byte for byte the same, and OMK must be running; then the manager's staged copy
+# is put in place, its pending-update marker cleared, and the restart asked for and waited for (the daemons remove the
+# marker files when they take them). Prints nothing when applied live, else why not: staged | boot | stopped | copy |
+# restart.
+omk_live() {
+  _on="$ADB/modules_update/oh_my_keymint"; _ol="$ADB/modules/oh_my_keymint"; _os="$ADB/omk"
+  [ -d "$_on" ] && [ -d "$_ol" ] || { echo staged; return 0; }
+  for _f in sepolicy.rule post-fs-data.sh service.sh daemon daemon-injector; do
+    if [ -f "$_on/$_f" ] || [ -f "$_ol/$_f" ]; then cmp -s "$_on/$_f" "$_ol/$_f" || { echo boot; return 0; }; fi
+  done
+  _pid=$(cat "$_os/keymint-daemon.pid" 2>/dev/null)
+  [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null || { echo stopped; return 0; }
+  cp -af "$_on/." "$_ol/" 2>/dev/null || { echo copy; return 0; }
+  rm -rf "$_on"; rm -f "$_ol/update"
+  echo "- Its boot parts are unchanged: applied live" >> "$PROG"
+  [ -f "$_os/keymint" ] && echo "  note: /data/adb/omk/keymint overrides the module's own KeyMint binary" >> "$PROG"
+  : > "$_os/restart.all"
+  _n=0
+  while { [ -f "$_os/restart.all" ] || [ -f "$_os/restart.keymint" ] || [ -f "$_os/restart.injector" ]; } && [ "$_n" -lt "${OMK_RESTART_WAIT:-20}" ]; do
+    sleep 1; _n=$((_n + 1))
+  done
+  if [ -f "$_os/restart.all" ] || [ -f "$_os/restart.keymint" ] || [ -f "$_os/restart.injector" ]; then echo restart; return 0; fi
+  echo "- Restarted KeyMint and the keystore injector" >> "$PROG"
+  return 0
 }
 
 # Play Integrity provider: the manager's installer, output to pif_update.log and the live progress file. Then applied

@@ -25,6 +25,10 @@ mk; put "$T/adb/modules/oh_my_keymint" "James Clef,ITxiao6666" "$FORK"; expect "
 mk; put "$T/adb/modules_update/oh_my_keymint" "James Clef,ITxiao6666" "$FORK"; expect "fork, just installed" fork pending
 mk; put "$T/adb/modules/oh_my_keymint" "Someone" "$OFF"; expect "official link but other author" fork live
 mk; put "$T/adb/modules/oh_my_keymint" "James Clef" "$FORK"; expect "official author but fork link" fork live
+# the daily Canary of qwq233's code (Najip/OhMyKeymint, release "Canary") is the original, not a fork
+mk; put "$T/adb/modules/oh_my_keymint" "James Clef" "https://github.com/Najip/OhMyKeymint/releases/download/Canary/update.json"; expect "Canary build of the original" ok live
+mk; put "$T/adb/modules/oh_my_keymint" "Someone" "https://github.com/Najip/OhMyKeymint/releases/download/Canary/update.json"; expect "Canary link but other author" fork live
+mk; put "$T/adb/modules/oh_my_keymint" "James Clef" "https://github.com/Najip/OhMyKeymint/releases/download/v1/update.json"; expect "the fork's other releases" fork live
 mk; put "$T/adb/modules/oh_my_keymint" "James Clef" ""; expect "no update link" unverified live
 mk; put "$T/adb/modules/oh_my_keymint" "James Clef" "https://RAW.githubusercontent.com/qwq233/OhMyKeymint/main/update.json"; expect "official link, different case/branch" ok live
 mk; put "$T/adb/modules/oh_my_keymint" "James Clef" "$OFF"; touch "$T/adb/modules/oh_my_keymint/remove"; expect "scheduled for removal" missing ""

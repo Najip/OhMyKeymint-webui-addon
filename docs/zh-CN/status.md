@@ -29,11 +29,14 @@ KernelSU / Magisk 中该模块的描述以一行状态开头，例如：
 
 ### 检查更新
 
-Oh My Keymint 通过它自己的更新链接检查：qwq233/OhMyKeymint 仓库 `changelog` 分支上的 `update.json`，也就是模块管理器读取的同一个文件。因此管理器显示 OMK 更新时，WebUI 也会显示：每次打开时检查一次（一个小文件，不使用 GitHub API），主页的 **检查更新** 会再检查一次。版本按 `versionCode` 比较，所以 OMK 标签中的 `-<提交>` 部分（如 `1.3.0-7742865`）不影响比较。OMK 只发布正式版本（其 CI 构建需要登录 GitHub 才能下载，也没有预发布），因此无需选择通道。
+Oh My Keymint 的更新有两个通道，在其卡片上的 **Oh My Keymint 更新** 中选择（与其他 WebUI 选项一起保存，`webui_prefs` 中的 `omkchannel=`）：
 
-有新版本时，**将 OMK 更新到 …**（点两次）会在与本附加模块更新相同的更新窗口中安装：进度条、实时输出、与 GitHub 公布的压缩包 SHA-256 比对，并检查它是 qwq233 的原版（ID、作者和更新链接）。安装由你的管理器完成；OMK 的服务会在下次开机时替换，因此最后总会显示 **重启设备**。安装输出保存在 `/data/adb/omk_control/omk_update.log`。模块卡片上的提示（`⬆️ OMK-update: …`）保存在 `/data/adb/omk_control/update.note`，已是最新时会清除。
+- **正式版**（默认）：qwq233 的发行版，通过 OMK 自己的更新链接检查，即 qwq233/OhMyKeymint 仓库 `changelog` 分支上的 `update.json`，也就是模块管理器读取的同一个文件。因此管理器显示 OMK 更新时，WebUI 也会显示：每次打开时检查一次（一个小文件，不使用 GitHub API）。
+- **Canary（每日）**：qwq233 最新提交的每日构建，来自分支仓库 [Najip/OhMyKeymint](https://github.com/Najip/OhMyKeymint/releases/tag/Canary)（唯一一个标签为 `Canary` 的滚动预发布，约在 qwq233 通常停止提交后两小时构建，且只在有新提交时构建）。代码**未经修改**：只改了版本号（`<版本>-<提交>-Canary`）和更新链接（指向该发行版，因此管理器自带的更新按钮会停留在 Canary）；versionCode 仍是 OMK 自己的提交计数。它被视为原版 OMK，而不是分支。选择它时会显示一条简短提示，用粗体说明这一点，并写明出问题时向谁报告（qwq233，附上提交）；点 ✕ 关闭后不再显示（`/data/adb/omk_control/omk_canary_ack`）。只有选择了 Canary 时，WebUI 打开时才会通过 GitHub API 读取 Canary 发行版。
 
-Oh My Keymint 卡片上的**更新内容**会在弹窗中显示 OMK 自己的更新日志（该 `update.json` 中的 `changelog` 链接；无法读取时显示 GitHub 发行版的说明）。
+主页的 **检查更新** 会查询两个通道。版本按 `versionCode` 比较，所以 OMK 标签中的 `-<提交>` 部分（如 `1.3.0-7742865`）不影响比较。卡片显示所选通道的最新版本，以及 **将 OMK 更新到 …**、**更新到最新的 Canary**，或在安装的是另一个通道时显示 **切换到 Canary** / **切换到正式版 …**。**更新内容**在 Canary 下列出构建所用的 qwq233 提交（每个都链接到 qwq233/OhMyKeymint 中的该提交），在正式版下显示 OMK 自己的更新日志（该 `update.json` 中的 `changelog` 链接；无法读取时显示 GitHub 发行版的说明）。
+
+更新（点两次）在与本附加模块更新相同的更新窗口中进行：进度条、实时输出、与 GitHub 公布的压缩包 SHA-256 比对，并检查它是 qwq233 的原版或其 Canary（ID、作者和更新链接）。安装由你的管理器完成。之后按照 qwq233 自己的热更新工具的方式即时应用：如果只在开机时运行的部分（`sepolicy.rule`、`post-fs-data.sh`、`service.sh`、`daemon`、`daemon-injector`）没有变化且 OMK 正在运行，就把新文件放到位，并请 OMK 的守护进程重启 KeyMint 和密钥库注入器（`/data/adb/omk/restart.all`）；卡片随之刷新，不会关闭任何东西。否则（开机部分有变化、OMK 未运行，或它没有接受重启）窗口会提示 **重启设备** 或 **稍后重启**。首次安装总是需要重启。安装输出保存在 `/data/adb/omk_control/omk_update.log`。模块卡片上的提示（`⬆️ OMK-update: …`）保存在 `/data/adb/omk_control/update.note`，已是最新时会清除。
 
 ### 本附加模块自身的更新
 

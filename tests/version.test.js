@@ -123,4 +123,9 @@ assert.strictEqual(lg[1].commits.length, 0);
 assert.strictEqual(lg[2].more, '…and 13 more');
 assert.deepStrictEqual(V.pifCanaryLog('no history here', 'KOWX712/PlayIntegrityFix'), []);
 assert.strictEqual(V.pifCanaryLog(hist, 'someone/else')[0].url, '', 'other repo: no links at all');
+// Oh My Keymint: tags differ only by the commit, so Release compares versionCodes
+assert.strictEqual(V.pifAction({ version: '1.3.0-7742865', code: '182' }, 'release', { tag: '1.3.0-9abc123', code: 190 }), 'update');
+assert.strictEqual(V.pifAction({ version: '1.3.0-7742865', code: '182' }, 'release', { tag: '1.3.0-7742865', code: 182 }), 'current');
+assert.strictEqual(V.pifAction({ version: '1.3.0-de7d06e-Canary', code: '188' }, 'release', { tag: '1.3.0-7742865', code: 182 }), 'switch');
+assert.strictEqual(V.pifAction({ version: '1.3.0-de7d06e-Canary', code: '188' }, 'canary', { tag: '1.3.0-f00ba11-Canary', code: 191 }), 'update');
 console.log('version ok');

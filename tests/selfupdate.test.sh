@@ -98,13 +98,13 @@ mkpif kow.zip playintegrityfix 'Play Integrity Fix [INJECT]' https://fastly.jsde
 mkpif kowcan.zip playintegrityfix 'Play Integrity Fix [INJECT]' https://github.com/Najip/PlayIntegrityFix/releases/download/Canary/update.json
 mkpif kowmain.zip playintegrityfix 'Play Integrity Fix' ''
 mkpif fork19.zip playintegrityfix 'Play Integrity Fork' https://raw.githubusercontent.com/osm0sis/PlayIntegrityFork/main/update.json
-mkpif forkcan.zip playintegrityfork 'Play Integrity Fork' https://github.com/AndroidGamingWiki/PlayIntegrityFork/releases/download/Canary/update.json
+mkpif forkcan.zip playintegrityfork 'Play Integrity Fork' https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/update.json
 mkpif stranger.zip playintegrityfix 'Play Integrity Fix' https://example.com/update.json
 mkpif notpif.zip playintegrityfork 'Something Else' ''
 KOWREL="https://github.com/KOWX712/PlayIntegrityFix/releases/download/v4.9-inject-s/PlayIntegrityFix_v4.9-inject-s.zip"
 KOWCAN="https://github.com/Najip/PlayIntegrityFix/releases/download/Canary/PlayIntegrityFix-v4.9-inject-s-Canary-261211-84bd463.zip"
 FORKREL="https://github.com/osm0sis/PlayIntegrityFork/releases/download/v19/PlayIntegrityFork-v19.zip"
-FORKCAN="https://github.com/AndroidGamingWiki/PlayIntegrityFork/releases/download/Canary/PlayIntegrityFork-v19-Canary-261211-ae1aa8e.zip"
+FORKCAN="https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/PlayIntegrityFork-v19-Canary-261211-ae1aa8e.zip"
 pf() { FAKE_ZIP="$T/$1" PATH="$T/bin:$PATH" R pif-fetch "$2"; }
 chk "pif: this addon's release link refused" '[ "$(val "$(R pif-fetch "$GOOD")")" = badurl ]'
 chk "pif: another fork's Canary refused" '[ "$(val "$(R pif-fetch https://github.com/someone/PlayIntegrityFix/releases/download/Canary/a.zip)")" = badurl ]'
@@ -114,6 +114,9 @@ chk "pif: KOWX712 non-inject (no update link) accepted" '[ "$(val "$(pf kowmain.
 chk "pif: Canary of PIF Inject accepted" '[ "$(val "$(pf kowcan.zip "$KOWCAN")")" = ok ]'
 chk "pif: osm0sis v19 (old id) accepted" '[ "$(val "$(pf fork19.zip "$FORKREL")")" = ok ]'
 chk "pif: Canary of PIFork (new id) accepted" '[ "$(val "$(pf forkcan.zip "$FORKCAN")")" = ok ]'
+mkpif forkold.zip playintegrityfork 'Play Integrity Fork' https://github.com/AndroidGamingWiki/PlayIntegrityFork/releases/download/Canary/update.json
+chk "pif: a PIFork Canary built before the fork moved still accepted" '[ "$(val "$(pf forkold.zip "$FORKCAN")")" = ok ]'
+chk "pif: the old fork address itself refused" '[ "$(val "$(R pif-fetch https://github.com/AndroidGamingWiki/PlayIntegrityFork/releases/download/Canary/a.zip)")" = badurl ]'
 chk "pif: PIFork id from the KOWX712 address refused" '[ "$(val "$(pf forkcan.zip "$KOWCAN")")" = badzip ] && [ ! -f "$T/tmp/omk_pif_update.zip" ]'
 chk "pif: unknown update link refused" '[ "$(val "$(pf stranger.zip "$KOWREL")")" = badzip ]'
 chk "pif: not a Play Integrity module refused" '[ "$(val "$(pf notpif.zip "$FORKCAN")")" = badzip ]'
@@ -150,5 +153,33 @@ chk "pif live: DroidGuard and the Play Store restarted" 'grep -qx com.google.and
 O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/live3.zip" playintegrityfix)
 chk "pif live: changed Zygisk code -> reboot, says why" '[ "$(applyof "$O")" = reboot ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=zygisk" && grep -q "Zygisk code changed" "$P"'
 chk "pif live: ...and it stays staged for the manager, nothing restarted" 'grep -q "dex v2" "$L/classes.dex" && [ -d "$T/adb/modules_update/playintegrityfix" ] && [ -f "$L/update" ] && [ ! -s "$KILL_LOG" ]'
+# Oh My Keymint from the Canary release, and its live apply through OMK's own restart markers
+OMKCAN="https://github.com/Najip/OhMyKeymint/releases/download/Canary/OhMyKeymint-release-arm64-v8a-1.3.0-de7d06e-Canary.zip"
+printf 'id=oh_my_keymint\nversion=1.3.0-de7d06e-Canary\nversionCode=188\nauthor=James Clef\nupdateJson=https://github.com/Najip/OhMyKeymint/releases/download/Canary/update.json\n' > "$T/pkg/module.prop"; (cd "$T/pkg" && zip -q "$T/omkcan.zip" module.prop)
+chk "omk: the Canary release accepted" '[ "$(FAKE_ZIP="$T/omkcan.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/omkcan.zip" PATH="$T/bin:$PATH" R omk-fetch "$OMKCAN")")" = ok ]'
+chk "omk: another tag of the fork refused" '[ "$(val "$(R omk-fetch https://github.com/Najip/OhMyKeymint/releases/download/v1/a.zip)")" = badurl ]'
+chk "omk: a Canary link in a fork zip still refused" '[ "$(FAKE_ZIP="$T/fork.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/fork.zip" PATH="$T/bin:$PATH" R omk-fetch "$OMKCAN")")" = badzip ]'
+mkomk() {  # file version service-text
+  rm -rf "$T/po"; mkdir -p "$T/po/libs/arm64-v8a"; printf 'id=oh_my_keymint\nversion=%s\nversionCode=1\nauthor=James Clef\nupdateJson=https://github.com/Najip/OhMyKeymint/releases/download/Canary/update.json\n' "$2" > "$T/po/module.prop"
+  echo "$3" > "$T/po/service.sh"; for f in post-fs-data.sh daemon daemon-injector sepolicy.rule; do echo "same $f" > "$T/po/$f"; done
+  echo "bin $2" > "$T/po/libs/arm64-v8a/keymint"; (cd "$T/po" && zip -q -r "$T/$1" .)
+}
+mkomk omk1.zip v1 boot-A; mkomk omk2.zip v2 boot-A; mkomk omk3.zip v3 boot-B
+OL="$T/adb/modules/oh_my_keymint"; OS="$T/adb/omk"; rm -rf "$OL" "$T/adb/modules_update"; mkdir -p "$OL" "$OS"; (cd "$OL" && unzip -q -o "$T/omk1.zip")
+sleep 300 & DPID=$!; echo "$DPID" > "$OS/keymint-daemon.pid"
+# a stand-in for OMK's daemons: takes restart.all as soon as it appears
+( n=0; while [ ! -f "$OS/restart.all" ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; rm -f "$OS/restart.all"; echo taken > "$T/restart.taken" ) &
+O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" OMK_RESTART_WAIT=5 R omk-install "$T/omk2.zip")
+chk "omk live: same boot parts, running -> hot" '[ "$(val "$O")" = ok ] && [ "$(applyof "$O")" = hot ]'
+chk "omk live: new binary in place, staged copy and marker gone" 'grep -q "bin v2" "$OL/libs/arm64-v8a/keymint" && [ ! -d "$T/adb/modules_update/oh_my_keymint" ] && [ ! -f "$OL/update" ]'
+chk "omk live: OMK was asked to restart and took it" '[ -f "$T/restart.taken" ] && [ ! -f "$OS/restart.all" ] && grep -q "Restarted KeyMint and the keystore injector" "$P"'
+O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" OMK_RESTART_WAIT=1 R omk-install "$T/omk3.zip")
+chk "omk live: a boot script changed -> reboot, left staged" '[ "$(applyof "$O")" = reboot ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=boot" && grep -q "bin v2" "$OL/libs/arm64-v8a/keymint" && [ -d "$T/adb/modules_update/oh_my_keymint" ]'
+rm -rf "$T/adb/modules_update"
+O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" OMK_RESTART_WAIT=1 R omk-install "$T/omk2.zip")
+chk "omk live: restart not taken -> reboot" 'printf "%s\n" "$O" | grep -qx "UPD_WHY=restart" && [ "$(applyof "$O")" = reboot ]'
+rm -f "$OS/restart.all"; kill "$DPID" 2>/dev/null; wait "$DPID" 2>/dev/null
+O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" OMK_RESTART_WAIT=1 R omk-install "$T/omk2.zip")
+chk "omk live: OMK not running -> reboot" 'printf "%s\n" "$O" | grep -qx "UPD_WHY=stopped"'
 rm -rf "$T"
 exit $fail

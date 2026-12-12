@@ -311,6 +311,16 @@ activated by copying the manager's staged tree over the live one, clearing the p
 snapshot that `pif_check.sh` compares against, and killing `com.google.android.gms.unstable` and `com.android.vending`;
 any difference in `zygisk/`, or a change of module id (a directory zygote never loaded), defers to the next boot.
 
+Oh My Keymint itself has the same two channels. Its Canary comes from the fork Najip/OhMyKeymint, built from qwq233's
+commit with only `template/module.prop` changed before `build.py` runs (a `-Canary` suffix on the version and the
+Canary `updateJson`; the versionCode stays the commit count), and `omk_check.sh` treats that `updateJson` with the
+original author as the original. OMK's daemons restart KeyMint and the keystore injector when
+`/data/adb/omk/restart.all` appears and start the binary from the module directory again, so an OMK update whose
+boot-time parts (`sepolicy.rule`, `post-fs-data.sh`, `service.sh`, `daemon`, `daemon-injector`) are byte-identical
+and whose daemon is alive is activated by copying the staged tree into place, clearing the pending marker, and
+requesting that restart, which is confirmed by the daemons consuming the marker files; anything else defers to the
+next boot.
+
 A release is promoted from a build of `main` only: the promotion workflow selects builds of `main` and refuses any
 commit that is not an ancestor of `main`.
 

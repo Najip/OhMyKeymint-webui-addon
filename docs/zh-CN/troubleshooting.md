@@ -39,7 +39,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 这一部分的原理与设计：[技术参考（英文）](../technical.md#7-distribution-and-update-integrity)。
 
 ### UPD-01
-**下载链接被拒绝。** 更新器只从本模块自己的 GitHub 发布页下载（Oh My Keymint：qwq233 的发布页；Play Integrity 提供模块：KOWX712 或 osm0sis 的发布页，或分支仓库 Najip/PlayIntegrityFix 和 AndroidGamingWiki/PlayIntegrityFork 的 `Canary` 发布）。链接不同说明发布列表看起来不对。请再次点 **检查更新**；如果反复出现，请反馈。
+**下载链接被拒绝。** 更新器只从本模块自己的 GitHub 发布页下载（Oh My Keymint：qwq233 的发布页，或分支仓库 Najip/OhMyKeymint 的 `Canary` 发布；Play Integrity 提供模块：KOWX712 或 osm0sis 的发布页，或分支仓库 Najip/PlayIntegrityFix 和 Najip-dev/PlayIntegrityFork 的 `Canary` 发布）。链接不同说明发布列表看起来不对。请再次点 **检查更新**；如果反复出现，请反馈。
 
 ### UPD-02
 **手机上没有下载工具。** 本模块自带下载器（`bin/dl.jar`，通过 Android 的 `app_process` 运行）。如果缺失，说明模块是用旧压缩包安装的：请手动刷入一次最新压缩包，之后即可在 WebUI 中更新。健康检查中显示为 [HC-09](#hc-09)。

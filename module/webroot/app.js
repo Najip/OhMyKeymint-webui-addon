@@ -40,6 +40,7 @@
   const EXP_ACK = HOME + '/experimental_ack';
   // The Canary note of the Play Integrity tab, closed with its ✕ (kept in a file: some managers wipe browser storage)
   const PIF_ACK = HOME + '/pif_canary_ack';
+  const OMK_ACK = HOME + '/omk_canary_ack';
   // Language, theme and the update channels (this addon, Play Integrity provider). Kept in the browser storage for a fast start, and in this file too: some managers
   // do not keep a WebUI's browser storage between openings, and then the choice was lost. The file wins at start.
   const PREFS = HOME + '/webui_prefs';
@@ -65,7 +66,7 @@
   const PIF_REPO = { inject: 'KOWX712/PlayIntegrityFix', main: 'KOWX712/PlayIntegrityFix', fork: 'osm0sis/PlayIntegrityFork' };
   // Canary channel of the providers: forks that build the maintainer's newest commit every day and keep it as one rolling
   // pre-release under the tag "Canary" (their .github/workflows/canary.yml). KOWX712's non-inject PIF ("main") has none.
-  const PIF_CANARY = { inject: 'Najip/PlayIntegrityFix', fork: 'AndroidGamingWiki/PlayIntegrityFork' };
+  const PIF_CANARY = { inject: 'Najip/PlayIntegrityFix', fork: 'Najip-dev/PlayIntegrityFork' };
   // Who to tell when a Canary breaks: it is the maintainer's own code, unchanged
   const PIF_DEV = { inject: 'KOWX712', fork: 'osm0sis' };
   const PIF_CH_KEY = 'omk_control_pif_channel';
@@ -356,7 +357,7 @@
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
       ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'], ['prefs', 'cat ' + q(PREFS) + ' 2>/dev/null; true'],
-      ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'], ['pifack', '[ -f ' + q(PIF_ACK) + ' ] && echo 1 || echo 0'],
+      ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'], ['pifack', '[ -f ' + q(PIF_ACK) + ' ] && echo 1 || echo 0'], ['omkack', '[ -f ' + q(OMK_ACK) + ' ] && echo 1 || echo 0'],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]));
     const g = (k) => p[k] || { ok: false, out: '' };
@@ -365,6 +366,7 @@
     state.prefs = kvOf(g('prefs').out);
     state.expAck = String(g('exp').out || '').trim() === '1';
     state.pifAck = String(g('pifack').out || '').trim() === '1';
+    state.omkAck = String(g('omkack').out || '').trim() === '1';
     {
       const u = String(g('upd').out || ''), i = u.indexOf('@@CACHE'), j = u.indexOf('@@LATER');
       state.autoCheck = u.slice(0, Math.max(0, i)).trim() === '1';
@@ -1157,7 +1159,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       rows.push([t('omk.row.daemon'), st === 'restart' ? t('omk.pending') : yes(o.running), st !== 'restart' && !o.running]);
       rows.push([t('omk.row.config'), st === 'restart' ? t('omk.pending') : yes(state.cfgOk), st !== 'restart' && !state.cfgOk]);
     }
-    if (state.latest) rows.push([t('omk.row.latest'), state.latest.tag, false]);
+    if (state.latest && state.latest.tag) rows.push([t('pif.row.' + state.latest.channel), state.latest.tag, false]);
     const info = h('div', { class: 'card info-rows' },
       ...rows.map((r) => h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, r[0]), h('span', { class: 'info-v' + (r[2] ? ' bad' : '') }, r[1]))));
 
@@ -1166,9 +1168,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.appendChild(h('button', { class: 'btn primary', onclick: () => installOmkLatest() }, t('omk.install')));
     }
     if (st === 'restart') actions.appendChild(confirmBtn(t('btn.rebootNow'), 'btn primary', () => { sh('reboot'); }));
-    if (state.latest && state.latest.newer && state.latest.zip && !(selfUi.kind === 'omk' && selfUi.updated)) {
-      actions.appendChild(confirmBtn(t('omk.updateTo', { tag: state.latest.tag }), 'btn primary', () => installSelfUpdate(state.latest, 'omk')));
-    } else if (state.latest && state.latest.newer && !selfUi.updated) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(state.latest.url || OMK_RELEASES) }, t('omk.update')));
+    const l = state.latest, act = l && (l.action === 'update' || l.action === 'switch');
+    // a Canary version is long and already shown in the row above: its buttons do not repeat it
+    const lbl = l && (l.action === 'switch' ? t('pif.ch.switch.' + l.channel, { tag: l.tag }) : l.channel === 'canary' ? t('pif.ch.updateCanary') : t('omk.updateTo', { tag: l.tag }));
+    if (act && l.zip && !(selfUi.kind === 'omk' && selfUi.updated)) {
+      actions.appendChild(confirmBtn(lbl, 'btn primary', () => installSelfUpdate(l, 'omk')));
+    } else if (act && !selfUi.updated) actions.appendChild(h('button', { class: 'btn primary', onclick: () => openExternal(l.url || OMK_RELEASES) }, lbl));
     if (selfUi.kind === 'omk' && (selfUi.updated || selfUi.failed) && !selfUi.busy) actions.appendChild(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     actions.appendChild(h('button', { class: 'btn', onclick: async () => { state.kbUse = undefined; await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh')));
     if (state.latest && state.latest.tag) actions.appendChild(h('button', { class: 'btn', onclick: () => openOmkLog(state.latest) }, t('log.btn')));
@@ -1176,7 +1181,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // a fork (or an OMK that cannot be verified) is a variant of OMK, not an error: a quiet note says so
     const variantNote = present && (o.variant === 'fork' || o.variant === 'unverified')
       ? h('p', { class: 'note' }, t(o.variant === 'fork' ? 'omk.forkNote' : 'omk.unverifiedNote', { author: o.author || '?' })) : null;
-    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, variantNote, actions);
+    return h('div', { class: 'keep-active' }, h('div', { class: 'page-title' }, t('main.title')), hero, info, variantNote, omkChannelField(), actions);
   }
 
   // Rewrites the description shown in the module manager (module/status.sh).
@@ -1192,73 +1197,111 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     statusTimer = setTimeout(() => { sh('( sh /data/adb/modules/omk_control/status.sh ) </dev/null >/dev/null 2>&1 &'); }, 1200);
   }
 
-  // Manual only. Oh My Keymint publishes full releases only (its CI builds need a GitHub login to download, and it has
-  // no pre-releases), so there is no channel to pick. The answer comes from OMK's own update link, the update.json on
-  // its "changelog" branch, which is what the module manager reads too: compared by versionCode, so the "-<commit>"
-  // suffix of its tags does not matter. Size and SHA-256 of that zip come from the GitHub release (when GitHub answers).
+  // Oh My Keymint updates, on two channels (the dropdown on its card, saved like the other choices):
+  //   release  qwq233's releases, read from OMK's own update link (the update.json on its "changelog" branch, the same
+  //            file the module manager reads; one small file, not the GitHub API)
+  //   canary   the daily build of qwq233's newest commit from the fork Najip/OhMyKeymint (one rolling pre-release tagged
+  //            "Canary"; its code is unmodified, only the version and update link differ), read from the GitHub API
+  // Compared by versionCode (OMK's commit count), so the "-<commit>" part of the tags does not matter. The check made by
+  // itself when the WebUI opens (quiet: no toasts) reads the update.json, and the Canary release only when Canary is the
+  // chosen channel; Check for update reads both. Size and SHA-256 of a release zip come from its GitHub release.
   const OMK_UPDATE_JSON = 'https://raw.githubusercontent.com/qwq233/OhMyKeymint/changelog/update.json';
   const OMK_DL = 'https://github.com/qwq233/OhMyKeymint/releases/download/';
-  // quiet: the check made by itself when the WebUI opens (no toasts), so an update the module manager shows for OMK
-  // shows here too.
+  const OMK_CANARY = 'Najip/OhMyKeymint';
+  const OMK_CH_KEY = 'omk_control_omk_channel';
+  function omkChannel() {
+    let c = 'release';
+    try { c = localStorage.getItem(OMK_CH_KEY) || 'release'; } catch (e) { /* ignore */ }
+    return PIF_CHANNELS.includes(c) ? c : 'release';
+  }
+  async function omkRelease() {
+    const r = await fetch(OMK_UPDATE_JSON + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('http ' + r.status);
+    const u = await r.json();
+    const tag = String(u.version || ''), code = parseInt(u.versionCode, 10) || 0;
+    if (!tag || !code) return { none: true };
+    const zip = String(u.zipUrl || '').startsWith(OMK_DL) && /\.zip$/i.test(u.zipUrl) ? String(u.zipUrl) : '';
+    // OMK's own changelog (the "changelog" link of its update.json, on its changelog branch), for What's new
+    const changelog = String(u.changelog || '').startsWith('https://raw.githubusercontent.com/qwq233/OhMyKeymint/') ? String(u.changelog) : '';
+    return { tag, code, zip, size: 0, sha: '', url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), changelog };
+  }
+  async function omkCanary() {
+    const page = 'https://github.com/' + OMK_CANARY + '/releases/tag/Canary';
+    try {
+      const rel = await ghJson('https://api.github.com/repos/' + OMK_CANARY + '/releases/tags/Canary');
+      const ci = window.OMKVer.pifCanaryInfo(rel);
+      if (!ci) return { none: true };
+      const zip = String(ci.asset.browser_download_url || '').startsWith('https://github.com/' + OMK_CANARY + '/releases/download/Canary/') ? ci.asset.browser_download_url : '';
+      return { tag: ci.tag, code: ci.code, zip, size: ci.asset.size || 0, sha: shaOk(ci.asset), url: rel.html_url || page, body: String(rel.body || '') };
+    } catch (e) { return /http 404/.test((e && e.message) || '') ? { none: true } : { err: true, url: page }; }
+  }
+  // The chosen channel's offer as state.latest (what the card, the Main prompt and the module description show):
+  // action is update | switch | current | ahead (or install when OMK is missing); "newer" is what counts as an update
+  // (a switch to Canary does, it is built from the newest commit; a switch back to Release does not).
+  async function omkSelect() {
+    const ch = omkChannel(), lt = ch === 'canary' ? state.omkCan : state.omkRel, o = state.omk || {};
+    if (!lt || !lt.tag) { state.latest = lt ? Object.assign({ channel: ch }, lt) : null; return; }
+    const action = o.status === 'missing' ? 'install' : window.OMKVer.pifAction({ version: o.version, code: o.code }, ch, lt);
+    const newer = action === 'update' || (action === 'switch' && ch === 'canary');
+    // a release zip to install: its size and SHA-256 from the GitHub release (the zip is checked either way)
+    if (ch === 'release' && (newer || action === 'switch' || action === 'install') && lt.zip && !lt.sha) {
+      try {
+        const rel = await ghJson('https://api.github.com/repos/qwq233/OhMyKeymint/releases/tags/' + encodeURIComponent(lt.tag));
+        const a = (rel.assets || []).find((x) => x.browser_download_url === lt.zip);
+        if (a) { lt.size = a.size || 0; lt.sha = shaOk(a); }
+      } catch (e) { /* only the checksum is skipped; the zip is still checked to be the original OMK */ }
+    }
+    state.latest = Object.assign({}, lt, { channel: ch, action, newer, comparable: (o.code || 0) > 0 });
+    // "OMK-update" on the card, so it cannot be mistaken for an update of this WebUI ("WebUI-update").
+    const note = newer ? '⬆️ OMK-update: ' + lt.tag : '';
+    await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"'));
+    statusSoon();
+  }
   async function checkUpdate(quiet) {
     quiet = quiet === true;
     if (!quiet) toast(t('omk.checking'));
-    let u;
-    try {
-      const r = await fetch(OMK_UPDATE_JSON + '?t=' + Date.now(), { cache: 'no-store' });
-      if (!r.ok) throw new Error('http ' + r.status);
-      u = await r.json();
-    } catch (e) { if (!quiet) toastErr('UPD-08', t('omk.checkFailed')); return; }
-    const tag = String(u.version || ''), code = parseInt(u.versionCode, 10) || 0;
-    const zip = String(u.zipUrl || '').startsWith(OMK_DL) && /\.zip$/i.test(u.zipUrl) ? String(u.zipUrl) : '';
-    if (!tag || !code) { if (!quiet) toast(t('upd.noFull'), true); return; }
-    const mine = state.omk.code || 0;
-    const newer = mine > 0 ? code > mine : window.OMKVer.isNewer(state.omk.version, tag, true) === true;
-    let size = 0, sha = '';
-    if (newer && zip) {
-      try {
-        const rel = await ghJson('https://api.github.com/repos/qwq233/OhMyKeymint/releases/tags/' + encodeURIComponent(tag));
-        const a = (rel.assets || []).find((x) => x.browser_download_url === zip);
-        if (a) { size = a.size || 0; sha = /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest : ''; }
-      } catch (e) { /* the zip is still checked to be the original OMK; only the checksum is skipped */ }
+    const ch = omkChannel();
+    try { state.omkRel = await omkRelease(); } catch (e) {
+      if (ch === 'release') { if (!quiet) toastErr('UPD-08', t('omk.checkFailed')); return; }
     }
-    // OMK's own changelog (the "changelog" link of its update.json, on its changelog branch), for What's new
-    const changelog = String(u.changelog || '').startsWith('https://raw.githubusercontent.com/qwq233/OhMyKeymint/') ? String(u.changelog) : '';
-    state.latest = { tag, code, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer, comparable: mine > 0, changelog };
-    // "OMK-update" on the card, so it cannot be mistaken for an update of this WebUI ("WebUI-update").
-    const note = newer ? '⬆️ OMK-update: ' + tag : '';
-    await sh('N=/data/adb/omk_control/update.note; ' + (note ? "printf '%s\\n' " + q(note) + ' > "$N"' : 'rm -f "$N"'));
-    statusSoon();
-    if (quiet) { if (newer) softRender(); return; }
+    if (!quiet || ch === 'canary') state.omkCan = await omkCanary();
+    await omkSelect();
+    const l = state.latest;
+    if (quiet) { if (l && l.newer) softRender(); return; }
     render();
-    toast(newer ? t('omk.update.newer', { tag }) : t('omk.update.current'));
+    if (!l || l.err) toastErr('UPD-08', t('omk.checkFailed'));
+    else if (l.none) toast(t('pif.ch.none.' + ch), true);
+    else toast(l.newer || l.action === 'switch' ? t('omk.update.newer', { tag: l.tag }) : t('omk.update.current'));
   }
 
-  // Install the original Oh My Keymint from the Main tab (shown when none is present). Same source and same installer
-  // as "check updates": the zip comes from OMK's own update.json (one canonical pointer, no GitHub login, so it does not
-  // hit the empty/rate-limited releases API nor its per-ABI asset list), and installSelfUpdate downloads it with the
-  // module's own downloader (bin/dl.jar) and hands it to the root manager. OMK's native service starts at the next boot.
+  // Install Oh My Keymint from the Main tab (shown when none is present), from the chosen channel: the same source and
+  // installer as the update (installSelfUpdate downloads it with the module's own downloader, bin/dl.jar, and hands it
+  // to the root manager). OMK's native service starts at the next boot.
   async function installOmkLatest() {
     if (selfUi.busy) return;
     toast(t('omk.checking'));
-    let u;
+    const ch = omkChannel();
     try {
-      const r = await fetch(OMK_UPDATE_JSON + '?t=' + Date.now(), { cache: 'no-store' });
-      if (!r.ok) throw new Error('http ' + r.status);
-      u = await r.json();
+      if (ch === 'canary') state.omkCan = await omkCanary(); else state.omkRel = await omkRelease();
     } catch (e) { toastErr('UPD-08', t('omk.checkFailed')); return; }
-    const tag = String(u.version || '');
-    const zip = String(u.zipUrl || '').startsWith(OMK_DL) && /\.zip$/i.test(u.zipUrl) ? String(u.zipUrl) : '';
-    if (!tag || !zip) { toast(t('upd.noFull'), true); return; }
-    // Size and SHA-256 from the GitHub release when it answers: the bar is then exact and the download is verified.
-    // Neither is required — installSelfUpdate still checks the zip's own module.prop (id, author, update link).
-    let size = 0, sha = '';
-    try {
-      const rel = await ghJson('https://api.github.com/repos/qwq233/OhMyKeymint/releases/tags/' + encodeURIComponent(tag));
-      const a = (rel.assets || []).find((x) => x.browser_download_url === zip);
-      if (a) { size = a.size || 0; sha = /^sha256:[0-9a-f]{64}$/i.test(a.digest || '') ? a.digest : ''; }
-    } catch (e) { /* checksum skipped; authenticity is still checked from the zip itself */ }
-    installSelfUpdate({ tag, zip, size, sha, url: 'https://github.com/qwq233/OhMyKeymint/releases/tag/' + encodeURIComponent(tag), newer: true }, 'omk', true);
+    await omkSelect();
+    const l = state.latest;
+    if (!l || !l.tag || !l.zip) { toast(t(l && l.err ? 'omk.checkFailed' : 'upd.noFull'), true); return; }
+    installSelfUpdate(Object.assign({}, l, { newer: true }), 'omk', true);
+  }
+  // Channel picker of the OMK card, with the short Canary note under it (closed for good with its ✕)
+  function omkChannelField() {
+    const ch = omkChannel();
+    const sel = h('select', { 'aria-label': t('omk.ch.label') }, ...PIF_CHANNELS.map((c) => h('option', { value: c }, t('pif.ch.' + c))));
+    sel.value = ch;
+    sel.addEventListener('change', async () => {
+      lsSet(OMK_CH_KEY, sel.value); bg(savePrefs());
+      if (sel.value === 'canary' && !state.omkCan) state.omkCan = await omkCanary();
+      await omkSelect(); render();
+    });
+    return h('div', {},
+      h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('omk.ch.label')), sel),
+      ch === 'canary' && !state.omkAck ? canaryNote(['qwq233'], OMK_ACK, 'omk_canary_ack', () => { state.omkAck = true; }) : null);
   }
 
   // This addon's own update check (Settings). Three channels, all looked up in one press (two GitHub requests, no login):
@@ -1440,29 +1483,30 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     state.pifUpd[variant] = out;
     render();
   }
-  // Short note when Canary is picked: the bold line says the code is the maintainer's own, unchanged (only the version and
-  // update link differ; the release page links the exact commit), so a problem goes to that maintainer (named, in bold:
-  // the ones of the providers installed here). Its ✕ closes it for good.
-  function pifCanaryNote(mods) {
+  // Short note when Canary is picked (Play Integrity tab, OMK card): the bold line says the code is the maintainer's own,
+  // unchanged (only the version and update link differ; the release page links the exact commit), so a problem goes to
+  // that maintainer, named in bold. Its ✕ closes it for good (a file, as some managers wipe browser storage).
+  function canaryNote(devs, ackFile, ackName, onClosed) {
     const close = async () => {
-      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(PIF_ACK), 'pif_canary_ack', '[ -f ' + q(PIF_ACK) + ' ]');
+      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(ackFile), ackName, '[ -f ' + q(ackFile) + ' ]');
       if (!w.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: w.err })); return; }
-      state.pifAck = true; render();
+      onClosed(); render();
     };
-    return h('div', { class: 'note warn pif-warn', role: 'note' },
-      h('button', { type: 'button', class: 'pif-warn-x', 'aria-label': t('btn.close'), onclick: close }, '✕'),
-      h('b', {}, t('pif.ch.unmod')), ' ', ...withDevs(mods));
-  }
-  // pif.ch.warn with {dev} filled by the maintainers' names in bold ("KOWX712", "osm0sis", or both joined by pif.ch.or)
-  function withDevs(mods) {
-    let devs = [];
-    (mods || []).forEach((m) => { const d = PIF_DEV[m.variant]; if (d && devs.indexOf(d) < 0) devs.push(d); });
-    if (!devs.length) devs = [PIF_DEV.inject, PIF_DEV.fork];
     const names = [];
     devs.forEach((d, i) => { if (i) names.push(t('pif.ch.or')); names.push(h('b', {}, d)); });
     const MARK = '\u0000';
     const parts = t('pif.ch.warn', { dev: MARK }).split(MARK);
-    return parts.length === 2 ? [parts[0], ...names, parts[1]] : [t('pif.ch.warn', { dev: devs.join(t('pif.ch.or')) })];
+    const rest = parts.length === 2 ? [parts[0], ...names, parts[1]] : [t('pif.ch.warn', { dev: devs.join(t('pif.ch.or')) })];
+    return h('div', { class: 'note warn pif-warn', role: 'note' },
+      h('button', { type: 'button', class: 'pif-warn-x', 'aria-label': t('btn.close'), onclick: close }, '✕'),
+      h('b', {}, t('pif.ch.unmod')), ' ', ...rest);
+  }
+  // The maintainers of the providers installed here (both when none of them has a Canary)
+  function pifCanaryNote(mods) {
+    let devs = [];
+    (mods || []).forEach((m) => { const d = PIF_DEV[m.variant]; if (d && devs.indexOf(d) < 0) devs.push(d); });
+    if (!devs.length) devs = [PIF_DEV.inject, PIF_DEV.fork];
+    return canaryNote(devs, PIF_ACK, 'pif_canary_ack', () => { state.pifAck = true; });
   }
   const pifAct = (m, ch, lt) => window.OMKVer.pifAction({ version: m.version, code: m.code }, ch, lt);
   function pifUpdateCard() {
@@ -1981,6 +2025,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Oh My Keymint: its own changelog file (the "changelog" link of its update.json), else the notes of its GitHub release.
   async function openOmkLog(ol) {
+    if (ol.channel === 'canary') {
+      openLog({ title: t('log.title', { name: 'Oh My Keymint ' + ol.tag }), note: t('log.pifCanary', { repo: 'qwq233/OhMyKeymint' }),
+        entries: window.OMKVer.pifCanaryLog(ol.body, 'qwq233/OhMyKeymint'), url: ol.url });
+      return;
+    }
     const base = { title: t('log.title', { name: 'Oh My Keymint ' + ol.tag }), note: t('log.omk'), url: ol.url };
     openLog(Object.assign({ loading: true }, base));
     let text = '';
@@ -2045,15 +2094,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const closeBtn = (later) => h('button', { class: 'btn', onclick: () => { if (later) selfUi.rebootLater = true; stopClose(); stopRetryTimer(); updWinOpen(false); render(); } }, t(later ? 'btn.rebootLater' : 'btn.close'));
     if (selfUi.busy) return;
     if (selfUi.updated) {
-      // a Play Integrity provider applied live: the tab behind has refreshed; nothing to close or reload
-      if (selfUi.kind === 'pif' && selfUi.apply !== 'reboot') {
-        updWin.notes.appendChild(h('p', { class: 'note' }, t('pif.inst.liveNote')));
+      // a Play Integrity provider or Oh My Keymint applied live: the page behind has refreshed; nothing to close or reload
+      if ((selfUi.kind === 'pif' || selfUi.kind === 'omk') && selfUi.apply !== 'reboot') {
+        updWin.notes.appendChild(h('p', { class: 'note' }, t(selfUi.kind === 'omk' ? 'omk.liveNote' : 'pif.inst.liveNote')));
         updWin.actions.appendChild(closeBtn());
         return;
       }
       if (selfUi.apply === 'reboot') {
         const pifWhy = selfUi.why === 'id' ? 'pif.inst.rebootId' : 'pif.inst.rebootNote';
-        updWin.notes.appendChild(h('p', { class: 'note warn' }, t({ omk: 'omk.rebootNote', pif: pifWhy }[selfUi.kind] || 'prog.rebootNote')));
+        const omkWhy = { boot: 'omk.rebootBoot', restart: 'omk.rebootRestart' }[selfUi.why] || 'omk.rebootNote';
+        updWin.notes.appendChild(h('p', { class: 'note warn' }, t({ omk: omkWhy, pif: pifWhy }[selfUi.kind] || 'prog.rebootNote')));
         updWin.actions.appendChild(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
         // Oh My Keymint only starts at the next boot, but its files are in place now: reopening the WebUI re-reads its
         // state (the greyed-out controls come back), so offer a reload beside the reboot.
@@ -2299,11 +2349,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       selfUi.updated = sl.tag;
       selfUi.apply = ((r.out || '').match(/^UPD_APPLY=(.*)$/m) || [])[1] === 'reboot' ? 'reboot' : 'hot';
       selfUi.why = ((r.out || '').match(/^UPD_WHY=(.*)$/m) || [])[1] || '';
-      const doneKey = kind === 'omk' ? 'omk.progDone' : kind === 'pif' ? (selfUi.apply === 'reboot' ? 'pif.inst.progDone' : 'pif.inst.doneHot')
+      const doneKey = kind === 'omk' ? (selfUi.apply === 'reboot' ? 'omk.progDone' : 'omk.doneHot') : kind === 'pif' ? (selfUi.apply === 'reboot' ? 'pif.inst.progDone' : 'pif.inst.doneHot')
         : (selfUi.apply === 'reboot' ? 'prog.doneReboot' : 'prog.doneHot');
       progSet(t(doneKey, { tag: sl.tag }), 100, 'ok');
       await progWait();   // let the bar reach 100 % before anything else
-      if (kind === 'omk') toast(t('omk.doneReboot', { tag: sl.tag }), false, 9000);
+      if (kind === 'omk') toast(t(selfUi.apply === 'reboot' ? 'omk.doneReboot' : 'omk.liveToast', { tag: sl.tag }), false, 9000);
       // a provider: the Play Integrity tab refreshes behind the window (finally below); the WebUI stays open
       else if (kind === 'pif') toast(t(selfUi.apply === 'reboot' ? 'pif.inst.doneReboot' : 'pif.inst.liveToast', { tag: sl.tag }), false, 9000);
       else if (selfUi.apply === 'reboot') toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
@@ -3816,11 +3866,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
 
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage can be unavailable */ } };
-  // Write all four choices to PREFS (checked by reading it back); a failure only costs the choice on the next opening.
+  // Write all five choices to PREFS (checked by reading it back); a failure only costs the choice on the next opening.
   async function savePrefs() {
-    const p = { lang: I.getMode(), theme: document.documentElement.getAttribute('data-theme') || 'system', channel: updChannel(), pifchannel: pifChannel() };
+    const p = { lang: I.getMode(), theme: document.documentElement.getAttribute('data-theme') || 'system', channel: updChannel(), pifchannel: pifChannel(), omkchannel: omkChannel() };
     state.prefs = p;
-    const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel + '\npifchannel=' + p.pifchannel;
+    const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel + '\npifchannel=' + p.pifchannel + '\nomkchannel=' + p.omkchannel;
     const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + "; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(PREFS)),
       'webui_prefs', () => fileIs(PREFS, body));
     if (!r.ok) noteErr('webui_prefs: not saved (' + r.err + '): the choice may be lost when the WebUI is opened again');
@@ -3835,9 +3885,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (f.theme && f.theme !== (document.documentElement.getAttribute('data-theme') || 'system')) applyTheme(f.theme);
     if (f.channel && UPD_CHANNELS.includes(f.channel) && f.channel !== updChannel()) lsSet(UPD_KEY, f.channel);
     if (f.pifchannel && PIF_CHANNELS.includes(f.pifchannel) && f.pifchannel !== pifChannel()) lsSet(PIF_CH_KEY, f.pifchannel);
+    if (f.omkchannel && PIF_CHANNELS.includes(f.omkchannel) && f.omkchannel !== omkChannel()) lsSet(OMK_CH_KEY, f.omkchannel);
     if (changed) applyStaticI18n();
-    // a file from before the Play Integrity channel: add that line (after the file's own choices were applied above)
-    if (!f.pifchannel) bg(savePrefs());
+    // a file from before the Play Integrity / OMK channels: add those lines (after the file's own choices were applied)
+    if (!f.pifchannel || !f.omkchannel) bg(savePrefs());
   }
 
   function applyStaticI18n() {

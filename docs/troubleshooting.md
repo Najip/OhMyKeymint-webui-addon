@@ -41,7 +41,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 How this part works, and why: [Technical reference](technical.md#7-distribution-and-update-integrity).
 
 ### UPD-01
-**The download link was refused.** The updater only downloads from this module's own GitHub releases (for Oh My Keymint: qwq233's releases; for the Play Integrity provider: KOWX712's or osm0sis's releases, or the `Canary` release of the forks Najip/PlayIntegrityFix and AndroidGamingWiki/PlayIntegrityFork). A different link means the release list looked wrong. Press **Check for update** again; if it keeps happening, report it.
+**The download link was refused.** The updater only downloads from this module's own GitHub releases (for Oh My Keymint: qwq233's releases, or the `Canary` release of the fork Najip/OhMyKeymint; for the Play Integrity provider: KOWX712's or osm0sis's releases, or the `Canary` release of the forks Najip/PlayIntegrityFix and Najip-dev/PlayIntegrityFork). A different link means the release list looked wrong. Press **Check for update** again; if it keeps happening, report it.
 
 ### UPD-02
 **No downloader on this phone.** The module brings its own (`bin/dl.jar`, run with Android's `app_process`). If it is missing, the module was installed from an old zip: flash the latest zip once by hand, then updates work from the WebUI again. The health check shows this as [HC-09](#hc-09).

@@ -101,7 +101,7 @@
   // ---- Play Integrity providers (Play Integrity tab). Two channels:
   //   release  the maintainer's own newest full release (KOWX712 / osm0sis)
   //   canary   a daily build of the maintainer's newest commit, kept as one rolling pre-release under the tag "Canary" in
-  //            the forks Najip/PlayIntegrityFix and AndroidGamingWiki/PlayIntegrityFork. Its notes start with the marker
+  //            the forks Najip/PlayIntegrityFix and Najip-dev/PlayIntegrityFork. Its notes start with the marker
   //            "<!-- canary:sha=<commit> code=<versionCode> -->" and a line "Version `<version>`".
 
   // Leading numbers of a provider version: "v17" -> [17], "v4.5-inject-s" -> [4,5]; null when there are none.
@@ -148,13 +148,14 @@
   // A Canary build says so in its version ("...-Canary (yymmdd-sha)").
   function pifIsCanary(version) { return /-Canary\b/.test(String(version == null ? '' : version)); }
 
-  // What a channel offers for one installed provider:
+  // What a channel offers for one installed module (a Play Integrity provider, or Oh My Keymint):
   //   update   a newer build on the channel that is installed now
   //   switch   the other channel is installed now (Canary -> Release can be an older build: it is a change of channel)
   //   current  nothing newer
   //   ahead    a release channel, but the installed build is newer than any release (self-built)
   //   null     cannot tell
-  // installed { version, code }, channel 'release' | 'canary', latest { tag, code }
+  // installed { version, code }, channel 'release' | 'canary', latest { tag, code }. On Release the versionCodes are
+  // compared when both are known (Oh My Keymint: its tags differ only by the commit, "1.3.0-7742865"), else the version.
   function pifAction(installed, channel, latest) {
     if (!latest || !latest.tag) return null;
     var mine = installed || {};
@@ -166,6 +167,8 @@
       return latest.tag === mine.version ? 'current' : 'update';
     }
     if (onCanary) return 'switch';
+    var x = parseInt(mine.code, 10), y = parseInt(latest.code, 10);
+    if (x > 0 && y > 0) return x < y ? 'update' : x > y ? 'ahead' : 'current';
     var c = pifCmp(mine.version, latest.tag);
     if (c === null) return latest.tag === mine.version ? 'current' : null;
     return c < 0 ? 'update' : c > 0 ? 'ahead' : 'current';
