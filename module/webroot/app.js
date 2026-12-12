@@ -4057,7 +4057,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         (it.nearest_expiry ? ' · ' + t('keybox.repoExp', { date: String(it.nearest_expiry).slice(0, 10) }) : '') +
         (it._brand ? ' (' + it._brand + ')' : '');
       const inUseHash = () => (slot === 'tee' ? lib.teeHash : lib.sbHash);
-      const renderHead = () => { headEl.textContent = detMfr ? t('keybox.repoListLabel', { mfr: detMfr }) : t('keybox.repoListLabelAny'); };
+      const renderHead = () => {
+        headEl.textContent = '';
+        if (!detMfr) { headEl.textContent = t('keybox.repoListLabelAny'); return; }
+        // Highlight just the detected manufacturer (the key part) wherever it sits in the label, per language.
+        const SENT = '';
+        const parts = t('keybox.repoListLabel', { mfr: SENT }).split(SENT);
+        headEl.appendChild(document.createTextNode(parts[0] || ''));
+        headEl.appendChild(h('span', { class: 'kb-repo-mfr' }, detMfr));
+        if (parts.length > 1) headEl.appendChild(document.createTextNode(parts.slice(1).join(SENT)));
+      };
       // Match a repo-listed keybox to one in the library so a row can show "saved" / "in use". The repo list carries no
       // serial, so beyond an exact repo-<id> name we fingerprint on what it does expose - soonest expiry (info.until),
       // the RKP flag and the certificate count. That also catches a repo keybox the user downloaded in a browser and
