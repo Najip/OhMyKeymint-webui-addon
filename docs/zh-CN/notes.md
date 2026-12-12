@@ -29,6 +29,7 @@
 - 选择保存在文件 `/data/adb/omk_control/link_omk`（`1` = 链接，`0` = 独立）。
 - **链接期间本模块自己的卡片**没有 WebUI（没有“打开”按钮；管理器只对有 `webroot` 的模块显示“打开”，所以我们的文件暂时放在 `webui` 里）。它的描述只有一行：“🔗 Default WebUI of Oh My Keymint (open it from that card) · ✅ Active · 🟢 RKP-Mfr-Auto-Match”。关闭链接、卸载 OMK 或卸载本模块都会恢复原状，WebUI 不会变得无法访问。
 - **OMK 卡片的描述**在链接期间也会显示我们的状态行（例如「[🧩 WebUI addon · ✅ Active · 🟢 RKP-Mfr-Auto-Match] Custom keystore implementation…」），和本模块自己的卡片一样。只有 OMK 的 `module.prop` 中的 `description=` 一行会变。原文会被保存，并在你关闭链接以及卸载本模块时恢复。如果期间 OMK 更新了，OMK 的新文字会被当作原文保留，而且恢复时绝不会覆盖不是我们写入的描述。OMK 卡片上的**打开**和**卸载**按钮属于管理器，始终只作用于 OMK 本身。
+- **主屏幕快捷方式。** 链接期间，OMK 卡片也会使用本 WebUI 的图标作为其 WebUI 图标（在 OMK 的 `module.prop` 中写入 `webuiIcon=webroot/logo.png`，仅在 OMK 没有自己的图标时；关闭链接时移除），因此在 KernelSU 中从 OMK 卡片创建的快捷方式会显示我们的图标。请从 **OMK 卡片**创建快捷方式：OMK 更新后它仍然可用（开机时会重新放回链接和图标）。从本模块自己的卡片创建的快捷方式在链接期间无法使用，因为那时该卡片没有 WebUI。
 
 ## 更新（设置）
 

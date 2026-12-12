@@ -94,9 +94,30 @@ desc_apply() {
   new="[$1] $(cat "$ST/orig_desc")"
   [ "$cur" = "$new" ] || setdesc "$new"
   printf '%s' "$new" > "$ST/last_desc"
+  icon_apply
+}
+# While linked, OMK's card also gets our logo as its WebUI icon (webuiIcon=, read by KernelSU for the "add to home screen"
+# shortcut; the path is inside OMK's folder through the webroot link). Added only when OMK has none of its own, and
+# removed again by desc_restore. An OMK update rewrites module.prop: the next status refresh adds it again.
+ICON_LINE="webuiIcon=webroot/logo.png"
+icon_apply() {
+  [ -f "$OMK_PROP" ] || return 0
+  grep -q '^webuiIcon=' "$OMK_PROP" && return 0
+  tmp="$OMK_PROP.omk.$$"
+  cat "$OMK_PROP" > "$tmp" && { [ -z "$(tail -c 1 "$tmp")" ] || echo >> "$tmp"; } && echo "$ICON_LINE" >> "$tmp" && cat "$tmp" > "$OMK_PROP" && : > "$ST/icon_added"
+  rm -f "$tmp"; return 0
+}
+icon_restore() {
+  [ -f "$ST/icon_added" ] && [ -f "$OMK_PROP" ] || { rm -f "$ST/icon_added" 2>/dev/null; return 0; }
+  if grep -qx "$ICON_LINE" "$OMK_PROP"; then
+    tmp="$OMK_PROP.omk.$$"
+    grep -vx "$ICON_LINE" "$OMK_PROP" > "$tmp" && cat "$tmp" > "$OMK_PROP"; rm -f "$tmp"
+  fi
+  rm -f "$ST/icon_added"; return 0
 }
 # Put the original description back, but only if the line is still the one we wrote.
 desc_restore() {
+  icon_restore
   [ -f "$ST/orig_desc" ] && [ -f "$OMK_PROP" ] || return 0
   [ "$(dline "$OMK_PROP")" = "$(cat "$ST/last_desc" 2>/dev/null)" ] && setdesc "$(cat "$ST/orig_desc")"
   return 0
@@ -166,6 +187,7 @@ on() {
     echo "LINK_RESULT=failed"; return 1
   fi
   echo 1 > "$FLAG"
+  icon_apply
   echo "LINK_RESULT=ok"
 }
 

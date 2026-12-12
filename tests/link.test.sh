@@ -126,6 +126,18 @@ L off >/dev/null
 chk "off never overwrites a description OMK changed itself" '[ "$(odesc)" = "Changed by OMK update" ]'
 L on >/dev/null; L off >/dev/null; L desc "Y" >/dev/null
 chk "not linked -> desc leaves the card alone" '[ "$(odesc)" = "Changed by OMK update" ]'
+# --- our logo as the OMK card's WebUI icon (KernelSU home screen shortcut) while linked
+L on >/dev/null
+chk "linked -> OMK gets our webuiIcon" 'grep -qx "webuiIcon=webroot/logo.png" "$OMK/module.prop" && [ "$(grep -c "^webuiIcon=" "$OMK/module.prop")" = 1 ]'
+printf 'id=oh_my_keymint\nversion=1.6.0\ndescription=After an OMK update' > "$OMK/module.prop"
+L desc "Z" >/dev/null
+chk "OMK update rewrote module.prop -> icon added again, on its own line" 'grep -qx "webuiIcon=webroot/logo.png" "$OMK/module.prop" && grep -q "^description=\[Z\] After an OMK update$" "$OMK/module.prop"'
+chk "off -> icon line removed" 'L off >/dev/null; ! grep -q "^webuiIcon=" "$OMK/module.prop"'
+printf 'id=oh_my_keymint\nwebuiIcon=icon.png\ndescription=Own icon\n' > "$OMK/module.prop"
+L on >/dev/null; L desc "Q" >/dev/null
+chk "OMK with its own icon is left alone" 'grep -qx "webuiIcon=icon.png" "$OMK/module.prop" && [ "$(grep -c "^webuiIcon=" "$OMK/module.prop")" = 1 ]'
+L off >/dev/null
+chk "...and keeps it after off" 'grep -qx "webuiIcon=icon.png" "$OMK/module.prop"'
 
 # --- Tricky Addon state (it is only reported, never changed by us)
 mkdir -p "$TA/webui"; printf 'id=TA_utl\nversion=v5.0\n' > "$TA/module.prop"
