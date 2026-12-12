@@ -4097,7 +4097,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const src = REPO_KB_URL + (mfr ? '/?q=' + encodeURIComponent(mfr) : '');
       const iframe = h('iframe', { class: 'repo-frame', src: src, allow: 'clipboard-read *; clipboard-write *' });
       let timer = null;
-      const stop = () => { if (timer) { clearInterval(timer); timer = null; } window.removeEventListener('message', onMsg); overlay.remove(); };
+      // Back out of the repo should leave the WebUI, not drop onto the keybox tab behind it. A history sentinel is
+      // pushed while the overlay is open; once any in-repo navigation is unwound, the next Back pops it here and exits.
+      const onPop = () => { stop(true); try { if (window.ksu && typeof window.ksu.exit === 'function') window.ksu.exit(); else window.close(); } catch (e) { /* ignore */ } };
+      const stop = (fromPop) => {
+        if (timer) { clearInterval(timer); timer = null; }
+        window.removeEventListener('message', onMsg);
+        window.removeEventListener('popstate', onPop);
+        overlay.remove();
+        if (!fromPop) { try { if (history.state && history.state.omkRepo) history.back(); } catch (e) { /* ignore */ } }
+      };
       const ping = () => { try { iframe.contentWindow.postMessage({ type: 'handshake' }, REPO_KB_URL); } catch (e) { /* not loaded yet */ } };
       function onMsg(ev) {
         if (ev.origin !== REPO_KB_URL || ev.source !== iframe.contentWindow || !ev.data) return;
@@ -4111,9 +4120,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
             .catch((e) => toastErr('KBX-06', String((e && e.message) || e)));
         }
       }
+      try { history.pushState({ omkRepo: 1 }, ''); } catch (e) { /* ignore */ }
+      window.addEventListener('popstate', onPop);
       window.addEventListener('message', onMsg);
       iframe.addEventListener('load', () => { ping(); if (!timer) timer = setInterval(ping, 500); });
-      overlay.appendChild(h('button', { class: 'repo-close', 'aria-label': t('btn.close'), onclick: stop }, '✕'));
+      overlay.appendChild(h('button', { class: 'repo-close', 'aria-label': t('btn.close'), onclick: () => stop() }, '✕'));
       overlay.appendChild(iframe);
       document.body.appendChild(overlay);
     }
