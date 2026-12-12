@@ -48,7 +48,7 @@
 **提供方更新**卡片可以在 WebUI 中更新 PIF Inject（KOWX712）和 Play Integrity Fork（osm0sis），并有自己的通道（该卡片上的下拉框；设置中的通道只用于本插件）。
 
 - **正式版**（默认）：维护者自己发布的、与你所安装变体对应的最新版本。
-- **Canary（每日）**：维护者最新提交的每日构建，来自分支仓库 [Najip/PlayIntegrityFix](https://github.com/Najip/PlayIntegrityFix/releases/tag/Canary) 和 [Najip-dev/PlayIntegrityFork](https://github.com/Najip-dev/PlayIntegrityFork/releases/tag/Canary)。代码**未经修改**：只改了版本号和更新链接（因此管理器的更新按钮会停留在 Canary）。它不是维护者发布的版本，可能有问题；如遇问题，请附上**更新内容**中显示的提交向维护者（KOWX712 或 osm0sis）报告。选择 Canary 时会有一条简短提示说明这些；点 ✕ 关闭后不再显示。
+- **Canary（每日）**：维护者最新提交的每日构建，来自分支仓库 [Najip/PlayIntegrityFix](https://github.com/Najip/PlayIntegrityFix/releases/tag/Canary) 和 [Najip-dev/PlayIntegrityFork](https://github.com/Najip-dev/PlayIntegrityFork/releases/tag/Canary)。代码**未经修改**：只改了版本号和更新链接（因此管理器的更新按钮会停留在 Canary）。如遇问题，请附上**更新内容**中显示的提交向维护者（KOWX712 或 osm0sis）报告。选择 Canary 时会有一条简短提示说明这些；点 ✕ 关闭后不再显示。
 - **更新内容**：Canary 下列出构建所用的维护者提交，每个都链接到维护者自己仓库中的该提交，你可以核对这些确实是维护者的改动；正式版下显示维护者的版本说明。
 - **更新** / **切换到……**（点两次）使用与本插件自身更新相同的更新窗口。如果提供模块的 Zygisk 代码没有变化，更新会即时应用：重启 Play 服务和 Play 商店，标签页随之刷新，不会关闭任何东西，也无需重启。如果其 Zygisk 代码有变化（它在开机时加载并一直保持加载），或切换改变了模块 id（Play Integrity Fork v19 为 `playintegrityfix`，更新的构建为 `playintegrityfork`），则提示**重启设备**或**稍后重启**。id 改变时，旧副本会在那次重启时删除，其设置文件会被带过去。
 - 安装器的输出保存在 `/data/adb/omk_control/pif_update.log`。

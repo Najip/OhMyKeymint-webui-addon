@@ -68,7 +68,7 @@
   // pre-release under the tag "Canary" (their .github/workflows/canary.yml). KOWX712's non-inject PIF ("main") has none.
   const PIF_CANARY = { inject: 'Najip/PlayIntegrityFix', fork: 'Najip-dev/PlayIntegrityFork' };
   // Who to tell when a Canary breaks: it is the maintainer's own code, unchanged
-  const PIF_DEV = { inject: 'KOWX712', fork: 'osm0sis' };
+  const PIF_DEV = { inject: ['PIF Inject', 'KOWX712'], fork: ['Play Integrity Fork', 'osm0sis'] };
   const PIF_CH_KEY = 'omk_control_pif_channel';
   const PIF_CHANNELS = ['canary', 'release'];
 
@@ -1301,7 +1301,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     });
     return h('div', {},
       h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('omk.ch.label')), sel),
-      ch === 'canary' && !state.omkAck ? canaryNote(['qwq233'], OMK_ACK, 'omk_canary_ack', () => { state.omkAck = true; }) : null);
+      ch === 'canary' && !state.omkAck ? canaryNote([['Oh My Keymint', 'qwq233']], OMK_ACK, 'omk_canary_ack', () => { state.omkAck = true; }) : null);
   }
 
   // This addon's own update check (Settings). Three channels, all looked up in one press (two GitHub requests, no login):
@@ -1485,18 +1485,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Short note when Canary is picked (Play Integrity tab, OMK card): the bold line says the code is the maintainer's own,
   // unchanged (only the version and update link differ; the release page links the exact commit), so a problem goes to
-  // that maintainer, named in bold. Its ✕ closes it for good (a file, as some managers wipe browser storage).
+  // that module's maintainer, named in bold. Its ✕ closes it for good (a file, as some managers wipe browser storage).
   function canaryNote(devs, ackFile, ackName, onClosed) {
     const close = async () => {
       const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(ackFile), ackName, '[ -f ' + q(ackFile) + ' ]');
       if (!w.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: w.err })); return; }
       onClosed(); render();
     };
+    // devs: [module, handle] pairs -> "the PIF Inject maintainer (KOWX712)", in bold
+    const who = devs.map((d) => t('pif.ch.dev', { module: d[0], handle: d[1] }));
     const names = [];
-    devs.forEach((d, i) => { if (i) names.push(t('pif.ch.or')); names.push(h('b', {}, d)); });
+    who.forEach((w, i) => { if (i) names.push(t('pif.ch.or')); names.push(h('b', {}, w)); });
     const MARK = '\u0000';
     const parts = t('pif.ch.warn', { dev: MARK }).split(MARK);
-    const rest = parts.length === 2 ? [parts[0], ...names, parts[1]] : [t('pif.ch.warn', { dev: devs.join(t('pif.ch.or')) })];
+    const rest = parts.length === 2 ? [parts[0], ...names, parts[1]] : [t('pif.ch.warn', { dev: who.join(t('pif.ch.or')) })];
     return h('div', { class: 'note warn pif-warn', role: 'note' },
       h('button', { type: 'button', class: 'pif-warn-x', 'aria-label': t('btn.close'), onclick: close }, '✕'),
       h('b', {}, t('pif.ch.unmod')), ' ', ...rest);
@@ -1504,7 +1506,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // The maintainers of the providers installed here (both when none of them has a Canary)
   function pifCanaryNote(mods) {
     let devs = [];
-    (mods || []).forEach((m) => { const d = PIF_DEV[m.variant]; if (d && devs.indexOf(d) < 0) devs.push(d); });
+    (mods || []).forEach((m) => { const d = PIF_DEV[m.variant]; if (d && devs.indexOf(d) < 0) devs.push(d); });   // same array object per variant
     if (!devs.length) devs = [PIF_DEV.inject, PIF_DEV.fork];
     return canaryNote(devs, PIF_ACK, 'pif_canary_ack', () => { state.pifAck = true; });
   }
