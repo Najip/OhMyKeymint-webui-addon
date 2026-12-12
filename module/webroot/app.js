@@ -3532,12 +3532,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (state.crl === undefined) needCrl = true;   // repo could not confirm and the CRL has not been tried yet
         }
       }
-      let txt, cls;
-      if (rev === 'revoked') { txt = t('keybox.heroRevoked'); cls = 'bad'; }
-      else if (info.verdict === 'valid') { txt = (rev === 'valid' ? t('keybox.heroValidClean') : t('keybox.heroValid')) + ' · ' + t('keybox.heroExpires', { date: fmtDayLocal(info.until) }); cls = 'ok'; }
-      else if (info.verdict === 'expired') { txt = t('keybox.heroExpired', { date: fmtDayLocal(info.until) }); cls = 'bad'; }
-      else { txt = t('keybox.inUseInvalid'); cls = 'bad'; }
-      el.appendChild(h('div', { class: 'hero-kb-stat ' + cls }, txt));
+      // The pill above already states Valid-until / Expired with the date, so add only the revocation result (and nothing
+      // while it is still unknown), to avoid showing the same status twice.
+      if (rev === 'revoked') el.appendChild(h('div', { class: 'hero-kb-stat bad' }, t('keybox.heroRevoked')));
+      else if (rev === 'valid') el.appendChild(h('div', { class: 'hero-kb-stat ok' }, t('keybox.heroNotRevoked')));
     });
     // Fallback only: fetch Google's revocation list when the repo could not confirm a valid keybox, then repaint.
     if (needCrl && state.crl === undefined) kbCrl().then(() => heroKbFill(document.getElementById('heroKb')));
