@@ -3899,31 +3899,112 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         '[ -n "$v" ] || v=$(getprop ro.product.manufacturer 2>/dev/null); printf %s "$v"');
       return ((r && r.out) || '').trim();
     }
-    // "From Repo" as a plain dropdown, like the update-channel picker: pick the manufacturer to match — defaulting to this
-    // phone's, but changeable so a wrong guess never traps you — then Open repository. Keybox-first: a keybox that matches
-    // the phone needs no spoofing; pick "All manufacturers" to browse everything and let RKP spoof the one you take (the
-    // fallback). The listing, numbering and green/red status are on kowx712's page, opened in-frame.
+    // "From Repo": pick the manufacturer to match (defaults to this phone's, changeable), then pick one of the matching
+    // keyboxes the repository lists for it and import it in place. Keybox-first: a keybox that matches the phone needs no
+    // spoofing; pick "All manufacturers" for the full list and let RKP spoof the one you take (the fallback). Matched
+    // keyboxes come from kowx712's repo (?search=<mfr>) over the root shell (no CORS) and are cached per manufacturer.
     const KB_MFRS = ['Samsung', 'Google', 'Xiaomi', 'Redmi', 'POCO', 'OnePlus', 'Oppo', 'realme', 'vivo', 'Motorola', 'Nothing', 'HONOR', 'HUAWEI', 'Sony', 'ASUS', 'Lenovo', 'Nokia'];
+    const REPO_API = REPO_KB_URL + '/api/keyboxes';
+    // A keybox worth offering: valid (not revoked/expired) and RKP-provisioned — the repo's strong/device ones.
+    const kbUsable = (it) => !!(it && it.status === 'valid' && it.is_rkp);
+    // Fetch a keybox-list URL via the page's own fetch, then the root shell (the API sends no CORS headers, so in-page
+    // fetch usually fails and the shell curl carries it).
+    async function kbRepoFetch(url) {
+      let txt = '';
+      try { const r = await fetch(url, { cache: 'no-store' }); if (r.ok) txt = await r.text(); } catch (e) { /* no CORS: use the shell */ }
+      if (!txt) { const r = await sh('curl -fsSL --connect-timeout 10 ' + q(url)); if (r.ok) txt = r.out; }
+      let data; try { data = JSON.parse(txt); } catch (e) { throw new Error(t('keybox.repoListErr')); }
+      return (data && Array.isArray(data.keyboxes)) ? data.keyboxes : [];
+    }
+    // Valid keyboxes matching one manufacturer.
+    async function kbRepoMatch(mfr) {
+      return (await kbRepoFetch(REPO_API + '?per_page=50&status=valid&search=' + encodeURIComponent(mfr))).filter(kbUsable);
+    }
+    // Valid keyboxes across the known brands, each tagged with the brand whose search returned it (the list API has no
+    // manufacturer field, so one search per brand is how the brand is known). One root shell, one curl per brand.
+    async function kbRepoAll() {
+      const r = await sh('for m in ' + KB_MFRS.join(' ') + '; do echo "@@M=$m"; curl -fsSL --connect-timeout 10 "' + REPO_API + '?per_page=50&status=valid&search=$m"; echo; done');
+      const byId = {};
+      String((r && r.out) || '').split('@@M=').forEach((chunk) => {
+        const nl = chunk.indexOf('\n'); if (nl < 0) return;
+        const brand = chunk.slice(0, nl).trim(); if (!brand) return;
+        let data; try { data = JSON.parse(chunk.slice(nl + 1)); } catch (e) { return; }
+        (data.keyboxes || []).forEach((it) => { if (kbUsable(it) && !byId[it.id]) { it._brand = brand; byId[it.id] = it; } });
+      });
+      return Object.keys(byId).map((k) => byId[k]).sort((a, b) => Number(b.id) - Number(a.id));
+    }
+    // Download one keybox by id (one-time-token flow). Returns its XML, or '' when the repo hands back a human check or an
+    // error instead — the caller then opens the page so the check is solved there.
+    async function kbRepoGet(id) {
+      let url = '';
+      const p = await sh('curl -fsSL --connect-timeout 15 -X POST ' + q(REPO_API + '/' + encodeURIComponent(id) + '/download') + ' -H "Accept: application/json"');
+      if (p.ok && p.out) { try { const j = JSON.parse(p.out); url = j.url || j.download_url || ''; } catch (e) { /* not JSON: a check page */ } }
+      if (!url) return '';
+      if (!/^https?:\/\//.test(url)) url = REPO_KB_URL + url;
+      const g = await sh('curl -fsSL --connect-timeout 25 ' + q(url));
+      return (g.ok && g.out) ? g.out : '';
+    }
     function repoDropdown(slot, go) {
       const ic = h('span', { class: 'imp-ic', 'aria-hidden': 'true' }); ic.innerHTML = IMP_ICON.repo;
-      const sel = h('select', { 'aria-label': t('keybox.repoMatchLabel') });
-      const fill = (mfr) => {
-        const list = [];
-        if (mfr) list.push(mfr);
+      const mfrSel = h('select', { 'aria-label': t('keybox.repoMatchLabel') });
+      const kbSel = h('select', { 'aria-label': t('keybox.impRepo') });
+      const importBtn = h('button', { class: 'btn small primary', onclick: go(doImport) }, t('keybox.urlGo'));
+      const refreshBtn = h('button', { class: 'btn small', 'aria-label': t('keybox.repoRefresh'), onclick: () => load(true) }, '↻');
+      state.repoKb = state.repoKb || {};
+      let items = null, loading = true;
+      const fillMfr = (mfr) => {
+        const list = []; if (mfr) list.push(mfr);
         KB_MFRS.forEach((m) => { if (!list.some((x) => x.toLowerCase() === m.toLowerCase())) list.push(m); });
-        sel.textContent = '';
-        list.forEach((m) => sel.appendChild(h('option', { value: m }, m)));
-        sel.appendChild(h('option', { value: '__all' }, t('keybox.repoAll')));
-        sel.value = mfr || list[0];
+        mfrSel.textContent = '';
+        list.forEach((m) => mfrSel.appendChild(h('option', { value: m }, m)));
+        mfrSel.appendChild(h('option', { value: '__all' }, t('keybox.repoAll')));
+        mfrSel.value = mfr || list[0];
       };
-      fill('');
-      realMfr().then((m) => { if (m) fill(m); });
-      const openBtn = h('button', { class: 'btn small primary', onclick: go(() => openRepo(slot, sel.value === '__all' ? null : sel.value)) }, t('keybox.repoOpen'));
+      const optText = (it) => '🟢 TAKR ' + it.id + ' · ' + String(it.key_format || '').toUpperCase() +
+        (it.nearest_expiry ? ' · ' + t('keybox.repoExp', { date: String(it.nearest_expiry).slice(0, 10) }) : '') +
+        (it._brand ? ' (' + it._brand + ')' : '');
+      const renderKb = () => {
+        kbSel.textContent = '';
+        if (loading) { kbSel.appendChild(h('option', { value: '' }, t('keybox.repoLoading'))); kbSel.disabled = true; importBtn.disabled = true; refreshBtn.disabled = true; return; }
+        refreshBtn.disabled = false;
+        if (!items || !items.length) { kbSel.appendChild(h('option', { value: '' }, t('keybox.repoNone'))); kbSel.disabled = true; importBtn.disabled = true; return; }
+        kbSel.disabled = false; importBtn.disabled = false;
+        items.forEach((it) => kbSel.appendChild(h('option', { value: String(it.id) }, optText(it))));
+      };
+      async function load(force) {
+        const mfr = mfrSel.value === '__all' ? '' : mfrSel.value;
+        const key = (mfr || '__all').toLowerCase();
+        if (!force && state.repoKb[key]) { items = state.repoKb[key]; loading = false; renderKb(); return; }
+        loading = true; renderKb();
+        try {
+          if (!mfr) { items = await kbRepoAll(); }
+          else {
+            items = await kbRepoMatch(mfr);
+            if (!items.length) { items = (!force && state.repoKb.__all) ? state.repoKb.__all : await kbRepoAll(); state.repoKb.__all = items; }
+          }
+          state.repoKb[key] = items;
+        } catch (e) { items = []; toastErr('KBX-06', (e && e.message) || t('keybox.repoListErr')); }
+        loading = false; renderKb();
+      }
+      async function doImport() {
+        const id = kbSel.value;
+        if (!id) return;
+        importBtn.disabled = true; toast(t('keybox.fetching'));
+        let xml = '';
+        try { xml = await kbRepoGet(id); } catch (e) { xml = ''; }
+        importBtn.disabled = false;
+        if (xml && /<AndroidAttestation[\s>]/.test(xml)) await importTo(slot, xml, 'repo-' + id);
+        else { toast(t('keybox.repoViaPage'), true); openRepo(slot, mfrSel.value === '__all' ? null : mfrSel.value); }
+      }
+      mfrSel.addEventListener('change', () => load(false));
+      fillMfr(''); renderKb();
+      realMfr().then((m) => { fillMfr(m || ''); load(false); });
       const credit = h('a', { class: 'kb-repo-credit dim', href: REPO_KB_URL, onclick: (e) => { e.preventDefault(); openExternal(REPO_KB_URL); } }, t('keybox.repoCredit') + ' ↗');
       return h('div', { class: 'kb-repo' },
         h('div', { class: 'kb-repo-head' }, ic, h('span', { class: 'kb-repo-lbl' }, t('keybox.impRepo')), h('span', { class: 'imp-note' }, t('keybox.impRecommended'))),
         h('div', { class: 'kb-repo-sel-lbl dim small-label' }, t('keybox.repoMatchLabel')),
-        h('div', { class: 'kb-repo-row' }, sel, openBtn),
+        h('div', { class: 'kb-repo-row' }, mfrSel, refreshBtn),
+        h('div', { class: 'kb-repo-row' }, kbSel, importBtn),
         h('p', { class: 'note' }, t('keybox.repoFallback')),
         credit);
     }

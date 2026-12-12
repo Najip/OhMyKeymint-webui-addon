@@ -166,7 +166,7 @@ textarea.mono { font-size: 12.5px; }
 .kb-repo-head { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
 .kb-repo-head .imp-ic svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .kb-repo-sel-lbl { margin-bottom: 4px; }
-.kb-repo-row { display: flex; gap: 8px; align-items: center; }
+.kb-repo-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .kb-repo-row select { flex: 1; min-width: 0; }
 .kb-repo-credit { display: inline-block; margin-top: 8px; font-size: 12px; }
 .addrow { display: flex; gap: 8px; margin: 8px 0; }
