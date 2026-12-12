@@ -3988,31 +3988,52 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         (it._brand ? ' (' + it._brand + ')' : '');
       const inUseHash = () => (slot === 'tee' ? lib.teeHash : lib.sbHash);
       const renderHead = () => { headEl.textContent = detMfr ? t('keybox.repoListLabel', { mfr: detMfr }) : t('keybox.repoListLabelAny'); };
-      // Match a listed keybox to one in the library, so a row can show "in use" or "saved": exact when it was saved as
-      // repo-<id>, otherwise by its soonest cert expiry (info.until), which is what the repo lists as nearest_expiry.
       // Match a repo-listed keybox to one in the library so a row can show "saved" / "in use". The repo list carries no
-      // serial, so beyond an exact repo-<id> name we fingerprint on what it does expose - soonest expiry, the RKP flag
-      // and the certificate count. That also catches a repo keybox the user downloaded in a browser and added by the
-      // file picker (named whatever the file was). A keybox matching none of this - a genuinely hand-made one - is left
-      // alone, never ticked.
-      const sameKb = (x, it) => {
-        const info = x.info; if (!info) return false;
+      // serial, so beyond an exact repo-<id> name we fingerprint on what it does expose - soonest expiry (info.until),
+      // the RKP flag and the certificate count. That also catches a repo keybox the user downloaded in a browser and
+      // added by the file picker (named whatever the file was). A keybox matching none of this - a genuinely hand-made
+      // one - is left alone, never ticked.
+      const sameKbInfo = (it, info) => {
+        if (!info) return false;
         if (!info.until || String(it.nearest_expiry || '').slice(0, 10) !== new Date(info.until).toISOString().slice(0, 10)) return false;
         if (!!it.is_rkp !== !!info.rkp) return false;
         if (it.cert_count != null && Number(it.cert_count) !== (info.keys || []).reduce((s, k) => s + (k.certs || 0), 0)) return false;
         return true;
       };
-      const libFor = (it) => (lib[slot] || []).find((x) => {
+      // Does repo row `it` correspond to library item `x`? A repo-<id> name is decisive (and only matches that id);
+      // otherwise fall back to the content fingerprint.
+      const matchKb = (it, x) => {
         const m = /^repo-(\d+)(?:\.xml)?$/.exec(x.name || '');
-        if (m && String(it.id) === m[1]) return true;   // saved as repo-<id>: an exact, certain match
-        return sameKb(x, it);
-      });
+        if (m) return String(it.id) === m[1];
+        return sameKbInfo(it, x.info);
+      };
+      // Developer log (only while the debug switch is on): one line per load saying why each row did or did not get a
+      // tick, so edge cases - twins that share an expiry, a keybox applied from outside, a file-picker import - are
+      // visible in the exported log.
+      const dbgRepo = (msg) => { try { shBg('sh ' + q(DBG_SH) + ' log keybox-match ' + q(String(msg)) + ' >/dev/null 2>&1; true'); } catch (e) { /* best effort */ } };
+      const fpOf = (info) => info ? (new Date(info.until).toISOString().slice(0, 10) + '/c' + (info.keys || []).reduce((s, k) => s + (k.certs || 0), 0) + (info.rkp ? '/rkp' : '')) : 'none';
+      const logMatch = () => {
+        if (!items || !items.length) return;
+        const u = (lib[slot] || []).find((x) => x.hash && x.hash === inUseHash());
+        const kbu = (state.kbUse && state.kbUse[slot]) || null;
+        const rows = items.slice(0, 12).map((it) => {
+          const used = u ? matchKb(it, u) : (kbu && sameKbInfo(it, kbu));
+          const saved = !used && (lib[slot] || []).some((x) => matchKb(it, x));
+          return it.id + '(' + String(it.nearest_expiry || '').slice(0, 10) + '/c' + (it.cert_count == null ? '?' : it.cert_count) + (it.is_rkp ? '/rkp' : '') + ')' + (used ? ':used' : (saved ? ':saved' : ''));
+        }).join(' ');
+        const libLine = (lib[slot] || []).map((x) => (x.name || '?') + '#' + String(x.hash || '').slice(0, 6) + '/' + fpOf(x.info)).join(' ');
+        dbgRepo(slot + ' inUseHash=' + String(inUseHash() || '').slice(0, 6) + ' inUse=' + (u ? u.name + '#' + String(u.hash).slice(0, 6) : (kbu ? 'extFile/' + fpOf(kbu) : 'none')) + ' | rows: ' + rows + ' | lib: ' + libLine);
+      };
       // A reference row (not tappable - the repository opens only from the button below). Ticks the in-use keybox, and
       // marks a dim check on ones already in the library.
       const rowEl = (it) => {
-        const mine = libFor(it);
-        const used = !!(mine && mine.hash && mine.hash === inUseHash());
-        const saved = !!mine && !used;
+        // The keybox actually applied is the library item whose file matches it byte for byte (apply copies verbatim);
+        // if it was applied from outside OMK and is not in the library, fall back to the inspected in-use file so a row
+        // can still be ticked "in use". "saved" marks any other repo keybox we also hold in the library.
+        const u = (lib[slot] || []).find((x) => x.hash && x.hash === inUseHash());
+        const uInfo = u ? u.info : ((state.kbUse && state.kbUse[slot]) || null);
+        const used = !!(u ? matchKb(it, u) : (uInfo && sameKbInfo(it, uInfo)));
+        const saved = !used && (lib[slot] || []).some((x) => matchKb(it, x));
         const right = used ? h('span', { class: 'kb-repo-used' }, '✓ ' + t('keybox.repoUsedLabel'))
           : (saved ? h('span', { class: 'kb-repo-saved dim' }, '✓ ' + t('keybox.repoSaved')) : null);
         return h('div', { class: 'kb-repo-item' + (used ? ' used' : (saved ? ' saved' : '')),
@@ -4067,7 +4088,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           else { items = (!force && state.repoKb.__all) ? state.repoKb.__all : await kbRepoAll(); state.repoKb.__all = items; noMatch = true; }
         } catch (e) { items = []; noMatch = false; toastErr('KBX-06', (e && e.message) || t('keybox.repoListErr')); }
         loading = false; renderRows(); renderNote(); refreshStatus();
-        libReady.then(() => renderRows());   // repaint the saved / in-use ticks once the library is known (no manual refresh)
+        libReady.then(() => { renderRows(); logMatch(); });   // repaint the saved / in-use ticks once the library is known (no manual refresh)
       }
       renderHead(); renderRows();
       realMfr().then((m) => { detMfr = (m || '').trim(); renderHead(); load(false); });
