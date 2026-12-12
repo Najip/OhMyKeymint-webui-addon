@@ -2632,6 +2632,25 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'card-title', style: 'margin:0' }, t('hc.title')), s.pill(), h('span', { class: 'hc-go', 'aria-hidden': 'true' }, '›'));
   }
   // Main keeps the OMK status card; the OMK tab holds its updates and the restart buttons.
+  // OMK tab status: the same facts as the Main hero, as plain rows with pills (laid out like the Play Integrity card).
+  function omkStatusCard() {
+    const o = state.omk || {};
+    const st = o.status || 'error';
+    const kind = { active: 'ok', restart: 'info', inactive: 'info', missing: 'warn', error: 'bad' }[st] || 'info';
+    const pend = st === 'restart';
+    const row = (name, sub, cls, text) => h('div', { class: 'rec-row', style: 'padding:6px 0' },
+      h('div', { class: 'rec-text' }, h('div', { style: 'font-weight:600' }, name), sub ? h('small', {}, sub) : null),
+      h('span', { class: 'pill ' + cls }, text));
+    const rows = [row('Oh My Keymint', [o.version, o.author].filter(Boolean).join(' · '), kind, (OMK_EMOJI[st] || OMK_EMOJI.error) + ' ' + t('omk.st.' + st))];
+    if (st !== 'missing') {
+      rows.push(pend ? row(t('omk.row.daemon'), '', 'info', '🔄 ' + t('omk.pending'))
+        : row(t('omk.row.daemon'), '', o.running ? 'ok' : 'bad', o.running ? '✅ ' + t('omk.yes') : '❌ ' + t('omk.no')));
+      rows.push(pend ? row(t('omk.row.config'), '', 'info', '🔄 ' + t('omk.pending'))
+        : row(t('omk.row.config'), '', state.cfgOk ? 'ok' : 'bad', state.cfgOk ? '✅ ' + t('omk.yes') : '❌ ' + t('omk.no')));
+    }
+    return h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('omk.statusTitle')), ...rows,
+      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: async () => { state.kbUse = undefined; await loadAll(); await refreshManagerStatus(); render(); toast(t('omk.refreshed')); } }, t('omk.refresh'))));
+  }
   function omkRestartCard() {
     return h('div', { class: 'card' },
       h('div', { class: 'card-title' }, t('tools.restart')),
@@ -2647,7 +2666,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const st = state.omk && state.omk.status;
     const live = st && st !== 'missing' && st !== 'restart';
     const present = st && st !== 'missing';
-    return h('div', {},
+    return h('div', {}, omkStatusCard(),
       present ? omkUpdateCard() : h('div', { class: 'card' }, h('p', { class: 'note' }, t('omk.tabMissing')),
         h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => goTab('main') }, t('omk.toMain')))),
       live ? omkRestartCard() : null);
