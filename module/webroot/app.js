@@ -3992,6 +3992,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         let v = null; try { v = await rkpVerdict(); } catch (e) { v = null; }
         if (!v || !v.isRkp) { statusEl.hidden = true; return; }
         statusEl.hidden = false;
+        statusEl.classList.toggle('ok', v.matched);
         statusEl.classList.toggle('warn', !v.matched);
         statusEl.textContent = v.matched ? t('keybox.repoInUseMatch', { mfr: v.realMfr || '?' })
           : t('keybox.repoInUseSpoof', { kb: v.kbMfr || '?', mfr: v.realMfr || '?' });

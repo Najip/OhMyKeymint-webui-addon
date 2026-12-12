@@ -178,6 +178,7 @@ textarea.mono { font-size: 12.5px; }
 .kb-repo-saved { flex: none; font-size: 11px; }
 .kb-repo-more { align-self: flex-start; }
 .kb-repo-status { margin: 8px 0 0; }
+.kb-repo-status.ok { color: var(--ok); font-weight: 600; }
 .kb-repo-status.warn { color: var(--warn); }
 .addrow { display: flex; gap: 8px; margin: 8px 0; }
 .addrow .btn { flex-shrink: 0; }
