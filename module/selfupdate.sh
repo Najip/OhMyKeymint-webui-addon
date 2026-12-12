@@ -12,7 +12,8 @@
 #           not running (UPD_APPLY=reboot, UPD_WHY=boot|stopped|staged|restart). See omk_live.
 #   omk-revert | pif-revert [installed id] | prev omk|pif   go back to the version that the last update replaced (a copy
 #           of its module folder is kept before each update, see keep_prev); prev prints PREV_ID/PREV_VERSION of it.
-#   pif-fetch <url> [sha256] | pif-install [zip] [installed id]   the same for the Play Integrity provider (Play
+#   pif-use <id|-> <ids...>   which installed provider runs (the others are switched off; see pif_use)
+#   pif-fetch <url> [sha256] | pif-install [zip] [installed id] [off]   the same for the Play Integrity provider (Play
 #           Integrity tab): PIF Inject by KOWX712 or Play Integrity Fork by osm0sis, from the maintainer's own releases or
 #           from the daily Canary build of the forks Najip/PlayIntegrityFix and Najip-dev/PlayIntegrityFork.
 #           Applied live (UPD_APPLY=hot: files in place, Play services and the Play Store restarted) unless its Zygisk
@@ -183,7 +184,7 @@ install_zip() {
   z="${1:-$ZIP}"
   is_ours "$z" || { echo "! The file is not $OURS_TXT" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
   [ "$WHAT" = omk ] && { install_omk "$z"; return; }
-  [ "$WHAT" = pif ] && { install_pif "$z" "$2"; return; }
+  [ "$WHAT" = pif ] && { install_pif "$z" "$2" "$3"; return; }
   m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
   : > "$HOME_DIR/auto_update"
@@ -279,10 +280,17 @@ install_pif() {
   _name=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | sed -n 's/^name=//p' | head -n 1)
   echo "- Installing ${_name:-the Play Integrity provider} with ${m%% *}" >> "$PROG"
   keep_prev pif "${2:-$_new}"
+  # a second provider next to a running one (off): only when no module with that id is there yet, else it replaces it
+  _pre=0; [ -f "$ADB/modules/$_new/module.prop" ] && _pre=1
   { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
   rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
   [ "$1" = "$ZIP" ] && rm -f "$ZIP"
   if [ "$rc" -eq 0 ]; then
+    if [ "$3" = off ] && [ -n "$_new" ] && [ "$_pre" = 0 ]; then
+      for _d in "$ADB/modules_update/$_new" "$ADB/modules/$_new"; do [ -d "$_d" ] && : > "$_d/disable"; done
+      echo "- Installed switched off: the provider that runs now stays as it is" >> "$PROG"
+      echo "UPD_APPLY=hot"; echo "UPD_WHY=off"; echo "UPD_RESULT=ok"; return 0
+    fi
     pif_swap "$2" "$_new"
     _why=$(pif_live "${2:-$_new}" "$_new")
     if [ -z "$_why" ]; then
@@ -323,6 +331,22 @@ pif_live() {
   for _p in com.google.android.gms.unstable com.android.vending; do killall "$_p" >/dev/null 2>&1 || pkill -f "$_p" >/dev/null 2>&1; done
   echo "- Restarted Play services (DroidGuard) and the Play Store" >> "$PROG"
   return 0
+}
+# Which provider runs, when two are installed: pif-use <id to switch on, or - for none> <every installed provider id>.
+# The others get the manager's "disable" marker (also inside a staged, not yet booted install, so it is still off after
+# the boot that finishes it). Takes effect at the next boot; pif_check.sh compares with the boot state, so switching back
+# to what was running at boot needs no reboot.
+pif_use() {
+  _keep="$1"; shift
+  for _i in "$@"; do
+    case "$_i" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
+    [ -d "$ADB/modules/$_i" ] || [ -d "$ADB/modules_update/$_i" ] || continue
+    for _d in "$ADB/modules/$_i" "$ADB/modules_update/$_i"; do
+      [ -d "$_d" ] || continue
+      if [ "$_i" = "$_keep" ]; then rm -f "$_d/disable"; else : > "$_d/disable"; fi
+    done
+  done
+  echo "UPD_RESULT=ok"
 }
 # Previous version, for "Revert": before an update replaces it, the installed module folder is copied (as it is, with
 # its permissions) to $HOME_DIR/prev/<kind>/mod, with its id and version in prev/<kind>/info. One copy per kind.
@@ -403,9 +427,10 @@ pif_swap() {
 case "$1" in
   pif-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog pif-update "fetch -> $r" ;;
   pif-revert)  r=$(revert pif "$2"); echo "$r"; dlog pif-update "revert -> $r" ;;
+  pif-use)     shift; r=$(pif_use "$@"); echo "$r"; dlog pif-update "use $* -> $r" ;;
   omk-revert)  r=$(revert omk oh_my_keymint); echo "$r"; dlog omk-update "revert -> $r" ;;
   prev)        prev_info "$2" ;;
-  pif-install) r=$(install_zip "$2" "$3"); echo "$r"; dlog pif-update "install -> $r" ;;
+  pif-install) r=$(install_zip "$2" "$3" "$4"); echo "$r"; dlog pif-update "install -> $r" ;;
   omk-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog omk-update "fetch -> $r" ;;
   omk-install) r=$(install_zip "$2"); echo "$r"; dlog omk-update "install -> $r" ;;
   fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog update "fetch -> $r" ;;

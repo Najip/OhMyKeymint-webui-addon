@@ -163,6 +163,17 @@ printf 'PREV_ID=$(touch %s)\nPREV_VERSION=x\n' "$T/pwned" > "$T/adb/omk_control/
 mv "$T/adb/omk_control/prev/pif/info" "$T/adb/omk_control/prev/pif/info.ok"; mv "$T/adb/omk_control/prev/pif/info.bad" "$T/adb/omk_control/prev/pif/info"
 chk "revert: the kept info is never run" '[ "$(val "$(PATH="$T/bin:$PATH" R pif-revert playintegrityfix)")" = noprev ] && [ ! -f "$T/pwned" ]'
 mv "$T/adb/omk_control/prev/pif/info.ok" "$T/adb/omk_control/prev/pif/info"
+# A second provider next to the running one: installed switched off; then pif-use picks which one runs
+rm -rf "$T/pk"; mkdir -p "$T/pk/zygisk"; printf 'id=playintegrityfork\nname=Play Integrity Fork\nauthor=osm0sis\nversion=v20-Canary\nversionCode=26121200\nupdateJson=https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/update.json\n' > "$T/pk/module.prop"
+echo so > "$T/pk/zygisk/arm64-v8a.so"; (cd "$T/pk" && zip -q -r "$T/fork.zip" .)
+O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/fork.zip" "" off)
+chk "second provider: installed switched off, nothing to reboot for" '[ "$(val "$O")" = ok ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=off" && [ -f "$T/adb/modules_update/playintegrityfork/disable" ] && [ ! -f "$L/disable" ]'
+R pif-use playintegrityfork playintegrityfix playintegrityfork >/dev/null
+chk "pif-use: the chosen one on, the other off (live and staged)" '[ -f "$L/disable" ] && [ ! -f "$T/adb/modules_update/playintegrityfork/disable" ] && [ ! -f "$T/adb/modules/playintegrityfork/disable" ]'
+R pif-use playintegrityfix playintegrityfix playintegrityfork >/dev/null
+chk "pif-use back: as before" '[ ! -f "$L/disable" ] && [ -f "$T/adb/modules_update/playintegrityfork/disable" ]'
+chk "pif-use: odd ids ignored" '[ "$(val "$(R pif-use x "../x" "a;b")")" = ok ] && [ ! -e "$T/adb/x" ]'
+rm -rf "$T/adb/modules_update/playintegrityfork" "$T/adb/modules/playintegrityfork"
 : > "$KILL_LOG"
 O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/live3.zip" playintegrityfix)
 chk "pif live: changed Zygisk code -> reboot, says why" '[ "$(applyof "$O")" = reboot ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=zygisk" && grep -q "Zygisk code changed" "$P"'

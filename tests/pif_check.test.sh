@@ -114,4 +114,16 @@ chk "name fallback finds a future provider" '[ "$(get ZYGISK_NAME)" = "Fancy Zyg
 new; mod "$T/adb/modules" zygisk_lsposed "Zygisk - LSPosed" "1" 1 x ""
 chk "LSPosed alone is not a backend" '[ "$(get ZYGISK_STATE)" = missing ]'
 
+# two providers: the second installed switched off next to the running one
+fork2() { mod "$1" playintegrityfork "Play Integrity Fork" "v20-Canary" 26121200 osm0sis "https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/update.json"; }
+modline() { out | grep "^PIF_MOD=$1|"; }
+new; inject; sh module/pif_check.sh snapshot; fork2 "$T/adb/modules_update"; touch "$T/adb/modules_update/playintegrityfork/disable"
+chk "staged second provider switched off -> inactive, no reboot asked" 'modline playintegrityfork | grep -q "|0|inactive|disabled|26121200|0$" && modline playintegrityfix | grep -q "|1|active||45|1$"'
+# switch: the running one off, the staged one on -> both need a reboot
+touch "$T/adb/modules/playintegrityfix/disable"; rm -f "$T/adb/modules_update/playintegrityfork/disable"
+chk "switched to the other -> restart for both, want flags follow" 'modline playintegrityfix | grep -q "|restart|disabled|45|0$" && modline playintegrityfork | grep -q "|restart|installed|26121200|1$"'
+# switched back before the reboot -> nothing to reboot for
+rm -f "$T/adb/modules/playintegrityfix/disable"; touch "$T/adb/modules_update/playintegrityfork/disable"
+chk "switched back -> as at boot, no restart" '! out | grep -q "|restart|"'
+
 exit $fail

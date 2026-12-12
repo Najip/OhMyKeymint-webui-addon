@@ -9,7 +9,7 @@
 #
 # PIF_STATUS: active | restart | inactive | missing
 # PIF_REASON: installed | updated | enabled | disabled | removed | ""   (why a restart is needed, or "disabled")
-# PIF_MOD lines (one per installed provider): id|name|version|variant|enabled|status|reason|versionCode
+# PIF_MOD lines (one per installed provider): id|name|version|variant|enabled|status|reason|versionCode|want
 # PIF_CONFLICT: ids of the providers when more than one is enabled
 # PIF_VARIANT: inject (PIF Inject, KOWX712) | main (PIF, KOWX712, no inject) | fork (osm0sis) | other
 #   The variant is a guess from the name, author and update link in module.prop; the name and version are shown as they are.
@@ -96,6 +96,9 @@ eval_module() {
   bl=""; [ "$have_snap" = 1 ] && bl=$(grep "^$m|" "$SNAP" | head -n 1)
   b_vc=$(echo "$bl" | cut -d'|' -f2); b_en=$(echo "$bl" | cut -d'|' -f3)
   if [ -f "$MODS/$m/remove" ]; then status="restart"; reason="removed"
+  elif [ -f "$UPD/$m/module.prop" ] && { [ -f "$UPD/$m/disable" ] || [ -f "$MODS/$m/disable" ]; } && [ "$b_en" != 1 ]; then
+    # installed (or updated) switched off, and it was not running at boot: nothing changes at the next boot
+    status="inactive"; reason="disabled"
   elif [ -f "$UPD/$m/module.prop" ]; then
     status="restart"; if [ -f "$MODS/$m/module.prop" ]; then reason="updated"; else reason="installed"; fi
   elif [ "$have_snap" = 1 ] && [ "$en" = 1 ] && [ -z "$bl" ]; then status="restart"; reason="installed"
@@ -107,14 +110,16 @@ eval_module() {
 }
 
 # One PIF_MOD line per installed provider, so several can be installed and the enabled one is visible.
-# PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason|versionCode
+# PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason|versionCode|on after the next boot(0/1)
 #   (versionCode last, so readers of the first seven fields are not affected; the Canary updates compare it)
 clean() { printf '%s' "$1" | tr '|' '/'; }
 mods_out=""; conflict=""; n=0
 for m in $PIF_IDS; do
   eval_module "$m"
+  # switched on from the next boot: no disable marker (live or staged) and not being removed
+  want=1; { [ -f "$MODS/$m/disable" ] || [ -f "$UPD/$m/disable" ] || [ -f "$MODS/$m/remove" ]; } && want=0
   mods_out="$mods_out
-PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason|$(clean "$vcode")"
+PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason|$(clean "$vcode")|$want"
   if [ "$en" = 1 ]; then n=$((n+1)); conflict="$conflict $m"; fi
 done
 [ "$n" -lt 2 ] && conflict=""

@@ -61,7 +61,6 @@
   const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
-  const PIF_RELEASES = { kow: 'https://github.com/KOWX712/PlayIntegrityFix/releases', fork: 'https://github.com/osm0sis/PlayIntegrityFork/releases' };
   // GitHub repos of the providers, for the public releases API (no login). inject and main are both KOWX712's PIF repo.
   const PIF_REPO = { inject: 'KOWX712/PlayIntegrityFix', main: 'KOWX712/PlayIntegrityFix', fork: 'osm0sis/PlayIntegrityFork' };
   // Canary channel of the providers: forks that build the maintainer's newest commit every day and keep it as one rolling
@@ -421,7 +420,7 @@
       const m = kvOf(pf.out);
       const mods = pf.out.split('\n').filter((l) => l.startsWith('PIF_MOD=')).map((l) => {
         const a = l.slice(8).split('|');
-        return { id: a[0], name: a[1] || a[0], version: a[2] || '', variant: a[3] || 'other', on: a[4] === '1', status: a[5] || 'inactive', reason: a[6] || '', code: a[7] || '' };
+        return { id: a[0], name: a[1] || a[0], version: a[2] || '', variant: a[3] || 'other', on: a[4] === '1', status: a[5] || 'inactive', reason: a[6] || '', code: a[7] || '', want: a[8] === undefined ? a[4] === '1' : a[8] === '1' };
       });
       state.pif = { status: m.PIF_STATUS, mods, conflict: m.PIF_CONFLICT || '', zygisk: m.ZYGISK_STATE === 'found' ? { name: m.ZYGISK_NAME || 'Zygisk', on: m.ZYGISK_ENABLED === '1' } : null };
     }
@@ -1461,13 +1460,23 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('small', {}, t('pif.d.missing'))),
         h('span', { class: 'pill warn' }, EM.missing + ' ' + t('pif.st.missing'))));
     } else {
-      if (p.mods.length > 1) rows.push(h('p', { class: 'note' }, t('pif.multi', { n: p.mods.length })));
+      // several installed: a switch per provider picks the one that runs (the others are switched off)
+      const many = p.mods.length > 1;
+      if (many) rows.push(h('p', { class: 'note' }, t('pif.use.note')));
       p.mods.forEach((m) => {
         const known = ['inject', 'main', 'fork'].includes(m.variant);
+        let sw = null;
+        if (many) {
+          const cb = h('input', { type: 'checkbox', 'aria-label': t('pif.use.aria', { name: known ? t('pif.v.' + m.variant) : m.name }) });
+          cb.checked = pifWantOn(m);
+          cb.addEventListener('change', () => pifUse(cb.checked ? m.id : '-'));
+          sw = h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }));
+        }
         rows.push(h('div', { class: 'rec-row' },
           h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, known ? t('pif.v.' + m.variant) : m.name),
             h('small', {}, [known && m.name !== t('pif.v.' + m.variant) ? m.name : '', m.version].filter(Boolean).join(' · '))),
-          h('span', { class: 'pill ' + (KIND[m.status] || 'warn') }, (EM[m.status] || '⚠️') + ' ' + t('pif.st.' + m.status))));
+          h('span', { style: 'display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex-shrink:0' },
+            h('span', { class: 'pill ' + (KIND[m.status] || 'warn') }, (EM[m.status] || '⚠️') + ' ' + t('pif.st.' + m.status)), sw)));
         if (m.status === 'restart') rows.push(h('p', { class: 'note' }, t('pif.r.' + m.reason)));
         else if (m.status === 'inactive' && p.mods.length === 1) rows.push(h('p', { class: 'note' }, t('pif.d.disabled')));
       });
@@ -1478,10 +1487,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         p.zygisk ? (p.zygisk.on ? '✅ ' + t('pif.zy.on') : '💤 ' + t('pif.zy.off')) : '🟡 ' + t('pif.zy.missing'))));
     const actions = [];
     if (p.mods.some((m) => m.status === 'restart')) actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
-    if (!p.mods.length) {
-      actions.push(h('button', { class: 'btn primary', onclick: () => openExternal(PIF_RELEASES.kow) }, t('pif.get.kow')));
-      actions.push(h('button', { class: 'btn', onclick: () => openExternal(PIF_RELEASES.fork) }, t('pif.get.fork')));
-    }
+    // none installed: the install card on the Play Integrity tab picks one and installs it from here
+    if (!p.mods.length && active !== 'integrity') actions.push(h('button', { class: 'btn primary', onclick: () => goTab('integrity', 'pif-new-card') }, t('pif.new.go')));
     return h('div', { class: 'card keep-active', id: 'pif-card' },
       h('div', { class: 'card-title' }, t('pif.title')),
       h('p', { class: 'note' }, t('pif.desc')),
@@ -1489,6 +1496,19 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.length ? h('div', { class: 'actions' }, ...actions) : null);
   }
 
+  // A provider is switched on (now or after the reboot): not disabled, not being removed
+  const pifWantOn = (m) => !!m.want;
+  // Switch to one provider (id) or none ('-'): the others get the manager's disable marker. Then the card is read again;
+  // pif_check.sh compares with the state at boot, so switching back to what runs now asks for no reboot.
+  async function pifUse(id) {
+    const ids = ((state.pif || {}).mods || []).map((m) => m.id);
+    const r = await sh('sh ' + q(SELFUPD) + ' pif-use ' + q(id) + ' ' + ids.map(q).join(' '));
+    if (!/UPD_RESULT=ok/.test(r.out || '')) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); }
+    await loadPif();
+    const restart = ((state.pif || {}).mods || []).some((m) => m.status === 'restart');
+    toast(t(restart ? 'pif.use.reboot' : 'pif.use.same'));
+    render();
+  }
   // Provider updates, on two channels (dropdown, saved like the Settings channel):
   //   release  the maintainer's own newest release of the installed variant (KOWX712 / osm0sis)
   //   canary   the daily build of the maintainer's newest commit from the Canary forks (PIF_CANARY): unofficial, may break
@@ -1530,9 +1550,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     state.pifUpd[variant] = out;
     render();
   }
-  // Short note when Canary is picked (Play Integrity tab, OMK card): the bold line says the code is the maintainer's own,
-  // unchanged (only the version and update link differ; the release page links the exact commit), so a problem goes to
-  // that module's maintainer, named in bold. Its Dismiss button closes it for good (a file, as some managers wipe browser storage).
   // The Canary notice as text: bold "UNMODIFIED ...", then where to send reports (the maintainers in bold)
   function canaryText(devs) {
     const who = devs.map((d) => t('pif.ch.dev', { module: d[0], handle: d[1] }));
@@ -1569,6 +1586,63 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     ? canaryGate(pifDevs(mods), PIF_ACK, 'pif_canary_ack', state.pifAck, () => { state.pifAck = true; }, () => installSelfUpdate(sl, 'pif'))
     : installSelfUpdate(sl, 'pif'));
   const pifAct = (m, ch, lt) => window.OMKVer.pifAction({ version: m.version, code: m.code }, ch, lt);
+  // No provider installed: pick one (PIF Inject by KOWX712 or Play Integrity Fork by osm0sis) and its channel (Release, or
+  // the daily Canary of the maintainer's code), and install it here with the same downloader, checks and window as an
+  // update. A first install starts at the next reboot (its Zygisk part loads at boot).
+  let pifNewV = '';
+  function pifInstallCard() {
+    const p = state.pif;
+    if (!p) return null;
+    // the providers not installed yet (PIF Inject and Play Integrity Fork can both be installed; one runs at a time)
+    const have = p.mods.map((m) => m.variant);
+    const free = ['inject', 'fork'].filter((x) => !have.includes(x));
+    if (!free.length) return null;
+    if (!free.includes(pifNewV)) pifNewV = free[0];
+    const second = p.mods.length > 0;
+    const ch = pifChannel(), v = pifNewV, u = state.pifUpd[v], lt = u && u[ch];
+    if (!u) setTimeout(() => { if (!state.pifUpd[v]) checkPifUpdate(v); }, 0);
+    const vSel = h('select', { 'aria-label': t('pif.new.which') }, ...free.map((x) => h('option', { value: x }, t('pif.v.' + x))));
+    vSel.value = v;
+    vSel.addEventListener('change', () => { pifNewV = vSel.value; render(); });
+    const cSel = h('select', { 'aria-label': t('upd.channel') }, ...PIF_CHANNELS.map((c) => h('option', { value: c }, t('pif.ch.' + c))));
+    cSel.value = ch;
+    cSel.addEventListener('change', () => { lsSet(PIF_CH_KEY, cSel.value); bg(savePrefs()); render(); });
+    const rows = [], notes = [], acts = [];
+    const done = selfUi.kind === 'pif' && selfUi.variant === v && !selfUi.busy;
+    if (done && selfUi.updated && selfUi.why === 'off') {
+      notes.push(h('p', { class: 'note' }, t('pif.new.doneOff', { name: t('pif.v.' + v) })));
+    } else if (done && selfUi.updated) {
+      notes.push(h('p', { class: 'note' }, t('pif.new.done', { name: t('pif.v.' + v) })));
+      acts.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
+      acts.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
+    } else if (u && u.checking) acts.push(checkingRow());
+    else if (lt && lt.tag) {
+      rows.push(h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('pif.row.' + ch)), h('span', { class: 'info-v' }, lt.tag)));
+      // Play Integrity Fork releases up to v19 use the same module id as PIF Inject: installing it replaces that one
+      const clash = second && v === 'fork' && ch === 'release' && /^v?1?\d(\.|$)/.test(lt.tag) && p.mods.some((m) => m.id === 'playintegrityfix');
+      if (clash) notes.push(h('p', { class: 'note warn' }, t('pif.new.clash')));
+      if (lt.zip) acts.push(confirmBtn(t('pif.new.install'), 'btn primary', () => pifGo(Object.assign({ variant: v, id: clash ? 'playintegrityfix' : '', off: second && !clash }, lt), ch, [{ variant: v }])));
+      else acts.push(h('button', { class: 'btn primary', onclick: () => openExternal(lt.url) }, t('pif.upd.open')));
+      if (lt.body != null) acts.push(h('button', { class: 'btn', onclick: () => openPifLog(v, ch, lt) }, t('log.btn')));
+    } else if (lt && lt.none) notes.push(h('p', { class: 'note' }, t('pif.ch.none.' + ch)));
+    else if (lt && lt.err) {
+      notes.push(h('p', { class: 'note warn' }, t('pif.upd.err')));
+      acts.push(h('button', { class: 'btn', onclick: () => openExternal(lt.url) }, t('pif.upd.open')));
+    }
+    if (done && selfUi.failed) {
+      notes.push(h('p', { class: 'note warn' }, t('prog.failed', { why: selfUi.failed })));
+      acts.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
+    }
+    if (u && !u.checking) acts.push(h('button', { class: 'btn', onclick: () => checkPifUpdate(v) }, t('omk.checkUpdate')));
+    return h('div', { class: 'card keep-active', id: 'pif-new-card' },
+      h('div', { class: 'card-title' }, t(second ? 'pif.new.title2' : 'pif.new.title')),
+      h('p', { class: 'note' }, t(second ? 'pif.new.desc2' : 'pif.new.desc')),
+      h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('pif.new.which')), vSel),
+      h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), cSel),
+      rows.length ? h('div', { class: 'info-list' }, ...rows) : null,
+      ...notes,
+      h('div', { class: 'actions' }, ...acts));
+  }
   function pifUpdateCard() {
     const p = state.pif;
     if (!p || !p.mods.length) return null;
@@ -2408,7 +2482,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       startPoll();
       // the provider's installed id goes along: a change of channel can change it (see pif_swap in selfupdate.sh)
       r = await shBg('sh ' + q(SELFUPD) + ' ' + CMD + (sl.revert ? 'revert' + (kind === 'pif' ? ' ' + q(sl.id || '') : '')
-        : 'install' + (kind === 'pif' ? " '' " + q(sl.id || '') : '')));
+        : 'install' + (kind === 'pif' ? " '' " + q(sl.id || '') + (sl.off ? ' off' : '') : '')));
       res = selfResult(r.out);
       await stopPoll();
       if (res !== 'ok') { fail(res || r.err || '?', r.out); return; }
@@ -4099,7 +4173,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // the built-in engine is off, and it says which installed provider is doing the job instead.
   function tabIntegrity() {
     if (state.loading.pif) return h('div', { class: 'card keep-active' }, checkingRow());
-    return h('div', {}, pifCard(), pifShortcutsCard(), pifUpdateCard(), integrityCheckCard());
+    return h('div', {}, pifCard(), pifInstallCard(), pifShortcutsCard(), pifUpdateCard(), integrityCheckCard());
   }
 
   // ---------- shell ----------
