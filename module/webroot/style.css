@@ -169,6 +169,16 @@ textarea.mono { font-size: 12.5px; }
 .kb-repo-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .kb-repo-row select { flex: 1; min-width: 0; }
 .kb-repo-credit { display: inline-block; margin-top: 8px; font-size: 12px; }
+.kb-repo-hint { margin: 2px 0 8px; }
+.kb-repo-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.kb-repo-item { width: 100%; justify-content: flex-start; text-align: left; gap: 8px; align-items: center; height: auto; }
+.kb-repo-item-tx { flex: 1; min-width: 0; white-space: normal; }
+.kb-repo-tick { flex: none; width: 1em; color: var(--ok); font-weight: 700; }
+.kb-repo-item.used { border-color: var(--ok); color: var(--ok); }
+.kb-repo-saved { flex: none; font-size: 11px; }
+.kb-repo-more { align-self: flex-start; }
+.kb-repo-status { margin: 8px 0 0; }
+.kb-repo-status.warn { color: var(--warn); }
 .addrow { display: flex; gap: 8px; margin: 8px 0; }
 .addrow .btn { flex-shrink: 0; }
 .unsaved { color: var(--warn); font-size: 12px; font-weight: 600; align-self: center; }

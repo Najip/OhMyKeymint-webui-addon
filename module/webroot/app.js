@@ -3933,37 +3933,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       });
       return Object.keys(byId).map((k) => byId[k]).sort((a, b) => Number(b.id) - Number(a.id));
     }
-    // One line into the debug log (only when the user has the log on; never keybox contents, just id/HTTP/length).
-    function kbDbg(msg) { sh('sh ' + q(DBG_SH) + ' log keybox-repo ' + q(msg)); }
-    // Download one keybox by id through the WebView's own fetch — the same path the keybox list uses here, since plain
-    // curl returns nothing on some phones (they ship their own downloader instead). POST mints a one-time token, then
-    // the file is fetched. Kept a "simple" cross-site POST (no extra headers) so there is no CORS preflight. Returns the
-    // XML, or '' when the repo won't release it to a headless request — the caller then finishes through the page.
-    async function kbRepoGet(id) {
-      const dl = REPO_API + '/' + encodeURIComponent(id) + '/download';
-      let code = 0, url = '', perr = '';
-      try {
-        const r = await fetch(dl, { method: 'POST', cache: 'no-store' });
-        code = r.status;
-        const txt = await r.text();
-        try { const j = JSON.parse(txt); url = j.url || j.download_url || ''; } catch (e) { /* not JSON */ }
-      } catch (e) { perr = String((e && e.message) || e); }
-      kbDbg('id=' + id + ' POST http=' + (code || '?') + ' token=' + (url ? 'ok' : 'none') + (perr ? ' err=' + perr : ''));
-      if (!url) return '';
-      if (!/^https?:\/\//.test(url)) url = REPO_KB_URL + url;
-      let xml = '';
-      try { xml = await kbFetch(url); } catch (e) { xml = ''; }
-      kbDbg('id=' + id + ' fileLen=' + (xml ? xml.length : 0));
-      return xml || '';
+    // RKP already decides whether the keybox in use fits this phone (no spoofing) or is being spoofed to look like a
+    // keybox from another maker. Read its live, read-only status; returns null when RKP is absent or gives no answer.
+    async function rkpVerdict() {
+      const p = '/data/adb/modules/' + RKP.id + '/post-fs-data.sh';
+      const r = await shBg('[ -f ' + q(p) + ' ] && sh ' + q(p) + ' --status 2>/dev/null; true');
+      const out = (r && r.out) || '';
+      if (!/^IS_RKP=/m.test(out)) return null;
+      const g = (k) => ((out.match(new RegExp('^' + k + '=(.*)$', 'm')) || [])[1] || '').trim();
+      const kb = g('RKP_MFR'), real = g('REAL_MFR');
+      return { isRkp: g('IS_RKP') === '1', kbMfr: kb, realMfr: real, matched: !!(kb && real && kb.toLowerCase() === real.toLowerCase()) };
     }
-    function repoDropdown(slot, go) {
+    // The repo picker: a reference list of keyboxes that match the chosen manufacturer. Tap one you already have to
+    // re-apply it from the library (no round trip); tap one you don't to open the repo page and grab it there (the repo
+    // only releases a file through its own page). A status line underneath reads RKP's verdict on the keybox in use.
+    function repoList(slot, go) {
       const ic = h('span', { class: 'imp-ic', 'aria-hidden': 'true' }); ic.innerHTML = IMP_ICON.repo;
       const mfrSel = h('select', { 'aria-label': t('keybox.repoMatchLabel') });
-      const kbSel = h('select', { 'aria-label': t('keybox.impRepo') });
-      const importBtn = h('button', { class: 'btn small primary', onclick: go(doImport) }, t('keybox.urlGo'));
       const refreshBtn = h('button', { class: 'btn small', 'aria-label': t('keybox.repoRefresh'), onclick: () => load(true) }, '↻');
+      const listEl = h('div', { class: 'kb-repo-list' });
+      const statusEl = h('p', { class: 'note kb-repo-status', hidden: 'hidden' });
       state.repoKb = state.repoKb || {};
-      let items = null, loading = true;
+      let items = null, loading = true, expanded = false;
+      const SHOWN = 5;
       const fillMfr = (mfr) => {
         const list = []; if (mfr) list.push(mfr);
         KB_MFRS.forEach((m) => { if (!list.some((x) => x.toLowerCase() === m.toLowerCase())) list.push(m); });
@@ -3972,22 +3964,53 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         mfrSel.appendChild(h('option', { value: '__all' }, t('keybox.repoAll')));
         mfrSel.value = mfr || list[0];
       };
-      const optText = (it) => '🟢 TAKR ' + it.id + ' · ' + String(it.key_format || '').toUpperCase() +
+      const rowText = (it) => 'TAKR ' + it.id + ' · ' + String(it.key_format || '').toUpperCase() +
         (it.nearest_expiry ? ' · ' + t('keybox.repoExp', { date: String(it.nearest_expiry).slice(0, 10) }) : '') +
         (it._brand ? ' (' + it._brand + ')' : '');
-      const renderKb = () => {
-        kbSel.textContent = '';
-        if (loading) { kbSel.appendChild(h('option', { value: '' }, t('keybox.repoLoading'))); kbSel.disabled = true; importBtn.disabled = true; refreshBtn.disabled = true; return; }
-        refreshBtn.disabled = false;
-        if (!items || !items.length) { kbSel.appendChild(h('option', { value: '' }, t('keybox.repoNone'))); kbSel.disabled = true; importBtn.disabled = true; return; }
-        kbSel.disabled = false; importBtn.disabled = false;
-        items.forEach((it) => kbSel.appendChild(h('option', { value: String(it.id) }, optText(it))));
+      const savedOf = (id) => (lib[slot] || []).find((x) => x.name === 'repo-' + id + '.xml' || x.name === 'repo-' + id);
+      const inUseHash = () => (slot === 'tee' ? lib.teeHash : lib.sbHash);
+      const rowEl = (it) => {
+        const saved = savedOf(it.id);
+        const used = !!(saved && saved.hash && saved.hash === inUseHash());
+        return h('button', { class: 'btn small kb-repo-item' + (used ? ' used' : ''), type: 'button',
+          'aria-label': rowText(it) + (used ? ' — ' + t('keybox.repoUsedLabel') : ''), onclick: go(() => pick(it)) },
+          h('span', { class: 'kb-repo-tick' + (used ? ' on' : ''), 'aria-hidden': 'true' }, used ? '✓' : ''),
+          h('span', { class: 'kb-repo-item-tx' }, rowText(it)),
+          saved && !used ? h('span', { class: 'kb-repo-saved dim' }, t('keybox.repoSaved')) : null);
       };
+      const renderRows = () => {
+        listEl.textContent = '';
+        if (loading) { listEl.appendChild(h('p', { class: 'note dim' }, t('keybox.repoLoading'))); refreshBtn.disabled = true; return; }
+        refreshBtn.disabled = false;
+        if (!items || !items.length) { listEl.appendChild(h('p', { class: 'note dim' }, t('keybox.repoNone'))); return; }
+        (expanded ? items : items.slice(0, SHOWN)).forEach((it) => listEl.appendChild(rowEl(it)));
+        if (items.length > SHOWN) listEl.appendChild(h('button', { class: 'btn small kb-repo-more', type: 'button',
+          onclick: () => { expanded = !expanded; renderRows(); } },
+          expanded ? t('keybox.repoShowLess') : t('keybox.repoShowMore', { n: items.length - SHOWN })));
+      };
+      async function refreshStatus() {
+        let v = null; try { v = await rkpVerdict(); } catch (e) { v = null; }
+        if (!v || !v.isRkp) { statusEl.hidden = true; return; }
+        statusEl.hidden = false;
+        statusEl.classList.toggle('warn', !v.matched);
+        statusEl.textContent = v.matched ? t('keybox.repoInUseMatch', { mfr: v.realMfr || '?' })
+          : t('keybox.repoInUseSpoof', { kb: v.kbMfr || '?', mfr: v.realMfr || '?' });
+      }
+      async function pick(it) {
+        const saved = savedOf(it.id);
+        if (saved) {
+          if (saved.hash === inUseHash()) toast(t('keybox.repoHave', { name: saved.name }));
+          else await useFor(saved, t('keybox.repoReapplied', { name: saved.name }));
+          renderRows(); refreshStatus(); return;
+        }
+        toast(t('keybox.repoViaPage'));
+        openRepo(slot, mfrSel.value === '__all' ? '' : mfrSel.value, () => { renderRows(); refreshStatus(); });
+      }
       async function load(force) {
         const mfr = mfrSel.value === '__all' ? '' : mfrSel.value;
         const key = (mfr || '__all').toLowerCase();
-        if (!force && state.repoKb[key]) { items = state.repoKb[key]; loading = false; renderKb(); return; }
-        loading = true; renderKb();
+        if (!force && state.repoKb[key]) { items = state.repoKb[key]; loading = false; renderRows(); refreshStatus(); return; }
+        loading = true; renderRows();
         try {
           if (!mfr) { items = await kbRepoAll(); }
           else {
@@ -3996,38 +4019,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           }
           state.repoKb[key] = items;
         } catch (e) { items = []; toastErr('KBX-06', (e && e.message) || t('keybox.repoListErr')); }
-        loading = false; renderKb();
+        loading = false; renderRows(); refreshStatus();
       }
-      async function doImport() {
-        const id = kbSel.value;
-        if (!id) return;
-        // Already in the library (downloaded before)? Re-apply the local copy — no round trip to the repo.
-        const nm = 'repo-' + id;
-        const have = (lib[slot] || []).find((x) => x.name === nm + '.xml' || x.name === nm);
-        if (have) {
-          if (have.hash === (slot === 'tee' ? lib.teeHash : lib.sbHash)) toast(t('keybox.repoHave', { name: have.name }));
-          else await useFor(have, t('keybox.repoReapplied', { name: have.name }));
-          return;
-        }
-        importBtn.disabled = true; toast(t('keybox.fetching'));
-        let xml = '';
-        try { xml = await kbRepoGet(id); } catch (e) { xml = ''; }
-        importBtn.disabled = false;
-        if (xml && /<AndroidAttestation[\s>]/.test(xml)) { await importTo(slot, xml, 'repo-' + id); return; }
-        // The repo wouldn't release the file to a headless request — it only mints the token for its own page (kowx712's
-        // own app embeds it for the same reason). Finish this one through the embedded page, pre-matched to the choice.
-        toast(t('keybox.repoViaPage'));
-        openRepo(slot, mfrSel.value === '__all' ? '' : mfrSel.value);
-      }
-      mfrSel.addEventListener('change', () => load(false));
-      fillMfr(''); renderKb();
+      mfrSel.addEventListener('change', () => { expanded = false; load(false); });
+      fillMfr(''); renderRows();
       realMfr().then((m) => { fillMfr(m || ''); load(false); });
       const credit = h('a', { class: 'kb-repo-credit dim', href: REPO_KB_URL, onclick: (e) => { e.preventDefault(); openExternal(REPO_KB_URL); } }, t('keybox.repoCredit') + ' ↗');
       return h('div', { class: 'kb-repo' },
         h('div', { class: 'kb-repo-head' }, ic, h('span', { class: 'kb-repo-lbl' }, t('keybox.impRepo')), h('span', { class: 'imp-note' }, t('keybox.impRecommended'))),
         h('div', { class: 'kb-repo-sel-lbl dim small-label' }, t('keybox.repoMatchLabel')),
         h('div', { class: 'kb-repo-row' }, mfrSel, refreshBtn),
-        h('div', { class: 'kb-repo-row' }, kbSel, importBtn),
+        h('p', { class: 'note dim kb-repo-hint' }, t('keybox.repoGetHint')),
+        listEl, statusEl,
         h('p', { class: 'note' }, t('keybox.repoFallback')),
         credit);
     }
@@ -4038,7 +4041,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const pick = () => openFilePicker({ onPick: (text, name) => importTo(slot, text, name), fallback: () => fileInput.click() });
       if (slot === 'sb') return h('div', { class: 'import-stack' }, impBtn('file', t('keybox.impFile'), go(pick)), fileInput);
       return h('div', { class: 'import-stack' },
-        repoDropdown(slot, go),
+        repoList(slot, go),
         impBtn('file', t('keybox.impFile'), go(pick)),
         impBtn('aosp', t('keybox.impAosp'), go(async () => {
           let text = '';
@@ -4084,7 +4087,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // mfr (optional): prefill the page's manufacturer search so matches for this device come up first (keybox-first, no
     // spoofing when a match exists). Best-effort — the query is dropped harmlessly if the site ignores it (a standard
     // filter is being requested upstream). The origin is unchanged, so the handshake still matches REPO_KB_URL.
-    function openRepo(slot, mfr) {
+    function openRepo(slot, mfr, onDone) {
       const overlay = h('div', { class: 'repo-overlay' });
       const src = REPO_KB_URL + (mfr ? '/?q=' + encodeURIComponent(mfr) : '');
       const iframe = h('iframe', { class: 'repo-frame', src: src, allow: 'clipboard-read *; clipboard-write *' });
@@ -4099,6 +4102,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           stop();
           toast(t('keybox.fetching'));
           kbFetch(ev.data.url).then((txt) => importTo(slot || 'tee', txt, 'repo-' + new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-')))
+            .then(() => { if (onDone) onDone(); })
             .catch((e) => toastErr('KBX-06', String((e && e.message) || e)));
         }
       }
