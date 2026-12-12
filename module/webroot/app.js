@@ -3217,6 +3217,21 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (!crl || !info || !info.serials || !info.serials.length) return null;
     return info.serials.some((s) => crl[normSerial(s)] === 'REVOKED');
   }
+  // The community repo (kowx712) is the primary revocation source: it only lists keyboxes that are currently valid, and
+  // drops revoked ones, so a keybox found in a cached repo list is not revoked - no Google lookup needed. It has no cert
+  // serial, so we match on what it carries: soonest expiry, the RKP flag and the certificate count.
+  function repoEntryMatches(entry, info) {
+    if (!entry || !info) return false;
+    if (!info.until || String(entry.nearest_expiry || '').slice(0, 10) !== new Date(info.until).toISOString().slice(0, 10)) return false;
+    if (!!entry.is_rkp !== !!info.rkp) return false;
+    if (entry.cert_count != null && Number(entry.cert_count) !== (info.keys || []).reduce((s, k) => s + (k.certs || 0), 0)) return false;
+    return true;
+  }
+  function repoHasValid(info) {
+    const rk = state.repoKb;
+    if (!rk || !info) return false;
+    return Object.keys(rk).some((k) => Array.isArray(rk[k]) && rk[k].some((e) => repoEntryMatches(e, info)));
+  }
 
   // StrongBox keybox notice (Keybox tab, right above the StrongBox section). Only on a phone that has StrongBox.
   // Red until "I understand." is ticked and Dismiss is pressed (remembered in a file); after that it stays as a shorter
@@ -3500,25 +3515,32 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const u = state.kbUse;
     if (!u) return;
     const crl = (state.crl && typeof state.crl === 'object') ? state.crl : null;   // the ready set, or null when unavailable / not yet fetched
-    let anyValid = false;
+    let needCrl = false;
     [['tee', 'hero.kb'], ['sb', 'hero.kbSb']].forEach(([id, key]) => {
       const info = u[id]; if (!info) return;
-      if (info.verdict === 'valid') anyValid = true;
       el.appendChild(h('div', { class: 'hero-kb-line' }, h('span', { class: 'hero-kb-lbl' }, t(key)), verdictPill(info),
         info.rkp ? h('span', { class: 'pill info' }, 'RKP') : null));
-      // A plain status line under the pill: Valid (and "not revoked" once the CRL confirms it) with the expiry date;
-      // red for Revoked, Expired or otherwise not valid.
-      const rev = info.verdict === 'valid' ? kbRevoked(info, crl) : null;
+      // Revocation - repo first, Google as fallback: a keybox the community repo still lists is valid (not revoked), no
+      // Google lookup needed; only when the repo cannot confirm it do we consult Google's CRL. Then a plain status line:
+      // Valid (+ "not revoked" once confirmed) with the expiry date, or red for Revoked / Expired / not valid.
+      let rev = null;
+      if (info.verdict === 'valid') {
+        if (repoHasValid(info)) rev = 'valid';
+        else {
+          const c = kbRevoked(info, crl);
+          rev = c === true ? 'revoked' : (c === false ? 'valid' : null);
+          if (state.crl === undefined) needCrl = true;   // repo could not confirm and the CRL has not been tried yet
+        }
+      }
       let txt, cls;
-      if (info.verdict === 'valid' && rev === true) { txt = t('keybox.heroRevoked'); cls = 'bad'; }
-      else if (info.verdict === 'valid') { txt = (rev === false ? t('keybox.heroValidClean') : t('keybox.heroValid')) + ' · ' + t('keybox.heroExpires', { date: fmtDayLocal(info.until) }); cls = 'ok'; }
+      if (rev === 'revoked') { txt = t('keybox.heroRevoked'); cls = 'bad'; }
+      else if (info.verdict === 'valid') { txt = (rev === 'valid' ? t('keybox.heroValidClean') : t('keybox.heroValid')) + ' · ' + t('keybox.heroExpires', { date: fmtDayLocal(info.until) }); cls = 'ok'; }
       else if (info.verdict === 'expired') { txt = t('keybox.heroExpired', { date: fmtDayLocal(info.until) }); cls = 'bad'; }
       else { txt = t('keybox.inUseInvalid'); cls = 'bad'; }
       el.appendChild(h('div', { class: 'hero-kb-stat ' + cls }, txt));
     });
-    // Fetch Google's revocation list once (only when something valid is worth checking), then repaint so "not revoked"
-    // or "Revoked" can show. If the phone cannot reach it, the line simply stays at "Valid · expires ...".
-    if (anyValid && state.crl === undefined) kbCrl().then(() => heroKbFill(document.getElementById('heroKb')));
+    // Fallback only: fetch Google's revocation list when the repo could not confirm a valid keybox, then repaint.
+    if (needCrl && state.crl === undefined) kbCrl().then(() => heroKbFill(document.getElementById('heroKb')));
   }
   async function loadKbUse() {
     state.kbUse = null;
