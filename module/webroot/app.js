@@ -3998,11 +3998,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       async function refreshStatus() {
         let v = null; try { v = await rkpVerdict(); } catch (e) { v = null; }
         if (!v || !v.isRkp) { statusEl.hidden = true; return; }
+        // The device's true maker is the vendor-partition value (detMfr), which RKP never spoofs. RKP's own REAL_MFR can
+        // read a still-spoofed prop right after a keybox switch, which flipped this line, so match the keybox against detMfr.
+        const dev = detMfr || v.realMfr || '?';
+        const matched = !!(v.kbMfr && dev !== '?' && v.kbMfr.toLowerCase() === dev.toLowerCase());
         statusEl.hidden = false;
-        statusEl.classList.toggle('ok', v.matched);
-        statusEl.classList.toggle('warn', !v.matched);
-        statusEl.textContent = v.matched ? t('keybox.repoInUseMatch', { mfr: v.realMfr || '?' })
-          : t('keybox.repoInUseSpoof', { kb: v.kbMfr || '?', mfr: v.realMfr || '?' });
+        statusEl.classList.toggle('ok', matched);
+        statusEl.classList.toggle('warn', !matched);
+        statusEl.textContent = matched ? t('keybox.repoInUseMatch', { mfr: dev })
+          : t('keybox.repoInUseSpoof', { kb: v.kbMfr || '?', mfr: dev });
       }
       async function pick(it) {
         const saved = savedOf(it.id);
