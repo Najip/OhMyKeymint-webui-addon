@@ -1281,6 +1281,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Oh My Keymint updates, in one card laid out like the Settings updater: channel, installed and latest version, then
   // the update button next to What's new and Check for update, so a found update is always right where it was checked.
+  // "Revert to <version>": puts back the copy of the module that the last update replaced (selfupdate.sh keeps one per
+  // kind); runs in the same update window, applied live or at the next boot like an update. Tap twice.
+  function revertBtn(kind, pv, id) {
+    return confirmBtn(t('rev.btn', { v: pv.version }), 'btn', () => installSelfUpdate({ tag: pv.version, revert: true, id, variant: pv.variant || '' }, kind));
+  }
+  async function loadPrev() {
+    const r = await sh('sh ' + q(SELFUPD) + ' prev omk; echo @@; sh ' + q(SELFUPD) + ' prev pif');
+    const parts = String(r.out || '').split('@@');
+    const one = (x) => { const g = (k) => ((x || '').match(new RegExp('^' + k + '=(.*)$', 'm')) || [])[1] || ''; return g('PREV_VERSION') ? { id: g('PREV_ID'), version: g('PREV_VERSION') } : null; };
+    state.prev = { omk: one(parts[0]), pif: one(parts[1]) };
+  }
+  const omkGo = (l) => (l.channel === 'canary'
+    ? canaryGate([['Oh My Keymint', 'qwq233']], OMK_ACK, 'omk_canary_ack', state.omkAck, () => { state.omkAck = true; }, () => installSelfUpdate(l, 'omk'))
+    : installSelfUpdate(l, 'omk'));
   function omkUpdateCard() {
     const o = state.omk || {}, l = state.latest;
     const rows = [h('div', { class: 'info-row' }, h('span', { class: 'info-k' }, t('upd.installed')), h('span', { class: 'info-v' }, o.version || '?'))];
@@ -1294,22 +1308,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         acts.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
         acts.push(h('button', { class: 'btn', onclick: () => { selfUi.rebootLater = true; render(); } }, t('btn.rebootLater')));
       }
-    } else if (l && l.tag) {
-      if (l.action === 'current') notes.push(h('p', { class: 'note' }, t('pif.upd.current')));
-      else if (l.action === 'ahead') notes.push(h('p', { class: 'note' }, t('pif.upd.canary')));
+    }
+    // the update button stays here after an update too (like the Settings updater): Update / Switch, or Install again
+    if (l && l.tag) {
+      if (!(done && selfUi.updated)) {
+        if (l.action === 'current') notes.push(h('p', { class: 'note' }, t('pif.upd.current')));
+        else if (l.action === 'ahead') notes.push(h('p', { class: 'note' }, t('pif.upd.canary')));
+      }
       if (l.action === 'update' || l.action === 'switch') {
         // a Canary version is long and already shown in the row above: its buttons do not repeat it
         const lbl = l.action === 'switch' ? t('pif.ch.switch.' + l.channel, { tag: l.tag }) : l.channel === 'canary' ? t('pif.ch.updateCanary') : t('omk.updateTo', { tag: l.tag });
-        acts.push(l.zip ? confirmBtn(lbl, 'btn primary', () => installSelfUpdate(l, 'omk')) : h('button', { class: 'btn primary', onclick: () => openExternal(l.url || OMK_RELEASES) }, lbl));
-      }
+        acts.push(l.zip ? confirmBtn(lbl, 'btn primary', () => omkGo(l)) : h('button', { class: 'btn primary', onclick: () => openExternal(l.url || OMK_RELEASES) }, lbl));
+      } else if (l.action === 'current' && l.zip) acts.push(confirmBtn(t('rec.reinstall'), 'btn', () => omkGo(l)));
     } else if (l && l.none) notes.push(h('p', { class: 'note' }, t('pif.ch.none.' + l.channel)));
     else if (l && l.err) notes.push(h('p', { class: 'note warn' }, t('omk.checkFailed')));
     if (done && selfUi.failed) notes.push(h('p', { class: 'note warn' }, t('prog.failed', { why: selfUi.failed })));
     if (done && (selfUi.updated || selfUi.failed)) acts.push(h('button', { class: 'btn', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     if (l && l.tag) acts.push(h('button', { class: 'btn', onclick: () => openOmkLog(l) }, t('log.btn')));
     acts.push(h('button', { class: 'btn', disabled: selfUi.busy ? 'disabled' : null, onclick: () => checkUpdate() }, t('omk.checkUpdate')));
+    const pv = state.prev && state.prev.omk;
+    if (pv && pv.version) acts.push(revertBtn('omk', pv, 'oh_my_keymint'));
     return h('div', { class: 'card', id: 'omk-upd-card' },
       h('div', { class: 'card-title' }, t('omk.ch.label')),
+      updOpts('omkauto', 'omkmain'),
       omkChannelField(),
       h('div', { class: 'info-list' }, ...rows),
       ...notes,
@@ -1327,7 +1348,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     });
     return h('div', {},
       h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
-      ch === 'canary' && !state.omkAck ? canaryNote([['Oh My Keymint', 'qwq233']], OMK_ACK, 'omk_canary_ack', () => { state.omkAck = true; }) : null);
+      null);
   }
 
   // This addon's own update check (Settings). Three channels, all looked up in one press (two GitHub requests, no login):
@@ -1512,30 +1533,41 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Short note when Canary is picked (Play Integrity tab, OMK card): the bold line says the code is the maintainer's own,
   // unchanged (only the version and update link differ; the release page links the exact commit), so a problem goes to
   // that module's maintainer, named in bold. Its Dismiss button closes it for good (a file, as some managers wipe browser storage).
-  function canaryNote(devs, ackFile, ackName, onClosed) {
-    const close = async () => {
-      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(ackFile), ackName, '[ -f ' + q(ackFile) + ' ]');
-      if (!w.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: w.err })); return; }
-      onClosed(); render();
-    };
-    // devs: [module, handle] pairs -> "the PIF Inject maintainer (KOWX712)", in bold
+  // The Canary notice as text: bold "UNMODIFIED ...", then where to send reports (the maintainers in bold)
+  function canaryText(devs) {
     const who = devs.map((d) => t('pif.ch.dev', { module: d[0], handle: d[1] }));
     const names = [];
     who.forEach((w, i) => { if (i) names.push(t('pif.ch.or')); names.push(h('b', {}, w)); });
     const MARK = '\u0000';
     const parts = t('pif.ch.warn', { dev: MARK }).split(MARK);
     const rest = parts.length === 2 ? [parts[0], ...names, parts[1]] : [t('pif.ch.warn', { dev: who.join(t('pif.ch.or')) })];
-    return h('div', { class: 'note warn pif-warn', role: 'note' },
-      h('div', {}, h('b', {}, t('pif.ch.unmod')), ' ', ...rest),
-      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn small', onclick: close }, t('pif.ch.dismiss'))));
+    return h('div', {}, h('b', {}, t('pif.ch.unmod')), ' ', ...rest);
   }
-  // The maintainers of the providers installed here (both when none of them has a Canary)
-  function pifCanaryNote(mods) {
+  // Before the first Canary install: a popup with the notice, once. Continue saves that it was read (ackFile) and goes
+  // on; Cancel does nothing. Afterwards Canary installs go straight on.
+  function canaryGate(devs, ackFile, ackName, acked, setAcked, proceed) {
+    if (acked) { proceed(); return; }
+    logWin.title.textContent = t('pif.ch.popTitle');
+    logWin.note.textContent = '';
+    logWin.body.textContent = '';
+    logWin.body.appendChild(h('div', { class: 'note warn pif-warn' }, canaryText(devs)));
+    logWin.actions.textContent = '';
+    logWin.actions.appendChild(h('button', { class: 'btn', onclick: () => logWinOpen(false) }, t('btn.cancel')));
+    logWin.actions.appendChild(h('button', { class: 'btn primary', onclick: async () => {
+      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(ackFile), ackName, '[ -f ' + q(ackFile) + ' ]');
+      if (!w.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: w.err })); return; }
+      setAcked(); logWinOpen(false); proceed();
+    } }, t('pif.ch.proceed')));
+    logWinOpen(true);
+  }
+  const pifDevs = (mods) => {
     let devs = [];
-    (mods || []).forEach((m) => { const d = PIF_DEV[m.variant]; if (d && devs.indexOf(d) < 0) devs.push(d); });   // same array object per variant
-    if (!devs.length) devs = [PIF_DEV.inject, PIF_DEV.fork];
-    return canaryNote(devs, PIF_ACK, 'pif_canary_ack', () => { state.pifAck = true; });
-  }
+    (mods || []).forEach((m) => { const d = PIF_DEV[m.variant]; if (d && devs.indexOf(d) < 0) devs.push(d); });
+    return devs.length ? devs : [PIF_DEV.inject, PIF_DEV.fork];
+  };
+  const pifGo = (sl, ch, mods) => (ch === 'canary'
+    ? canaryGate(pifDevs(mods), PIF_ACK, 'pif_canary_ack', state.pifAck, () => { state.pifAck = true; }, () => installSelfUpdate(sl, 'pif'))
+    : installSelfUpdate(sl, 'pif'));
   const pifAct = (m, ch, lt) => window.OMKVer.pifAction({ version: m.version, code: m.code }, ch, lt);
   function pifUpdateCard() {
     const p = state.pif;
@@ -1589,13 +1621,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (a === 'update' || a === 'switch') {
             // a Canary version is long and already shown in the row above: its buttons do not repeat it
             const label = a === 'switch' ? t('pif.ch.switch.' + ch, { tag: lt.tag }) : ch === 'canary' ? t('pif.ch.updateCanary') : t('self.update', { tag: lt.tag });
-            if (lt.zip) acts.push(confirmBtn(label, 'btn primary', () => installSelfUpdate(Object.assign({ variant: v, id: m.id }, lt), 'pif')));
+            if (lt.zip) acts.push(confirmBtn(label, 'btn primary', () => pifGo(Object.assign({ variant: v, id: m.id }, lt), ch, mods)));
             else acts.push(h('button', { class: 'btn primary', onclick: () => openExternal(lt.url) }, label));
-          }
+          } else if (a === 'current' && lt.zip) acts.push(confirmBtn(t('rec.reinstall'), 'btn', () => pifGo(Object.assign({ variant: v, id: m.id }, lt), ch, mods)));
           if (lt.body != null) acts.push(h('button', { class: 'btn', onclick: () => openPifLog(v, ch, lt) }, t('log.btn')));
           acts.push(h('button', { class: 'btn', onclick: () => openExternal(lt.url) }, t('pif.upd.open')));
         }
         acts.push(h('button', { class: 'btn', disabled: busy ? 'disabled' : null, onclick: () => checkPifUpdate(v) }, t('omk.checkUpdate')));
+        // Revert: the version the last update of the provider replaced (one kept copy; shown under the provider it
+        // was taken from)
+        const pv = state.prev && state.prev.pif;
+        if (pv && pv.version && (pv.id === m.id || mods.length === 1)) acts.push(revertBtn('pif', Object.assign({ variant: v }, pv), m.id));
       }
       return h('div', { class: 'pif-upd' },
         h('div', { class: 'app-pkg' }, t('pif.v.' + v)),
@@ -1606,8 +1642,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', { class: 'card', id: 'pif-upd-card' },
       h('div', { class: 'card-title' }, t('pif.upd.title')),
       h('p', { class: 'note' }, t('pif.cfg')),
+      updOpts('pifauto', 'pifmain'),
       h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
-      ch === 'canary' && !state.pifAck ? pifCanaryNote(mods) : null,
+      null,
       ...blocks);
   }
 
@@ -2299,7 +2336,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     selfUi.variant = kind === 'pif' ? sl.variant : ''; selfUi.why = ''; selfUi.rebootLater = false;
     selfUi.fresh = kind === 'omk' && fresh === true;   // a first install, not an update: changes only the wording shown
     let cliPrefix = '';
-    progCli(''); progShow(true); progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run', true);
+    progCli(''); progShow(true); progSet(t(sl.revert ? 'rev.running' : 'prog.downloading', { tag: sl.tag }), 0, 'run', true);
     renderUpdWin(); updWinOpen(true);
     await nextFrame();   // draw the window before the first command
     let phase = 'download', t0 = Date.now(), done = false, poller = null;
@@ -2347,7 +2384,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     };
     try {
       let r, res;
-      for (let tryNo = 1; ; tryNo++) {
+      if (sl.revert) res = 'ok';
+      else for (let tryNo = 1; ; tryNo++) {
         // Start from an empty output: the previous update's progress file and zip are still there until the script
         // gets to them, and the first reads would show them.
         await sh('rm -f ' + q(PROG_FILE) + ' ' + q(ZIP) + ' ' + q(ZIP + '.part'));
@@ -2364,11 +2402,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         progSet(t('prog.downloading', { tag: sl.tag }), 0, 'run', true);   // a new try starts from zero (no sliding back)
       }
       if (res !== 'ok') { fail(res || r.err || '?', r.out); if (selfUi.conn) selfUi.retryAt = Date.now() + RETRY_LOCK * 1000; return; }
+      if (sl.revert) await sh('rm -f ' + q(PROG_FILE));
       phase = 'install'; t0 = Date.now();
       progSet(t('prog.installing'), 60, 'run');
       startPoll();
       // the provider's installed id goes along: a change of channel can change it (see pif_swap in selfupdate.sh)
-      r = await shBg('sh ' + q(SELFUPD) + ' ' + CMD + 'install' + (kind === 'pif' ? " '' " + q(sl.id || '') : ''));
+      r = await shBg('sh ' + q(SELFUPD) + ' ' + CMD + (sl.revert ? 'revert' + (kind === 'pif' ? ' ' + q(sl.id || '') : '')
+        : 'install' + (kind === 'pif' ? " '' " + q(sl.id || '') : '')));
       res = selfResult(r.out);
       await stopPoll();
       if (res !== 'ok') { fail(res || r.err || '?', r.out); return; }
@@ -2390,6 +2430,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       done = true; selfUi.busy = false; renderUpdWin();
       if (kind === 'omk' && selfUi.updated) await loadAll();
       if (kind === 'pif' && selfUi.updated) await loadPif();   // the provider now shows "restart: updated"
+      if (kind !== 'self') await loadPrev();                   // what Revert offers now
       render();
     }
   }
@@ -2453,6 +2494,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'card-title' }, t('upd.title')),
       h('div', { class: 'setting-desc' }, t('upd.desc')),
       autoRow,
+      updOpts(null, 'selfmain'),
       h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
       h('div', { class: 'info-list' }, ...rows),
       ...notes,
@@ -2791,14 +2833,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         confirmBtn(t('prompt.update'), 'btn primary', onUpdate),
         h('button', { class: 'btn', onclick: () => putOff(key) }, t('prompt.later')),
         h('button', { class: 'btn link-quiet', onclick: news }, t('prompt.news'))));
-    if (sl && sl.newer && sl.zip && !selfUi.busy && !(selfUi.updated && (selfUi.kind || 'self') === 'self')) {
+    if (flagOn('selfmain') && sl && sl.newer && sl.zip && !selfUi.busy && !(selfUi.updated && (selfUi.kind || 'self') === 'self')) {
       const key = 'self|' + ch + '|' + sl.tag;
       if (!(state.later || []).includes(key)) out.push(card(t('prompt.self', { tag: sl.tag, ch: CH[ch] }), () => installSelfUpdate(sl), () => openSelfLog(sl), key));
     }
     const ol = state.latest;
-    if (ol && ol.newer && ol.zip && !selfUi.busy && !(selfUi.kind === 'omk' && selfUi.updated)) {
+    if (flagOn('omkmain') && ol && ol.newer && ol.zip && !selfUi.busy && !(selfUi.kind === 'omk' && selfUi.updated)) {
       const key = 'omk|' + ol.tag;
-      if (!(state.later || []).includes(key)) out.push(card(t('prompt.omk', { tag: ol.tag }), () => installSelfUpdate(ol, 'omk'), () => openOmkLog(ol), key));
+      if (!(state.later || []).includes(key)) out.push(card(t('prompt.omk', { tag: ol.tag }), () => omkGo(ol), () => openOmkLog(ol), key));
+    }
+    // the Play Integrity provider, on its own channel (only when "Show updates on Main" is on in its updater)
+    const pmods = (state.pif && state.pif.mods) || [];
+    if (flagOn('pifmain') && !selfUi.busy) {
+      const pch = pifChannel();
+      pmods.forEach((m) => {
+        const lt = ((state.pifUpd || {})[m.variant] || {})[pch];
+        if (!lt || !lt.tag || !lt.zip || (selfUi.kind === 'pif' && selfUi.updated && selfUi.variant === m.variant)) return;
+        const a = pifAct(m, pch, lt);
+        if (a !== 'update' && a !== 'switch') return;
+        const key = 'pif|' + m.variant + '|' + lt.tag;
+        if ((state.later || []).includes(key)) return;
+        out.push(card(t('prompt.pif', { name: t('pif.v.' + m.variant), tag: lt.tag }), () => pifGo(Object.assign({ variant: m.variant, id: m.id }, lt), pch, pmods),
+          () => openPifLog(m.variant, pch, lt), key));
+      });
     }
     const c = state.cross;
     if (c) {
@@ -3929,11 +3986,40 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Write all five choices to PREFS (checked by reading it back); a failure only costs the choice on the next opening.
   async function savePrefs() {
     const p = { lang: I.getMode(), theme: document.documentElement.getAttribute('data-theme') || 'system', channel: updChannel(), pifchannel: pifChannel(), omkchannel: omkChannel() };
+    Object.keys(FLAG_DEF).forEach((k) => { p[k] = flagOn(k) ? '1' : '0'; });
     state.prefs = p;
-    const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel + '\npifchannel=' + p.pifchannel + '\nomkchannel=' + p.omkchannel;
+    const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel + '\npifchannel=' + p.pifchannel + '\nomkchannel=' + p.omkchannel +
+      Object.keys(FLAG_DEF).map((k) => '\n' + k + '=' + p[k]).join('');
     const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + "; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(PREFS)),
       'webui_prefs', () => fileIs(PREFS, body));
     if (!r.ok) noteErr('webui_prefs: not saved (' + r.err + '): the choice may be lost when the WebUI is opened again');
+  }
+  // Per-updater choices, kept in webui_prefs: "Show updates on Main" (selfmain, omkmain, pifmain) and "Check for updates
+  // when the WebUI opens" (omkauto, pifauto; this WebUI's own one is the auto_check file). OMK and the providers show on
+  // Main only when switched on.
+  const FLAG_DEF = { selfmain: '1', omkmain: '0', omkauto: '1', pifmain: '0', pifauto: '0' };
+  function flagOn(k) { const v = (state.prefs || {})[k]; return (v === '1' || v === '0' ? v : FLAG_DEF[k]) === '1'; }
+  async function setFlag(k, on) { state.prefs = Object.assign({}, state.prefs || {}, { [k]: on ? '1' : '0' }); render(); await savePrefs(); }
+  // the two switches of an updater card (auto: the check-at-open key, or null where the card has its own)
+  function updOpts(auto, main) {
+    const sw = (k, title, desc) => {
+      const cb = h('input', { type: 'checkbox' });
+      cb.checked = flagOn(k);
+      cb.addEventListener('change', () => {
+        setFlag(k, cb.checked);
+        if (k === 'omkauto' && cb.checked && !state.latest) checkUpdate(true);
+        if (k === 'pifauto' && cb.checked) pifAutoCheck();
+      });
+      return h('div', { class: 'setting-row', style: 'margin-top:10px' },
+        h('div', { class: 'text' }, h('span', { class: 'lbl' }, t(title)), h('small', {}, t(desc))),
+        h('label', { class: 'switch' }, cb, h('span', { class: 'slider' })));
+    };
+    return h('div', {}, auto ? sw(auto, 'upd.auto.title', 'opt.autoDesc') : null, sw(main, 'opt.main', 'opt.mainDesc'));
+  }
+  // check every installed provider at once (both channels each), quietly
+  function pifAutoCheck() {
+    const mods = ((state.pif || {}).mods || []).filter((m) => PIF_REPO[m.variant]);
+    mods.forEach((m) => { if (!(state.pifUpd[m.variant] || {}).release) bg(checkPifUpdate(m.variant)); });
   }
   // At start, after the first data: the file wins over the browser storage (which may have been wiped). A file that does
   // not exist yet is written from what the browser storage holds, so nothing chosen before is lost.
@@ -4095,10 +4181,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     perfMark('first screen drawn', performance.now());
     // The rest loads while the page is already open (spinner at the bottom right), then the page is redrawn once.
     // The manager's module description is refreshed last, it is not needed on screen.
-    bg(loadSlow().then(() => { softRender(); perfMark('everything loaded', performance.now()); }).then(() => statusSoon()));
+    bg(loadSlow().then(() => { softRender(); perfMark('everything loaded', performance.now()); }).then(() => statusSoon())
+      .then(() => { if (flagOn('pifauto')) pifAutoCheck(); }));
     // OMK's own update link (raw file, not the GitHub API): an OMK update the module manager shows also shows here.
-    if (state.omk && state.omk.status !== 'missing') bg(timed('background: OMK update link', checkUpdate(true)));
+    if (state.omk && state.omk.status !== 'missing' && flagOn('omkauto')) bg(timed('background: OMK update link', checkUpdate(true)));
     bg(timed('background: companion module', loadCross()));
+    bg(timed('background: kept versions for Revert', loadPrev().then(() => softRender())));
     bg(timed('background: health check', runHealth()));
     // this WebUI's own updates, only when switched on: the last answer while it is fresh, else GitHub
     if (state.autoCheck) {

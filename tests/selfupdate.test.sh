@@ -149,6 +149,20 @@ chk "pif live: new files in place, staged copy and marker gone" 'grep -q "dex v2
 chk "pif live: user files kept" 'grep -q mine "$L/custom.pif.json"'
 chk "pif live: boot snapshot follows, other lines untouched" 'grep -qx "playintegrityfix|26121209|1" "$T/adb/omk_control/boot_modules.txt" && grep -qx "other|5|1" "$T/adb/omk_control/boot_modules.txt"'
 chk "pif live: DroidGuard and the Play Store restarted" 'grep -qx com.google.android.gms.unstable "$KILL_LOG" && grep -qx com.android.vending "$KILL_LOG"'
+# Revert: the update kept a copy of v1; going back puts it in place live (same Zygisk code), keeps the user's settings
+chk "revert: the update kept the version it replaced" 'R prev pif | grep -qx "PREV_VERSION=v1-Canary" && R prev pif | grep -qx "PREV_ID=playintegrityfix"'
+echo '{"mine":2}' > "$L/custom.pif.json"; : > "$KILL_LOG"
+O=$(PATH="$T/bin:$PATH" R pif-revert playintegrityfix)
+chk "revert: back to v1, live" '[ "$(val "$O")" = ok ] && [ "$(applyof "$O")" = hot ] && grep -q "^version=v1-Canary" "$L/module.prop" && grep -q "dex v1" "$L/classes.dex" && [ ! -d "$T/adb/modules_update/playintegrityfix" ] && [ ! -f "$L/update" ]'
+chk "revert: current settings files kept" 'grep -q "mine\":2" "$L/custom.pif.json"'
+chk "revert: the replaced v2 is kept, so it can be undone" 'R prev pif | grep -qx "PREV_VERSION=v2-Canary"'
+O=$(PATH="$T/bin:$PATH" R pif-revert playintegrityfix)
+chk "revert again: v2 back" 'grep -q "^version=v2-Canary" "$L/module.prop" && R prev pif | grep -qx "PREV_VERSION=v1-Canary"'
+chk "revert: nothing kept -> noprev" '[ "$(val "$(R omk-revert)")" = noprev ] || [ -f "$T/adb/omk_control/prev/omk/info" ]'
+printf 'PREV_ID=$(touch %s)\nPREV_VERSION=x\n' "$T/pwned" > "$T/adb/omk_control/prev/pif/info.bad"
+mv "$T/adb/omk_control/prev/pif/info" "$T/adb/omk_control/prev/pif/info.ok"; mv "$T/adb/omk_control/prev/pif/info.bad" "$T/adb/omk_control/prev/pif/info"
+chk "revert: the kept info is never run" '[ "$(val "$(PATH="$T/bin:$PATH" R pif-revert playintegrityfix)")" = noprev ] && [ ! -f "$T/pwned" ]'
+mv "$T/adb/omk_control/prev/pif/info.ok" "$T/adb/omk_control/prev/pif/info"
 : > "$KILL_LOG"
 O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/live3.zip" playintegrityfix)
 chk "pif live: changed Zygisk code -> reboot, says why" '[ "$(applyof "$O")" = reboot ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=zygisk" && grep -q "Zygisk code changed" "$P"'

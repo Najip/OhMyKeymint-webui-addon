@@ -10,6 +10,8 @@
 #           link checked), from his releases or from the daily Canary build of his code (Najip/OhMyKeymint, "Canary").
 #           Applied live through OMK's own restart (UPD_APPLY=hot) unless a part that only runs at boot changed or it was
 #           not running (UPD_APPLY=reboot, UPD_WHY=boot|stopped|staged|restart). See omk_live.
+#   omk-revert | pif-revert [installed id] | prev omk|pif   go back to the version that the last update replaced (a copy
+#           of its module folder is kept before each update, see keep_prev); prev prints PREV_ID/PREV_VERSION of it.
 #   pif-fetch <url> [sha256] | pif-install [zip] [installed id]   the same for the Play Integrity provider (Play
 #           Integrity tab): PIF Inject by KOWX712 or Play Integrity Fork by osm0sis, from the maintainer's own releases or
 #           from the daily Canary build of the forks Najip/PlayIntegrityFix and Najip-dev/PlayIntegrityFork.
@@ -217,6 +219,7 @@ install_omk() {
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
   rm -f "$HOME_DIR/update.rc"
   echo "- Installing Oh My Keymint with ${m%% *}" >> "$PROG"
+  keep_prev omk oh_my_keymint
   { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
   rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
   [ "$1" = "$ZIP" ] && rm -f "$ZIP"
@@ -275,6 +278,7 @@ install_pif() {
   _new=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | sed -n 's/^id=//p' | head -n 1)
   _name=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | sed -n 's/^name=//p' | head -n 1)
   echo "- Installing ${_name:-the Play Integrity provider} with ${m%% *}" >> "$PROG"
+  keep_prev pif "${2:-$_new}"
   { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
   rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
   [ "$1" = "$ZIP" ] && rm -f "$ZIP"
@@ -320,6 +324,52 @@ pif_live() {
   echo "- Restarted Play services (DroidGuard) and the Play Store" >> "$PROG"
   return 0
 }
+# Previous version, for "Revert": before an update replaces it, the installed module folder is copied (as it is, with
+# its permissions) to $HOME_DIR/prev/<kind>/mod, with its id and version in prev/<kind>/info. One copy per kind.
+keep_prev() {
+  _src="$ADB/modules/$2"; _pd="$HOME_DIR/prev/$1"
+  [ -n "$2" ] && [ -f "$_src/module.prop" ] || return 0
+  rm -rf "$_pd.new"; mkdir -p "$_pd.new" || return 0
+  if cp -af "$_src/." "$_pd.new/mod/" 2>/dev/null || { mkdir -p "$_pd.new/mod" && cp -af "$_src/." "$_pd.new/mod/" 2>/dev/null; }; then
+    rm -f "$_pd.new/mod/update" "$_pd.new/mod/remove" "$_pd.new/mod/disable"
+    _pv=$(sed -n 's/^version=//p' "$_src/module.prop" | tr -d '\r' | head -n 1)
+    _pc=$(sed -n 's/^versionCode=//p' "$_src/module.prop" | tr -d '\r' | head -n 1)
+    printf 'PREV_ID=%s\nPREV_VERSION=%s\nPREV_CODE=%s\nPREV_TIME=%s\n' "$2" "$_pv" "$_pc" "$(date +%s)" > "$_pd.new/info"
+    rm -rf "$_pd"; mv "$_pd.new" "$_pd"
+    echo "- Kept a copy of $_pv for Revert" >> "$PROG"
+  else rm -rf "$_pd.new"; fi
+  return 0
+}
+prev_info() { [ -f "$HOME_DIR/prev/$1/info" ] && [ -f "$HOME_DIR/prev/$1/mod/module.prop" ] && cat "$HOME_DIR/prev/$1/info"; return 0; }
+# Revert: the kept copy is staged the way the manager stages an install (modules_update/<id> and the module's update
+# marker), the version it replaces is kept in its place (so Revert again undoes it), then it is applied live or at the
+# next boot exactly like an update. $1 omk|pif, $2 the installed id.
+revert() {
+  _pd="$HOME_DIR/prev/$1"
+  # read, never sourced: the version text comes from a module.prop
+  PREV_ID=$(sed -n 's/^PREV_ID=//p' "$_pd/info" 2>/dev/null | head -n 1)
+  PREV_VERSION=$(sed -n 's/^PREV_VERSION=//p' "$_pd/info" 2>/dev/null | head -n 1)
+  case "$PREV_ID" in *[!A-Za-z0-9._-]*) PREV_ID="" ;; esac
+  [ -n "$PREV_ID" ] && [ -f "$_pd/mod/module.prop" ] || { echo "UPD_RESULT=noprev"; return 1; }
+  mkdir -p "$HOME_DIR"
+  echo "- Reverting to $PREV_VERSION" > "$PROG"
+  _st="$ADB/modules_update/$PREV_ID"
+  rm -rf "$_st"; mkdir -p "$_st" && cp -af "$_pd/mod/." "$_st/" 2>/dev/null || { rm -rf "$_st"; echo "! Could not stage the kept copy" >> "$PROG"; echo "UPD_RESULT=failed"; return 1; }
+  # settings files kept in a provider's folder (fingerprint and spoof settings) stay as they are now
+  _cur="$ADB/modules/${2:-$PREV_ID}"
+  for _f in custom.app_replace_list.txt custom.pif.json custom.pif.prop skipdelprop skipmatchdevice skippersistprop; do
+    [ "$1" = pif ] && [ -f "$_cur/$_f" ] && cp -af "$_cur/$_f" "$_st/$_f"
+  done
+  [ -d "$ADB/modules/$PREV_ID" ] && : > "$ADB/modules/$PREV_ID/update"
+  _hold="$PREV_ID"; _hver="$PREV_VERSION"
+  keep_prev "$1" "${2:-$PREV_ID}"
+  if [ "$1" = omk ]; then _why=$(omk_live)
+  else pif_swap "${2:-$_hold}" "$_hold"; _why=$(pif_live "${2:-$_hold}" "$_hold"); fi
+  echo "- Reverted to $_hver" >> "$PROG"
+  if [ -z "$_why" ]; then echo "- Done: live now, no reboot needed" >> "$PROG"; echo "UPD_APPLY=hot"
+  else echo "- It starts at the next reboot" >> "$PROG"; echo "UPD_APPLY=reboot"; echo "UPD_WHY=$_why"; fi
+  echo "UPD_RESULT=ok"
+}
 # Same files with the same bytes in both zygisk/ folders (none in either counts as the same).
 same_zygisk() {
   _za="$TMPD/.pifz.a.$$"; _zb="$TMPD/.pifz.b.$$"
@@ -352,6 +402,9 @@ pif_swap() {
 
 case "$1" in
   pif-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog pif-update "fetch -> $r" ;;
+  pif-revert)  r=$(revert pif "$2"); echo "$r"; dlog pif-update "revert -> $r" ;;
+  omk-revert)  r=$(revert omk oh_my_keymint); echo "$r"; dlog omk-update "revert -> $r" ;;
+  prev)        prev_info "$2" ;;
   pif-install) r=$(install_zip "$2" "$3"); echo "$r"; dlog pif-update "install -> $r" ;;
   omk-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog omk-update "fetch -> $r" ;;
   omk-install) r=$(install_zip "$2"); echo "$r"; dlog omk-update "install -> $r" ;;
