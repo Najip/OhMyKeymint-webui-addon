@@ -489,3 +489,10 @@ html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
 /* AOSP keybox tab: short lists that are only as tall as what is in them */
 .app-list.aosp-list { height: auto; min-height: 0; max-height: none; overflow: visible; margin: 8px 0; }
 .app-list.aosp-list:empty { display: none; }
+
+/* Play Integrity provider picker (several installed): one choice, the other provider greyed out */
+.pif-row { padding: 6px 0; }
+.pif-row.dim { opacity: .5; }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.seg-btn { flex: 1 1 0; min-width: 120px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--btn-border); background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.seg-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }

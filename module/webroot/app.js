@@ -420,7 +420,7 @@
       const m = kvOf(pf.out);
       const mods = pf.out.split('\n').filter((l) => l.startsWith('PIF_MOD=')).map((l) => {
         const a = l.slice(8).split('|');
-        return { id: a[0], name: a[1] || a[0], version: a[2] || '', variant: a[3] || 'other', on: a[4] === '1', status: a[5] || 'inactive', reason: a[6] || '', code: a[7] || '', want: a[8] === undefined ? a[4] === '1' : a[8] === '1' };
+        return { id: a[0], name: a[1] || a[0], version: a[2] || '', variant: a[3] || 'other', on: a[4] === '1', status: a[5] || 'inactive', reason: a[6] || '', code: a[7] || '', want: a[8] === undefined ? a[4] === '1' : a[8] === '1', web: a[9] !== '0', act: a[10] !== '0' };
       });
       state.pif = { status: m.PIF_STATUS, mods, conflict: m.PIF_CONFLICT || '', zygisk: m.ZYGISK_STATE === 'found' ? { name: m.ZYGISK_NAME || 'Zygisk', on: m.ZYGISK_ENABLED === '1' } : null };
     }
@@ -1461,30 +1461,36 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('span', { class: 'pill warn' }, EM.missing + ' ' + t('pif.st.missing'))));
     } else {
       // several installed: a switch per provider picks the one that runs (the others are switched off)
+      // Several installed: one row each (the one that will not run greyed out), then one selector for which one runs.
+      // The pill says what runs now; the selector says what runs after the next boot.
       const many = p.mods.length > 1;
-      if (many) rows.push(h('p', { class: 'note' }, t('pif.use.note')));
+      const label = (m) => (['inject', 'main', 'fork'].includes(m.variant) ? t('pif.v.' + m.variant) : m.name);
       p.mods.forEach((m) => {
         const known = ['inject', 'main', 'fork'].includes(m.variant);
-        let sw = null;
-        if (many) {
-          const cb = h('input', { type: 'checkbox', 'aria-label': t('pif.use.aria', { name: known ? t('pif.v.' + m.variant) : m.name }) });
-          cb.checked = pifWantOn(m);
-          cb.addEventListener('change', () => pifUse(cb.checked ? m.id : '-'));
-          sw = h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }));
-        }
-        rows.push(h('div', { class: 'rec-row' },
-          h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, known ? t('pif.v.' + m.variant) : m.name),
+        rows.push(h('div', { class: 'rec-row pif-row' + (many && !m.want ? ' dim' : '') },
+          h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, label(m)),
             h('small', {}, [known && m.name !== t('pif.v.' + m.variant) ? m.name : '', m.version].filter(Boolean).join(' · '))),
-          h('span', { style: 'display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex-shrink:0' },
-            h('span', { class: 'pill ' + (KIND[m.status] || 'warn') }, (EM[m.status] || '⚠️') + ' ' + t('pif.st.' + m.status)), sw)));
-        if (m.status === 'restart') rows.push(h('p', { class: 'note' }, t('pif.r.' + m.reason)));
-        else if (m.status === 'inactive' && p.mods.length === 1) rows.push(h('p', { class: 'note' }, t('pif.d.disabled')));
+          h('span', { class: 'pill ' + (KIND[m.status] || 'warn') }, (EM[m.status] || '⚠️') + ' ' + t('pif.st.' + m.status))));
+        if (m.status === 'restart' && !many) rows.push(h('p', { class: 'note' }, t('pif.r.' + m.reason)));
+        else if (m.status === 'inactive' && !many) rows.push(h('p', { class: 'note' }, t('pif.d.disabled')));
       });
     }
     if (p.conflict) rows.push(h('p', { class: 'note warn' }, t('pif.conflict', { ids: p.conflict.split(' ').join(', ') })));
     rows.push(h('div', { class: 'rec-row' }, h('div', { class: 'rec-text' }, h('small', {}, 'Zygisk' + (p.zygisk ? ': ' + p.zygisk.name : ''))),
       h('span', { class: 'pill ' + (p.zygisk && p.zygisk.on ? 'ok' : 'warn') },
         p.zygisk ? (p.zygisk.on ? '✅ ' + t('pif.zy.on') : '💤 ' + t('pif.zy.off')) : '🟡 ' + t('pif.zy.missing'))));
+    // which one runs, at the bottom of the card
+    if (p.mods.length > 1) {
+      const label = (m) => (['inject', 'main', 'fork'].includes(m.variant) ? t('pif.v.' + m.variant) : m.name);
+      const on = p.mods.filter((m) => m.want);
+      const cur = on.length === 1 ? on[0].id : '';
+      rows.push(h('div', { class: 'field', style: 'margin:10px 0 4px' }, h('span', { class: 'lbl' }, t('pif.use.title')),
+        h('div', { class: 'seg', role: 'radiogroup', 'aria-label': t('pif.use.title') },
+          ...p.mods.map((m) => h('button', { type: 'button', role: 'radio', 'aria-checked': m.id === cur ? 'true' : 'false',
+            class: 'seg-btn' + (m.id === cur ? ' on' : ''), onclick: () => { if (m.id !== cur) pifUse(m.id); } }, label(m))))));
+      const pending = p.mods.some((m) => m.status === 'restart');
+      rows.push(h('p', { class: 'note' + (pending ? ' warn' : '') }, t(pending ? 'pif.use.pending' : 'pif.use.note')));
+    }
     const actions = [];
     if (p.mods.some((m) => m.status === 'restart')) actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
     // none installed: the install card on the Play Integrity tab picks one and installs it from here
@@ -1496,8 +1502,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       actions.length ? h('div', { class: 'actions' }, ...actions) : null);
   }
 
-  // A provider is switched on (now or after the reboot): not disabled, not being removed
-  const pifWantOn = (m) => !!m.want;
   // Switch to one provider (id) or none ('-'): the others get the manager's disable marker. Then the card is read again;
   // pif_check.sh compares with the state at boot, so switching back to what runs now asks for no reboot.
   async function pifUse(id) {
@@ -1669,7 +1673,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (done && selfUi.updated) {
         // after an update: live (nothing to do) or its Zygisk code changed (reboot now, or later: then only the status
         // card above keeps saying a restart is needed)
-        if (selfUi.apply !== 'reboot') notes.push(h('p', { class: 'note' }, t('pif.inst.liveNote')));
+        if (selfUi.why === 'off') notes.push(h('p', { class: 'note' }, t('pif.inst.offNote')));
+        else if (selfUi.apply !== 'reboot') notes.push(h('p', { class: 'note' }, t('pif.inst.liveNote')));
         else if (!selfUi.rebootLater) {
           notes.push(h('p', { class: 'note warn' }, t(selfUi.why === 'id' ? 'pif.inst.rebootId' : 'pif.inst.rebootNote')));
           acts.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
@@ -1745,8 +1750,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       rows.push(h('div', { class: 'rec-row' },
         h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, name)),
         h('div', { class: 'actions' },
-          h('button', { class: 'btn small', onclick: () => openPifWebui(m.id) }, t('pif.sc.webui')),
-          h('button', { class: 'btn small primary', onclick: () => runPifAction(m.id) }, t('pif.sc.action')))));
+          // a provider without a WebUI or an Action button: that button is greyed out (nothing to open or run)
+          h('button', { class: 'btn small', disabled: m.web ? null : 'disabled', title: m.web ? null : t('pif.sc.noWebui'), onclick: () => openPifWebui(m.id) }, t('pif.sc.webui')),
+          h('button', { class: 'btn small primary', disabled: m.act ? null : 'disabled', title: m.act ? null : t('pif.sc.noAction'), onclick: () => runPifAction(m.id) }, t('pif.sc.action')))));
     });
     return h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('pif.sc.title')), ...rows);
   }

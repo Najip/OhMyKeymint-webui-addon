@@ -127,9 +127,12 @@ chk "pif: install runs the manager, no marker, ends in reboot" '[ "$(val "$O")" 
 chk "pif: same id -> nothing removed" 'mkdir -p "$T/adb/modules/playintegrityfix"; R pif-install "$T/kow.zip" playintegrityfix >/dev/null; [ ! -f "$T/adb/modules/playintegrityfix/remove" ]'
 # Canary (playintegrityfork) back to Release v19 (playintegrityfix): the Canary copy goes, its settings come along
 mkdir -p "$T/adb/modules/playintegrityfork" "$T/adb/modules_update/playintegrityfix"; echo '{"custom":1}' > "$T/adb/modules/playintegrityfork/custom.pif.json"
+printf 'id=playintegrityfork\nname=Play Integrity Fork\nauthor=osm0sis\n' > "$T/adb/modules/playintegrityfork/module.prop"
 O=$(R pif-install "$T/fork19.zip" playintegrityfork)
 chk "pif: id change -> old one marked for removal" '[ "$(val "$O")" = ok ] && [ -f "$T/adb/modules/playintegrityfork/remove" ] && grep -q "playintegrityfork is removed at the next reboot" "$P"'
 chk "pif: id change -> custom.pif.json carried over" 'grep -q custom "$T/adb/modules_update/playintegrityfix/custom.pif.json"'
+mkdir -p "$T/adb/modules/kowx"; printf 'id=playintegrityfix\nname=Play Integrity Fix [INJECT]\nauthor=KOWX712\n' > "$T/adb/modules/kowx/module.prop"
+chk "pif: PIF Inject is never removed by a switch" 'rm -rf "$T/adb/modules/playintegrityfix"; mv "$T/adb/modules/kowx" "$T/adb/modules/playintegrityfix"; R pif-install "$T/forkcan.zip" playintegrityfix >/dev/null; [ ! -f "$T/adb/modules/playintegrityfix/remove" ]'
 chk "pif: odd installed id ignored" 'mkdir -p "$T/adb/modules/omk_control"; rm -f "$T/adb/modules/omk_control/remove"; R pif-install "$T/kow.zip" omk_control >/dev/null; [ ! -f "$T/adb/modules/omk_control/remove" ]'
 chk "pif: a failed install removes nothing" 'rm -f "$T/adb/modules/playintegrityfork/remove"; [ "$(FAKE_RC=2 val "$(FAKE_RC=2 R pif-install "$T/fork19.zip" playintegrityfork)")" = failed ] && [ ! -f "$T/adb/modules/playintegrityfork/remove" ]'
 # Live apply: a fake manager that stages like KernelSU / Magisk (modules_update/<id> + an "update" marker on the live one)
@@ -166,6 +169,7 @@ mv "$T/adb/omk_control/prev/pif/info.ok" "$T/adb/omk_control/prev/pif/info"
 # A second provider next to the running one: installed switched off; then pif-use picks which one runs
 rm -rf "$T/pk"; mkdir -p "$T/pk/zygisk"; printf 'id=playintegrityfork\nname=Play Integrity Fork\nauthor=osm0sis\nversion=v20-Canary\nversionCode=26121200\nupdateJson=https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/update.json\n' > "$T/pk/module.prop"
 echo so > "$T/pk/zygisk/arm64-v8a.so"; (cd "$T/pk" && zip -q -r "$T/fork.zip" .)
+rm -rf "$T/adb/modules/playintegrityfork" "$T/adb/modules_update/playintegrityfork"
 O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/fork.zip" "" off)
 chk "second provider: installed switched off, nothing to reboot for" '[ "$(val "$O")" = ok ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=off" && [ -f "$T/adb/modules_update/playintegrityfork/disable" ] && [ ! -f "$L/disable" ]'
 R pif-use playintegrityfork playintegrityfix playintegrityfork >/dev/null
@@ -173,6 +177,14 @@ chk "pif-use: the chosen one on, the other off (live and staged)" '[ -f "$L/disa
 R pif-use playintegrityfix playintegrityfix playintegrityfork >/dev/null
 chk "pif-use back: as before" '[ ! -f "$L/disable" ] && [ -f "$T/adb/modules_update/playintegrityfork/disable" ]'
 chk "pif-use: odd ids ignored" '[ "$(val "$(R pif-use x "../x" "a;b")")" = ok ] && [ ! -e "$T/adb/x" ]'
+# an update of the switched-off one: stays off, goes in place now, no reboot
+mkdir -p "$T/adb/modules/playintegrityfork"; cp "$T/pk/module.prop" "$T/adb/modules/playintegrityfork/"; : > "$T/adb/modules/playintegrityfork/disable"
+sed -i 's/v20-Canary/v21-Canary/' "$T/pk/module.prop"; rm -f "$T/fork2.zip"; (cd "$T/pk" && zip -q -r "$T/fork2.zip" .)
+O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/fork2.zip" playintegrityfork)
+chk "update while switched off: in place, still off, no reboot" '[ "$(applyof "$O")" = hot ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=off" && grep -q v21-Canary "$T/adb/modules/playintegrityfork/module.prop" && [ -f "$T/adb/modules/playintegrityfork/disable" ] && [ ! -d "$T/adb/modules_update/playintegrityfork" ]'
+: > "$T/adb/modules/playintegrityfork/remove"; R pif-use playintegrityfork playintegrityfix playintegrityfork >/dev/null
+chk "pif-use: picking one also cancels its pending removal" '[ ! -f "$T/adb/modules/playintegrityfork/remove" ] && [ ! -f "$T/adb/modules/playintegrityfork/disable" ]'
+R pif-use playintegrityfix playintegrityfix playintegrityfork >/dev/null
 rm -rf "$T/adb/modules_update/playintegrityfork" "$T/adb/modules/playintegrityfork"
 : > "$KILL_LOG"
 O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/live3.zip" playintegrityfix)

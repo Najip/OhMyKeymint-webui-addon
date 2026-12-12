@@ -282,6 +282,7 @@ install_pif() {
   keep_prev pif "${2:-$_new}"
   # a second provider next to a running one (off): only when no module with that id is there yet, else it replaces it
   _pre=0; [ -f "$ADB/modules/$_new/module.prop" ] && _pre=1
+  _wasoff=0; [ -f "$ADB/modules/$_new/disable" ] && _wasoff=1
   { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
   rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
   [ "$1" = "$ZIP" ] && rm -f "$ZIP"
@@ -290,6 +291,15 @@ install_pif() {
       for _d in "$ADB/modules_update/$_new" "$ADB/modules/$_new"; do [ -d "$_d" ] && : > "$_d/disable"; done
       echo "- Installed switched off: the provider that runs now stays as it is" >> "$PROG"
       echo "UPD_APPLY=hot"; echo "UPD_WHY=off"; echo "UPD_RESULT=ok"; return 0
+    fi
+    # an update of a provider that is switched off (the other one runs): it stays off, and since its Zygisk code is not
+    # loaded, the new files can go in place now; nothing to reboot for
+    if [ "$_wasoff" = 1 ] && [ -d "$ADB/modules_update/$_new" ] && [ -d "$ADB/modules/$_new" ]; then
+      if cp -af "$ADB/modules_update/$_new/." "$ADB/modules/$_new/" 2>/dev/null; then
+        rm -rf "$ADB/modules_update/$_new"; rm -f "$ADB/modules/$_new/update"; : > "$ADB/modules/$_new/disable"
+        echo "- It is switched off, so it was updated in place: nothing to reboot for" >> "$PROG"
+        echo "UPD_APPLY=hot"; echo "UPD_WHY=off"; echo "UPD_RESULT=ok"; return 0
+      fi
     fi
     pif_swap "$2" "$_new"
     _why=$(pif_live "${2:-$_new}" "$_new")
@@ -343,7 +353,7 @@ pif_use() {
     [ -d "$ADB/modules/$_i" ] || [ -d "$ADB/modules_update/$_i" ] || continue
     for _d in "$ADB/modules/$_i" "$ADB/modules_update/$_i"; do
       [ -d "$_d" ] || continue
-      if [ "$_i" = "$_keep" ]; then rm -f "$_d/disable"; else : > "$_d/disable"; fi
+      if [ "$_i" = "$_keep" ]; then rm -f "$_d/disable" "$_d/remove"; else : > "$_d/disable"; fi
     done
   done
   echo "UPD_RESULT=ok"
@@ -414,6 +424,8 @@ same_zygisk() {
 pif_swap() {
   case "$1" in playintegrityfix|playintegrityfork) ;; *) return 0 ;; esac
   [ -n "$2" ] && [ "$1" != "$2" ] && [ -d "$ADB/modules/$1" ] || return 0
+  # only osm0sis's own older build: PIF Inject (KOWX712) also uses the id playintegrityfix and is never removed here
+  grep -qiE '^(name|author)=.*(osm0sis|fork)' "$ADB/modules/$1/module.prop" 2>/dev/null || return 0
   _dst="$ADB/modules_update/$2"; [ -d "$_dst" ] || _dst="$ADB/modules/$2"
   if [ -d "$_dst" ]; then
     for _f in custom.app_replace_list.txt custom.pif.json custom.pif.prop skipdelprop skipmatchdevice skippersistprop; do

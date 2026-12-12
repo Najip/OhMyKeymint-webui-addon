@@ -110,7 +110,7 @@ eval_module() {
 }
 
 # One PIF_MOD line per installed provider, so several can be installed and the enabled one is visible.
-# PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason|versionCode|on after the next boot(0/1)
+# PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason|versionCode|on after the next boot(0/1)|has a WebUI|has an Action button
 #   (versionCode last, so readers of the first seven fields are not affected; the Canary updates compare it)
 clean() { printf '%s' "$1" | tr '|' '/'; }
 mods_out=""; conflict=""; n=0
@@ -118,8 +118,11 @@ for m in $PIF_IDS; do
   eval_module "$m"
   # switched on from the next boot: no disable marker (live or staged) and not being removed
   want=1; { [ -f "$MODS/$m/disable" ] || [ -f "$UPD/$m/disable" ] || [ -f "$MODS/$m/remove" ]; } && want=0
+  # what its own card offers in the manager (installed copy): a WebUI (webroot/index.html) and an Action button (action.sh)
+  hasweb=0; [ -f "$MODS/$m/webroot/index.html" ] && hasweb=1
+  hasact=0; [ -f "$MODS/$m/action.sh" ] && hasact=1
   mods_out="$mods_out
-PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason|$(clean "$vcode")|$want"
+PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason|$(clean "$vcode")|$want|$hasweb|$hasact"
   if [ "$en" = 1 ]; then n=$((n+1)); conflict="$conflict $m"; fi
 done
 [ "$n" -lt 2 ] && conflict=""
