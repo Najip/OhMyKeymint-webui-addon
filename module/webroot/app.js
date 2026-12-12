@@ -38,7 +38,7 @@
   // Canary and pre-release builds open with a red "experimental build" popup. Once it is confirmed (I understand plus a
   // small sum) this file is written (it holds the version it was confirmed on) and the popup is not shown again.
   const EXP_ACK = HOME + '/experimental_ack';
-  // The Canary note of the Play Integrity tab, closed with its ✕ (kept in a file: some managers wipe browser storage)
+  // The Canary note of the Play Integrity tab, closed with its Dismiss button (kept in a file: some managers wipe browser storage)
   const PIF_ACK = HOME + '/pif_canary_ack';
   const OMK_ACK = HOME + '/omk_canary_ack';
   // Language, theme and the update channels (this addon, Play Integrity provider). Kept in the browser storage for a fast start, and in this file too: some managers
@@ -1289,7 +1289,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (!l || !l.tag || !l.zip) { toast(t(l && l.err ? 'omk.checkFailed' : 'upd.noFull'), true); return; }
     installSelfUpdate(Object.assign({}, l, { newer: true }), 'omk', true);
   }
-  // Channel picker of the OMK card, with the short Canary note under it (closed for good with its ✕)
+  // Channel picker of the OMK card, with the short Canary note under it (closed for good with its Dismiss button)
   function omkChannelField() {
     const ch = omkChannel();
     const sel = h('select', { 'aria-label': t('omk.ch.label') }, ...PIF_CHANNELS.map((c) => h('option', { value: c }, t('pif.ch.' + c))));
@@ -1485,7 +1485,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Short note when Canary is picked (Play Integrity tab, OMK card): the bold line says the code is the maintainer's own,
   // unchanged (only the version and update link differ; the release page links the exact commit), so a problem goes to
-  // that module's maintainer, named in bold. Its ✕ closes it for good (a file, as some managers wipe browser storage).
+  // that module's maintainer, named in bold. Its Dismiss button closes it for good (a file, as some managers wipe browser storage).
   function canaryNote(devs, ackFile, ackName, onClosed) {
     const close = async () => {
       const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(ackFile), ackName, '[ -f ' + q(ackFile) + ' ]');
@@ -1500,8 +1500,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const parts = t('pif.ch.warn', { dev: MARK }).split(MARK);
     const rest = parts.length === 2 ? [parts[0], ...names, parts[1]] : [t('pif.ch.warn', { dev: who.join(t('pif.ch.or')) })];
     return h('div', { class: 'note warn pif-warn', role: 'note' },
-      h('button', { type: 'button', class: 'pif-warn-x', 'aria-label': t('btn.close'), onclick: close }, '✕'),
-      h('b', {}, t('pif.ch.unmod')), ' ', ...rest);
+      h('div', {}, h('b', {}, t('pif.ch.unmod')), ' ', ...rest),
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn small', onclick: close }, t('pif.ch.dismiss'))));
   }
   // The maintainers of the providers installed here (both when none of them has a Canary)
   function pifCanaryNote(mods) {
