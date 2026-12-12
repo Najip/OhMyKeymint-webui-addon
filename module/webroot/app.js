@@ -3172,7 +3172,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   const fmtDayLocal = (ms) => { const d = new Date(ms); const p = (n) => ('0' + n).slice(-2); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
   const fmtDay = (ms) => new Date(ms).toISOString().slice(0, 10);
   function kbInspect(xml) {
-    const out = { deviceId: '', keys: [], verdict: 'unreadable', until: null, rkp: false };
+    const out = { deviceId: '', keys: [], serials: [], verdict: 'unreadable', until: null, rkp: false };
     let doc;
     try { doc = new DOMParser().parseFromString(xml, 'text/xml'); } catch (e) { return out; }
     if (doc.querySelector('parsererror')) return out;
@@ -3184,7 +3184,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const hasPriv = !!(k.querySelector('PrivateKey') && k.querySelector('PrivateKey').textContent.trim());
       if (!certs.length || !hasPriv) incomplete = true;
       if (certs.some((c) => !c)) unreadable = true;
-      certs.filter(Boolean).forEach((c) => { if (earliest === null || c.notAfter < earliest) earliest = c.notAfter; if (c.rkp) out.rkp = true; });
+      certs.filter(Boolean).forEach((c) => { if (earliest === null || c.notAfter < earliest) earliest = c.notAfter; if (c.rkp) out.rkp = true; if (c.serial) out.serials.push(c.serial); });
       out.keys.push({ algorithm: k.getAttribute('algorithm') || '?', certs: certs.length, hasPriv, leaf: certs[0] || null });
     });
     out.until = earliest;
@@ -3193,6 +3193,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     else if (incomplete) out.verdict = 'incomplete';
     else out.verdict = 'valid';
     return out;
+  }
+
+  // Google's attestation revocation list (the official CRL). A keybox is revoked when any of its certificate serials is
+  // listed REVOKED. Fetched once and cached on state.crl (undefined = not tried, null = could not reach it, object =
+  // ready). When it cannot be reached we simply do not claim a revocation status either way.
+  const CRL_URL = 'https://android.googleapis.com/attestation/status';
+  const normSerial = (s) => String(s || '').toLowerCase().replace(/^0+/, '') || '0';
+  async function kbCrl() {
+    if (state.crl !== undefined) return state.crl;
+    state.crl = null;
+    try {
+      const j = JSON.parse(await kbFetch(CRL_URL));
+      const set = {};
+      Object.keys(j.entries || {}).forEach((k) => { set[normSerial(k)] = (j.entries[k] && j.entries[k].status) || 'REVOKED'; });
+      state.crl = set;
+    } catch (e) { state.crl = null; }
+    try { shBg('sh ' + q(DBG_SH) + ' log crl ' + q(state.crl ? ('ok entries=' + Object.keys(state.crl).length) : 'unavailable') + ' >/dev/null 2>&1; true'); } catch (e) { /* best effort */ }
+    return state.crl;
+  }
+  // true = a serial is revoked, false = none are (the CRL was read), null = CRL unavailable so revocation is unknown.
+  function kbRevoked(info, crl) {
+    if (!crl || !info || !info.serials || !info.serials.length) return null;
+    return info.serials.some((s) => crl[normSerial(s)] === 'REVOKED');
   }
 
   // StrongBox keybox notice (Keybox tab, right above the StrongBox section). Only on a phone that has StrongBox.
@@ -3476,15 +3499,26 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     el.textContent = '';
     const u = state.kbUse;
     if (!u) return;
+    const crl = (state.crl && typeof state.crl === 'object') ? state.crl : null;   // the ready set, or null when unavailable / not yet fetched
+    let anyValid = false;
     [['tee', 'hero.kb'], ['sb', 'hero.kbSb']].forEach(([id, key]) => {
-      if (!u[id]) return;
-      el.appendChild(h('div', { class: 'hero-kb-line' }, h('span', { class: 'hero-kb-lbl' }, t(key)), verdictPill(u[id]),
-        u[id].rkp ? h('span', { class: 'pill info' }, 'RKP') : null));
+      const info = u[id]; if (!info) return;
+      if (info.verdict === 'valid') anyValid = true;
+      el.appendChild(h('div', { class: 'hero-kb-line' }, h('span', { class: 'hero-kb-lbl' }, t(key)), verdictPill(info),
+        info.rkp ? h('span', { class: 'pill info' }, 'RKP') : null));
+      // A plain status line under the pill: Valid (and "not revoked" once the CRL confirms it) with the expiry date;
+      // red for Revoked, Expired or otherwise not valid.
+      const rev = info.verdict === 'valid' ? kbRevoked(info, crl) : null;
+      let txt, cls;
+      if (info.verdict === 'valid' && rev === true) { txt = t('keybox.heroRevoked'); cls = 'bad'; }
+      else if (info.verdict === 'valid') { txt = (rev === false ? t('keybox.heroValidClean') : t('keybox.heroValid')) + ' · ' + t('keybox.heroExpires', { date: fmtDayLocal(info.until) }); cls = 'ok'; }
+      else if (info.verdict === 'expired') { txt = t('keybox.heroExpired', { date: fmtDayLocal(info.until) }); cls = 'bad'; }
+      else { txt = t('keybox.inUseInvalid'); cls = 'bad'; }
+      el.appendChild(h('div', { class: 'hero-kb-stat ' + cls }, txt));
     });
-    // The keybox in use is revoked / expired / otherwise not valid: say so plainly here on the Main tab too.
-    if ((u.tee && u.tee.verdict !== 'valid') || (u.sb && u.sb.verdict !== 'valid')) {
-      el.appendChild(h('p', { class: 'note warn hero-kb-warn' }, t('keybox.inUseInvalid')));
-    }
+    // Fetch Google's revocation list once (only when something valid is worth checking), then repaint so "not revoked"
+    // or "Revoked" can show. If the phone cannot reach it, the line simply stays at "Valid · expires ...".
+    if (anyValid && state.crl === undefined) kbCrl().then(() => heroKbFill(document.getElementById('heroKb')));
   }
   async function loadKbUse() {
     state.kbUse = null;
