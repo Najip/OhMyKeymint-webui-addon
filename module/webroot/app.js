@@ -3935,30 +3935,24 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     // One line into the debug log (only when the user has the log on; never keybox contents, just id/HTTP/length).
     function kbDbg(msg) { sh('sh ' + q(DBG_SH) + ' log keybox-repo ' + q(msg)); }
-    // Download one keybox by id. The repo only releases a file through a one-time token it mints for a live site session
-    // (its own app embeds the page for this), so: touch the site for a cookie, ask for the token like a browser, then
-    // fetch the file. Returns the XML, or '' when the repo still refuses — the caller then finishes through the page.
+    // Download one keybox by id through the WebView's own fetch — the same path the keybox list uses here, since plain
+    // curl returns nothing on some phones (they ship their own downloader instead). POST mints a one-time token, then
+    // the file is fetched. Kept a "simple" cross-site POST (no extra headers) so there is no CORS preflight. Returns the
+    // XML, or '' when the repo won't release it to a headless request — the caller then finishes through the page.
     async function kbRepoGet(id) {
-      const jar = '/data/local/tmp/omk_kbrepo.cookies';
-      const UA = 'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36';
-      const cu = 'curl -sS --connect-timeout 15 -m 30 -A ' + q(UA) + ' -c ' + q(jar) + ' -b ' + q(jar);
       const dl = REPO_API + '/' + encodeURIComponent(id) + '/download';
-      await sh(cu + ' -o /dev/null ' + q(REPO_KB_URL + '/'));
-      const p = await sh(cu + ' -X POST -H "Accept: application/json" -H "Content-Type: application/json"' +
-        ' -H ' + q('Referer: ' + REPO_KB_URL + '/') + ' -H ' + q('Origin: ' + REPO_KB_URL) +
-        ' --data "{}" -w ' + q('\n@@HTTP=%{http_code}') + ' ' + q(dl));
-      const bodyRaw = String((p && p.out) || '');
-      const code = (/@@HTTP=(\d+)\s*$/.exec(bodyRaw) || [])[1] || '?';
-      const json = bodyRaw.replace(/\n?@@HTTP=\d+\s*$/, '');
-      let url = '';
-      try { const j = JSON.parse(json); url = j.url || j.download_url || ''; } catch (e) { /* refused or not JSON */ }
-      kbDbg('id=' + id + ' POST http=' + code + ' token=' + (url ? 'ok' : 'none') + ' bodyLen=' + json.length);
-      if (!url) { sh('rm -f ' + q(jar)); return ''; }
+      let code = 0, url = '', perr = '';
+      try {
+        const r = await fetch(dl, { method: 'POST', cache: 'no-store' });
+        code = r.status;
+        const txt = await r.text();
+        try { const j = JSON.parse(txt); url = j.url || j.download_url || ''; } catch (e) { /* not JSON */ }
+      } catch (e) { perr = String((e && e.message) || e); }
+      kbDbg('id=' + id + ' POST http=' + (code || '?') + ' token=' + (url ? 'ok' : 'none') + (perr ? ' err=' + perr : ''));
+      if (!url) return '';
       if (!/^https?:\/\//.test(url)) url = REPO_KB_URL + url;
       let xml = '';
-      try { const r = await fetch(url, { cache: 'no-store' }); if (r.ok) xml = await r.text(); } catch (e) { /* no CORS: shell */ }
-      if (!xml) { const g = await sh(cu + ' ' + q(url)); if (g.ok) xml = g.out; }
-      sh('rm -f ' + q(jar));
+      try { xml = await kbFetch(url); } catch (e) { xml = ''; }
       kbDbg('id=' + id + ' fileLen=' + (xml ? xml.length : 0));
       return xml || '';
     }
