@@ -127,7 +127,7 @@ chk "off never overwrites a description OMK changed itself" '[ "$(odesc)" = "Cha
 L on >/dev/null; L off >/dev/null; L desc "Y" >/dev/null
 chk "not linked -> desc leaves the card alone" '[ "$(odesc)" = "Changed by OMK update" ]'
 # --- our logo as the OMK card's WebUI icon (KernelSU home screen shortcut) while linked
-L on >/dev/null
+L on >/dev/null; L desc "W" >/dev/null
 chk "linked -> OMK gets our webuiIcon" 'grep -qx "webuiIcon=webroot/logo.png" "$OMK/module.prop" && [ "$(grep -c "^webuiIcon=" "$OMK/module.prop")" = 1 ]'
 printf 'id=oh_my_keymint\nversion=1.6.0\ndescription=After an OMK update' > "$OMK/module.prop"
 L desc "Z" >/dev/null

@@ -98,7 +98,8 @@ desc_apply() {
 }
 # While linked, OMK's card also gets our logo as its WebUI icon (webuiIcon=, read by KernelSU for the "add to home screen"
 # shortcut; the path is inside OMK's folder through the webroot link). Added only when OMK has none of its own, and
-# removed again by desc_restore. An OMK update rewrites module.prop: the next status refresh adds it again.
+# removed again by desc_restore. Like the description, it is written with the status line (desc), never by on/sync, so
+# an OMK update that rewrites module.prop gets it back at the next status refresh.
 ICON_LINE="webuiIcon=webroot/logo.png"
 icon_apply() {
   [ -f "$OMK_PROP" ] || return 0
@@ -187,7 +188,6 @@ on() {
     echo "LINK_RESULT=failed"; return 1
   fi
   echo 1 > "$FLAG"
-  icon_apply
   echo "LINK_RESULT=ok"
 }
 
