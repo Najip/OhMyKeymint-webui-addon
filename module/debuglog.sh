@@ -143,6 +143,23 @@ export_log() {
     ls -la "$ADB/omk" 2>/dev/null || echo "(no $ADB/omk)"
     ls -la "$CFGDIR" 2>/dev/null || echo "(no $CFGDIR)"
     echo ""
+    # OhMyKeymint's own on-disk logs: the newest lines of each file, sectioned (not a raw merge) so a glance shows which
+    # file said what. Only the logs - never config.toml, injector.toml or keybox.xml (those hold targets and keys).
+    echo "--- OhMyKeymint own logs ($CFGDIR/logs) ---"
+    if [ -d "$CFGDIR/logs" ]; then
+      _any=0
+      for _lf in "$CFGDIR"/logs/*; do
+        [ -f "$_lf" ] || continue
+        _any=1
+        echo "  [$(basename "$_lf")] $(wc -c < "$_lf" 2>/dev/null) bytes, newest 120 lines:"
+        tail -n 120 "$_lf" 2>/dev/null | sed 's/^/    /'
+      done
+      [ "$_any" = 0 ] && echo "  (logs folder is empty)"
+    else
+      echo "  (no $CFGDIR/logs)"
+    fi
+    echo "crash_count: $(cat "$CFGDIR/crash_count" 2>/dev/null || echo '(none)')"
+    echo ""
     echo "--- logcat since boot, filtered (OMK, keystore, root manager, Zygisk, Play Integrity), last 400 lines ---"
     if [ -n "$OMK_TEST_LOGCAT" ]; then cat "$OMK_TEST_LOGCAT"; else logcat -d -b main,system,crash -v threadtime 2>/dev/null; fi \
       | grep -iE 'omk|ohmykeymint|keymint|keystore|ksud|kernelsu|apatch|magisk|zygisk|playintegrity|pif|omk_control' | tail -n 400
