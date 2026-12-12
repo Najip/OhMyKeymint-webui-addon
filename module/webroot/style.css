@@ -234,7 +234,6 @@ html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
 /* Play Integrity tab: one block per installed provider under the channel picker */
 .pif-upd { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .pif-upd > .app-pkg { margin-bottom: 6px; }
-.pif-warn .actions { margin-top: 8px; }
 /* What's new popup (same window as the update window) */
 .log-body { flex: 1 1 auto; min-height: 0; max-height: 60vh; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; margin: 8px 0 4px; }
 .log-body p { margin: 6px 0; }
