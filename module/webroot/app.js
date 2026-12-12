@@ -3515,28 +3515,31 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const u = state.kbUse;
     if (!u) return;
     const crl = (state.crl && typeof state.crl === 'object') ? state.crl : null;   // the ready set, or null when unavailable / not yet fetched
-    let needCrl = false;
+    let needCrl = false, critical = false;
     [['tee', 'hero.kb'], ['sb', 'hero.kbSb']].forEach(([id, key]) => {
       const info = u[id]; if (!info) return;
-      el.appendChild(h('div', { class: 'hero-kb-line' }, h('span', { class: 'hero-kb-lbl' }, t(key)), verdictPill(info),
-        info.rkp ? h('span', { class: 'pill info' }, 'RKP') : null));
-      // Revocation - repo first, Google as fallback: a keybox the community repo still lists is valid (not revoked), no
-      // Google lookup needed; only when the repo cannot confirm it do we consult Google's CRL. Then a plain status line:
-      // Valid (+ "not revoked" once confirmed) with the expiry date, or red for Revoked / Expired / not valid.
+      // Revocation - repo first (everything it lists is valid, so no Google lookup needed), Google's CRL only as a
+      // fallback when the repo cannot confirm the keybox.
       let rev = null;
       if (info.verdict === 'valid') {
         if (repoHasValid(info)) rev = 'valid';
         else {
           const c = kbRevoked(info, crl);
           rev = c === true ? 'revoked' : (c === false ? 'valid' : null);
-          if (state.crl === undefined) needCrl = true;   // repo could not confirm and the CRL has not been tried yet
+          if (state.crl === undefined) needCrl = true;
         }
       }
-      // The pill above already states Valid-until / Expired with the date, so add only the revocation result (and nothing
-      // while it is still unknown), to avoid showing the same status twice.
-      if (rev === 'revoked') el.appendChild(h('div', { class: 'hero-kb-stat bad' }, t('keybox.heroRevoked')));
-      else if (rev === 'valid') el.appendChild(h('div', { class: 'hero-kb-stat ok' }, t('keybox.heroNotRevoked')));
+      // One joined status line: validity + days left (verdictText) and the revocation note, coloured by urgency - green,
+      // yellow as the expiry nears (kbLeft), red once expired, revoked or nearly out of days.
+      const cls = (info.verdict !== 'valid' || rev === 'revoked') ? 'bad' : ({ bad: 'bad', warn: 'warn' }[kbLeft(info, Date.now()).level] || 'ok');
+      const txt = rev === 'revoked' ? t('keybox.heroRevoked') : (verdictText(info) + (rev === 'valid' ? ' · ' + t('keybox.heroNotRevoked') : ''));
+      if (cls === 'bad') critical = true;
+      el.appendChild(h('div', { class: 'hero-kb-line' }, h('span', { class: 'hero-kb-lbl' }, t(key)),
+        info.rkp ? h('span', { class: 'pill info' }, 'RKP') : null));
+      el.appendChild(h('div', { class: 'hero-kb-stat ' + cls }, txt));
     });
+    // At a critical time (expired, revoked or nearly out of days) offer a one-tap jump to the Keybox tab to replace it.
+    if (critical) el.appendChild(h('button', { class: 'btn small primary hero-kb-go', onclick: () => { active = 'keybox'; render(); } }, t('keybox.heroGoKeybox')));
     // Fallback only: fetch Google's revocation list when the repo could not confirm a valid keybox, then repaint.
     if (needCrl && state.crl === undefined) kbCrl().then(() => heroKbFill(document.getElementById('heroKb')));
   }
