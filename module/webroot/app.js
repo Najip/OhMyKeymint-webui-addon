@@ -3983,7 +3983,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // re-apply it from the library (no round trip); tap one you don't to open the repo page and grab it there (the repo
     // only releases a file through its own page). A status line underneath reads RKP's verdict on the keybox in use.
     function repoList(slot, go) {
-      const ic = h('span', { class: 'imp-ic', 'aria-hidden': 'true' }); ic.innerHTML = IMP_ICON.repo;
       const refreshBtn = h('button', { class: 'btn small', 'aria-label': t('keybox.repoRefresh'), onclick: () => load(true) }, '↻');
       const headEl = h('div', { class: 'kb-repo-list-lbl dim small-label' });
       const noteEl = h('p', { class: 'note', hidden: 'hidden' });
@@ -4107,13 +4106,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       renderHead(); renderRows();
       realMfr().then((m) => { detMfr = (m || '').trim(); renderHead(); load(false); });
       const credit = h('a', { class: 'kb-repo-credit dim', href: REPO_KB_URL, onclick: (e) => { e.preventDefault(); openExternal(REPO_KB_URL); } }, t('keybox.repoCredit') + ' ↗');
-      const btnIc = h('span', { class: 'imp-ic', 'aria-hidden': 'true' }); btnIc.innerHTML = IMP_ICON.repo;
-      const repoBtn = h('button', { class: 'btn small primary kb-repo-open', type: 'button',
-        onclick: go(() => { toast(t('keybox.repoViaPage')); openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); }); }) }, btnIc, h('span', {}, t('keybox.repoOpen')));
+      // One repo control: the "From Repo" row is itself the button that opens the repository (like From File / From AOSP),
+      // keeping its Recommended tag. The list below it is reference only; there is no second "Open repository" button.
+      const repoBtn = impBtn('repo', t('keybox.impRepo'), go(() => { toast(t('keybox.repoViaPage')); openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); }); }), t('keybox.impRecommended'));
       return h('div', { class: 'kb-repo' },
-        h('div', { class: 'kb-repo-head' }, ic, h('span', { class: 'kb-repo-lbl' }, t('keybox.impRepo')), h('span', { class: 'imp-note' }, t('keybox.impRecommended'))),
+        repoBtn,
         h('div', { class: 'kb-repo-row kb-repo-head-row' }, headEl, refreshBtn),
-        noteEl, listEl, statusEl, compatEl, repoBtn,
+        noteEl, listEl, statusEl, compatEl,
         credit);
     }
     // Ways to bring in a keybox, for one slot. TEE: Repo (recommended), File, AOSP. StrongBox: File only (plus the link
