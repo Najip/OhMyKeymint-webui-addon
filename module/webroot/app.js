@@ -38,6 +38,8 @@
   // Canary and pre-release builds open with a red "experimental build" popup. Once it is confirmed (I understand plus a
   // small sum) this file is written (it holds the version it was confirmed on) and the popup is not shown again.
   const EXP_ACK = HOME + '/experimental_ack';
+  // The Canary note of the Play Integrity tab, closed with its ✕ (kept in a file: some managers wipe browser storage)
+  const PIF_ACK = HOME + '/pif_canary_ack';
   // Language, theme and the update channels (this addon, Play Integrity provider). Kept in the browser storage for a fast start, and in this file too: some managers
   // do not keep a WebUI's browser storage between openings, and then the choice was lost. The file wins at start.
   const PREFS = HOME + '/webui_prefs';
@@ -352,7 +354,7 @@
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
       ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'], ['prefs', 'cat ' + q(PREFS) + ' 2>/dev/null; true'],
-      ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'],
+      ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'], ['pifack', '[ -f ' + q(PIF_ACK) + ' ] && echo 1 || echo 0'],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]));
     const g = (k) => p[k] || { ok: false, out: '' };
@@ -360,6 +362,7 @@
     state.telUser = kvOf(g('tel').out);
     state.prefs = kvOf(g('prefs').out);
     state.expAck = String(g('exp').out || '').trim() === '1';
+    state.pifAck = String(g('pifack').out || '').trim() === '1';
     {
       const u = String(g('upd').out || ''), i = u.indexOf('@@CACHE'), j = u.indexOf('@@LATER');
       state.autoCheck = u.slice(0, Math.max(0, i)).trim() === '1';
@@ -1432,6 +1435,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     state.pifUpd[variant] = out;
     render();
   }
+  // Short note when Canary is picked: the bold line says the code is the maintainer's own, unchanged (only the version and
+  // update link differ; the release page links the exact commit). Its ✕ closes it for good.
+  function pifCanaryNote() {
+    const close = async () => {
+      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && touch ' + q(PIF_ACK), 'pif_canary_ack', '[ -f ' + q(PIF_ACK) + ' ]');
+      if (!w.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: w.err })); return; }
+      state.pifAck = true; render();
+    };
+    return h('div', { class: 'note warn pif-warn', role: 'note' },
+      h('button', { type: 'button', class: 'pif-warn-x', 'aria-label': t('btn.close'), onclick: close }, '✕'),
+      h('b', {}, t('pif.ch.unmod')), ' ', t('pif.ch.warn'));
+  }
   const pifAct = (m, ch, lt) => window.OMKVer.pifAction({ version: m.version, code: m.code }, ch, lt);
   function pifUpdateCard() {
     const p = state.pif;
@@ -1496,7 +1511,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       h('div', { class: 'card-title' }, t('pif.upd.title')),
       h('p', { class: 'note' }, t('pif.cfg')),
       h('div', { class: 'field', style: 'margin:10px 0' }, h('span', { class: 'lbl' }, t('upd.channel')), sel),
-      ch === 'canary' ? h('p', { class: 'note warn' }, t('pif.ch.warn')) : null,
+      ch === 'canary' && !state.pifAck ? pifCanaryNote() : null,
       ...blocks);
   }
 
