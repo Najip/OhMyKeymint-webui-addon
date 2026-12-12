@@ -1749,10 +1749,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const r = await sh('d=' + q(d) + '; if [ -f "$d/action.sh" ]; then cd "$d" 2>/dev/null; MODDIR="$d" MODID=' + q(id) + ' sh "$d/action.sh" >/dev/null 2>&1; else echo "@@NOACT"; fi; true');
     toast(/@@NOACT/.test(r.out || '') ? t('pif.sc.noAction') : t('pif.sc.actionDone'));
   }
-  async function openPifWebui(id) {
-    const cmd = 'r=NO; for a in "me.weishu.kernelsu/.ui.webui.WebUIActivity" "com.rifsxd.ksunext/.ui.webui.WebUIActivity" "com.sukisu.ultra/.ui.webui.WebUIActivity" "me.bmax.apatch/.ui.WebUIActivity"; do if am start -n "$a" --es id ' + q(id) + ' >/dev/null 2>&1; then r=OK; break; fi; done; echo "$r"';
-    const r = await sh(cmd);
-    toast(/OK/.test(r.out || '') ? t('pif.sc.webuiOpen') : t('pif.sc.webuiHint'));
+  async function openPifWebui(id, name) {
+    // Open the provider's WebUI in the app that is showing this one. crosswebui.sh follows the current app and passes the
+    // id the way each expects, so it works with KernelSU and its forks, APatch, MMRL, WebUI X and KsuWebUI alike - not
+    // just the few managers a fixed am-start list would cover.
+    const r = await sh('sh /data/adb/modules/omk_control/crosswebui.sh open ' + q(id) + ' ' + q(name || id));
+    toast(/OPENED/.test(r.out || '') ? t('pif.sc.webuiOpen') : t('pif.sc.webuiHint'));
   }
   function pifShortcutsCard() {
     const p = state.pif;
@@ -1765,7 +1767,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, name)),
         h('div', { class: 'actions' },
           // a provider without a WebUI or an Action button: that button is greyed out (nothing to open or run)
-          h('button', { class: 'btn small', disabled: m.web ? null : 'disabled', title: m.web ? null : t('pif.sc.noWebui'), onclick: () => openPifWebui(m.id) }, t('pif.sc.webui')),
+          h('button', { class: 'btn small', disabled: m.web ? null : 'disabled', title: m.web ? null : t('pif.sc.noWebui'), onclick: () => openPifWebui(m.id, name) }, t('pif.sc.webui')),
           h('button', { class: 'btn small primary', disabled: m.act ? null : 'disabled', title: m.act ? null : t('pif.sc.noAction'), onclick: () => runPifAction(m.id) }, t('pif.sc.action')))));
     });
     return h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('pif.sc.title')), ...rows);
