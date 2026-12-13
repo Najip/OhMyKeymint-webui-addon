@@ -11,6 +11,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | Codes | Area |
 | --- | --- |
 | [App stopped working after a change](#app-broke) | A banking app crashes, or RCS stops — a reinstall fixes it |
+| [Stuck at basic integrity](#basic-only) | Play Integrity passes basic but not device or strong |
 | [UPD-01 to UPD-09](#upd-01) | Updates: this module (Settings > Updates), Oh My Keymint (OMK tab) and the Play Integrity provider (Play Integrity tab) |
 | [INS-01 to INS-08](#ins-01) | Installing Oh My Keymint or RKP-Mfr-Auto-Match from the Main tab |
 | [LNK-01 to LNK-04](#lnk-01) | This WebUI on the Oh My Keymint card |
@@ -35,6 +36,15 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 
 - In Oh My Keymint, keep banking, payment and Messages apps out of the **Targets** scope — each toggle there force-stops the app, clears its cache and restarts KeyMint, which is the churn that breaks them.
 - In RKP-Mfr-Auto-Match, don't add these apps to the spoof list, and avoid needless keybox or manufacturer changes.
+
+<a id="basic-only"></a>
+## Stuck at basic integrity only
+
+**The Play Integrity check passes basic integrity, but not device or strong, even with a valid keybox in use.** The keybox is usually not the problem here — the device fingerprint the Play Integrity provider (PIF) feeds Google is the deciding part.
+
+**As of 13 December 2026**, device and strong integrity need the **Pixel 11** fingerprint. Older Pixel models pass basic integrity only. Google raises this bar over time, so a model that works today can fall back to basic later. If that happens, check the community for the current recommended model rather than assuming your keybox went bad.
+
+**The fix.** Open the provider's own WebUI (Play Integrity tab > Open WebUI), fetch or set a Pixel 11 fingerprint, then re-check. Also make sure the patch dates the provider reports and the ones Oh My Keymint attests agree (Trust tab): a mismatch there can hold you at basic on its own.
 
 ## Updates (UPD)
 
