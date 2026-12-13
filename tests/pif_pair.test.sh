@@ -149,9 +149,9 @@ chk "magisk add beside: PIF Inject still runs after the reboot" '[ -d "$L" ] && 
 
 # ---- what pif_check.sh reports
 new ksu; inject "$L" v4.8 480 N; mv "$L/action.sh" "$L/action.sh.old"
-chk "PIF Inject's action set aside by its own boot script still counts" 'modline playintegrityfix | grep -q "|480|1|0|1|1|0$"'
-new ksu; fork "$F" v19 1 N; mv "$F/action.sh" "$F/action.sh.old"
-chk "...but only for PIF Inject" 'modline playintegrityfork | grep -q "|1|1|0|0|1|0$"'
+chk "PIF Inject's action, hidden by its own boot script, is not offered" 'modline playintegrityfix | grep -q "|480|1|0|0|1|0$"'
+mv "$L/action.sh.old" "$L/action.sh"
+chk "...and is where the manager shows it" 'modline playintegrityfix | grep -q "|480|1|0|1|1|0$"'
 new ksu; inject "$L" v4.8 480 N; sh module/pif_check.sh snapshot; fork "$F" v19 1 N
 chk "loaded: on at boot yes, installed since no" 'modline playintegrityfix | grep -q "|1|0$" && modline playintegrityfork | grep -q "|0|0$"'
 new unknown

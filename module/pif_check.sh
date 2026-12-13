@@ -152,11 +152,10 @@ for m in $PIF_IDS; do
   # switched on from the next boot: no disable marker (live or staged) and not being removed
   want=1; { [ -f "$MODS/$m/disable" ] || [ -f "$UPD/$m/disable" ] || [ -f "$MODS/$m/remove" ]; } && want=0
   # what its own card offers in the manager (installed copy): a WebUI (webroot/index.html) and an action (action.sh).
-  # PIF Inject sets its action.sh aside as action.sh.old at boot on KernelSU and APatch (its post-fs-data.sh: the
-  # manager's Action button is hidden there, its WebUI has the same fetch); the script is still the one to run.
+  # Only what the manager shows counts: PIF Inject sets its action.sh aside as action.sh.old at boot on KernelSU and
+  # APatch on purpose (its WebUI has the same fetch), so it has no action there.
   hasweb=0; [ -f "$MODS/$m/webroot/index.html" ] && hasweb=1
   hasact=0; [ -f "$MODS/$m/action.sh" ] && hasact=1
-  [ "$variant" = inject ] && [ -f "$MODS/$m/action.sh.old" ] && hasact=1
   # paused by pif_pick.sh (both installed, switched by hot swap): loaded but doing nothing. A copy that is only staged
   # (installed since the boot, its live folder holds nothing but module.prop yet) counts by its staged files.
   paused=0

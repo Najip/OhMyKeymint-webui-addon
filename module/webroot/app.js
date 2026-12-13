@@ -1792,19 +1792,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     if (mine && (selfUi.updated || selfUi.failed)) more.push(h('button', { class: 'btn small', onclick: () => updWinOpen(true) }, t('prog.showOutput')));
     if (pifUi.out[m.id]) more.push(h('button', { class: 'btn small', onclick: () => showPifOut(m) }, t('pi.act.out')));
-    // ---- shortcuts into its own tools; one it does not have is greyed out (nothing to open or run)
+    // ---- shortcuts into its own tools: only the ones its card in the manager has, and greyed out while it is not the
+    // one at work (paused, switched off, waiting for a reboot): they act on a provider that does nothing right now.
     const acting = pifUi.act === m.id, open = !!pifUi.more[m.id];
-    const quick = [
-      h('button', { class: 'btn small', disabled: m.web ? null : 'disabled', title: m.web ? null : t('pif.sc.noWebui'), onclick: () => openPifWebui(m.id, name) }, t('pif.sc.webui')),
-      h('button', { class: 'btn small', disabled: m.act && !pifUi.act ? null : 'disabled', title: m.act ? null : t('pif.sc.noAction'), onclick: () => runPifAction(m) }, acting ? t('pi.act.busy') : t('pif.sc.action')),
-    ];
+    const idle = running ? null : t('pi.offTools');
+    const quick = [];
+    if (m.web) quick.push(h('button', { class: 'btn small', disabled: idle ? 'disabled' : null, title: idle, onclick: () => openPifWebui(m.id, name) }, t('pif.sc.webui')));
+    if (m.act) quick.push(h('button', { class: 'btn small', disabled: idle || pifUi.act ? 'disabled' : null, title: idle, onclick: () => runPifAction(m) }, acting ? t('pi.act.busy') : t('pif.sc.action')));
     if (more.length) quick.push(h('button', { class: 'btn small', 'aria-expanded': open ? 'true' : 'false', onclick: () => { pifUi.more[m.id] = !open; render(); } }, t('pi.more') + (open ? ' ▴' : ' ▾')));
     return h('div', { class: 'pi-tile' + (running && !inConflict ? ' on' : '') },
       h('div', { class: 'pi-head' },
         h('div', { class: 'pi-id' }, h('div', { class: 'pi-name' }, name), h('small', { class: 'pi-ver' }, m.version || '?')),
         h('span', { class: 'pill ' + pill[0] }, pill[1])),
       ...sw, ...upd,
-      h('div', { class: 'actions pi-quick' }, ...quick),
+      quick.length ? h('div', { class: 'actions pi-quick' }, ...quick) : null,
       acting ? h('div', { class: 'inline-load' }, h('span', { class: 'mini-spin', 'aria-hidden': 'true' }), t('pif.sc.running')) : null,
       more.length && open ? h('div', { class: 'actions pi-quick' }, ...more) : null);
   }
@@ -1880,9 +1881,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   // Shortcuts into the provider's own tooling: its action (its fingerprint fetch), and a best-effort "open its WebUI"
   // (asks the root manager to open that module's WebUI; the intent differs per manager).
-  // The action is the provider's own script, run as its Action button in the manager would. PIF Inject keeps it as
-  // action.sh.old on KernelSU and APatch (its boot script hides the button there); it is the same script. It downloads,
-  // which can take a minute, so it runs in the background: the page stays usable and its output is shown at the end.
+  // The action is the provider's own script, run as its Action button in the manager would, and only offered when the
+  // manager shows that button. It downloads, which can take a minute, so it runs in the background: the page stays
+  // usable and its output is shown at the end.
   async function runPifAction(m) {
     if (pifUi.act) return;
     pifUi.act = m.id; render();
@@ -1891,8 +1892,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const d = '/data/adb/modules/' + m.id;
     let r;
     try {
-      r = await shBg('d=' + q(d) + '; a=""; for f in action.sh action.sh.old; do [ -f "$d/$f" ] && { a="$d/$f"; break; }; done; ' +
-        'if [ -n "$a" ]; then cd "$d" && MODDIR="$d" MODPATH="$d" MODID=' + q(m.id) + ' sh "$a" 2>&1; else echo "@@NOACT"; false; fi');
+      r = await shBg('d=' + q(d) + '; ' +
+        'if [ -f "$d/action.sh" ]; then cd "$d" && MODDIR="$d" MODPATH="$d" MODID=' + q(m.id) + ' sh "$d/action.sh" 2>&1; else echo "@@NOACT"; false; fi');
     } finally { pifUi.act = ''; }
     const none = /@@NOACT/.test(r.out || '');
     pifUi.out[m.id] = { ok: r.ok, text: none ? '' : String(r.out || '').trimEnd() + (r.err && r.err.trim() ? '\n' + r.err.trim() : ''), at: Date.now() };
