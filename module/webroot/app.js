@@ -38,6 +38,10 @@
   // use only: with RKP absent, OMK uses the phone's own props and shows no nudge; RKP on its own ignores all of this.
   const RKP_ABI_FILE = '/data/adb/' + RKP.id + '.abi';
   const RKP_MIN_ABI = 2;
+  // Dated advisory on the Play Integrity tab (the Pixel 11 fingerprint note): it hides itself after this day, and the
+  // scheduled workflow expire-play-integrity-note opens a PR to strip it from the source around the same time. This is
+  // the one place to change the date; keep the YYYY-MM-DD literal on this line so that workflow can read it.
+  const PIXEL_NOTE_UNTIL = Date.parse('2027-03-13T23:59:59+07:00');
   // Apps the user switched off here: the new-app monitor does not switch them on again when they are reinstalled.
   const AUTO_SKIP = HOME + '/auto_skip.list';
   const SB_ACK = HOME + '/strongbox_ack';
@@ -1507,7 +1511,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', { class: 'card keep-active', id: 'pif-card' },
       h('div', { class: 'card-title' }, t('pif.title')),
       h('p', { class: 'note' }, t('pif.desc')),
-      h('p', { class: 'note' }, t('pif.pixelNote')),
+      (Date.now() <= PIXEL_NOTE_UNTIL ? h('p', { class: 'note' }, t('pif.pixelNote')) : null),
       ...rows,
       actions.length ? h('div', { class: 'actions' }, ...actions) : null);
   }
