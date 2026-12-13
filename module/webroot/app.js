@@ -1541,6 +1541,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return h('div', { class: 'card keep-active', id: 'pif-card' },
       h('div', { class: 'card-title' }, t('pif.title')),
       h('p', { class: 'note' }, t('pif.desc')),
+      h('p', { class: 'note' }, t('pif.pixelNote')),
       ...rows,
       actions.length ? h('div', { class: 'actions' }, ...actions) : null);
   }
@@ -4227,10 +4228,25 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       let items = null, loading = true, expanded = false, detMfr = '', noMatch = false;
       const SHOWN = 5;
       const rkpOn = () => !!(state.omk && state.omk.mfr === 'installed');   // the companion is present and enabled
+      // Show the expiry as a local calendar day. nearest_expiry is a UTC instant, so slicing its ISO text can read a day
+      // early for anyone east of UTC; the repository page shows the local day, so convert the same way and they agree.
+      const localDay = (x) => { const d = new Date(x); return isNaN(d.getTime()) ? String(x || '').slice(0, 10) : (d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')); };
       const rowText = (it) => 'TAKR ' + it.id + ' · ' + String(it.key_format || '').toUpperCase() +
-        (it.nearest_expiry ? ' · ' + t('keybox.repoExp', { date: String(it.nearest_expiry).slice(0, 10) }) : '') +
+        (it.nearest_expiry ? ' · ' + t('keybox.repoExp', { date: localDay(it.nearest_expiry) }) : '') +
         (it._brand ? ' (' + it._brand + ')' : '');
       const inUseHash = () => (slot === 'tee' ? lib.teeHash : lib.sbHash);
+      // Which single repo row is the one in use. A repo-<id> filename pins it exactly; otherwise the only clue is the
+      // content fingerprint (expiry + RKP flag + cert count), and twin keyboxes share that. So when two or more rows
+      // match on the fingerprint and none is pinned by name, mark none in use rather than lighting up every twin.
+      let usedId = null;
+      const computeUsedId = () => {
+        if (!items || !items.length) return null;
+        const u = (lib[slot] || []).find((x) => x.hash && x.hash === inUseHash());
+        if (u) { const m = /^repo-(\d+)(?:\.xml)?$/.exec(u.name || ''); if (m) return items.some((it) => String(it.id) === m[1]) ? m[1] : null; }
+        const uInfo = u ? u.info : ((state.kbUse && state.kbUse[slot]) || null);
+        if (uInfo) { const hits = items.filter((it) => sameKbInfo(it, uInfo)); if (hits.length === 1) return String(hits[0].id); }
+        return null;
+      };
       const renderHead = () => {
         headEl.textContent = '';
         if (!detMfr) { headEl.textContent = t('keybox.repoListLabelAny'); return; }
@@ -4269,8 +4285,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (!items || !items.length) return;
         const u = (lib[slot] || []).find((x) => x.hash && x.hash === inUseHash());
         const kbu = (state.kbUse && state.kbUse[slot]) || null;
+        usedId = computeUsedId();
         const rows = items.slice(0, 12).map((it) => {
-          const used = u ? matchKb(it, u) : (kbu && sameKbInfo(it, kbu));
+          const used = usedId != null && String(it.id) === usedId;
           const saved = !used && (lib[slot] || []).some((x) => matchKb(it, x));
           return it.id + '(' + String(it.nearest_expiry || '').slice(0, 10) + '/c' + (it.cert_count == null ? '?' : it.cert_count) + (it.is_rkp ? '/rkp' : '') + ')' + (used ? ':used' : (saved ? ':saved' : ''));
         }).join(' ');
@@ -4280,12 +4297,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       // A reference row (not tappable - the repository opens only from the button below). Ticks the in-use keybox, and
       // marks a dim check on ones already in the library.
       const rowEl = (it) => {
-        // The keybox actually applied is the library item whose file matches it byte for byte (apply copies verbatim);
-        // if it was applied from outside OMK and is not in the library, fall back to the inspected in-use file so a row
-        // can still be ticked "in use". "saved" marks any other repo keybox we also hold in the library.
-        const u = (lib[slot] || []).find((x) => x.hash && x.hash === inUseHash());
-        const uInfo = u ? u.info : ((state.kbUse && state.kbUse[slot]) || null);
-        const used = !!(u ? matchKb(it, u) : (uInfo && sameKbInfo(it, uInfo)));
+        // "in use" is the single row computeUsedId settled on (null when nothing matches, or when twins make it
+        // ambiguous, so at most one row is ever ticked). "saved" marks any other repo keybox we also hold in the library.
+        const used = usedId != null && String(it.id) === usedId;
         const saved = !used && (lib[slot] || []).some((x) => matchKb(it, x));
         const right = used ? h('span', { class: 'kb-repo-used' }, '✓ ' + t('keybox.repoUsedLabel'))
           : (saved ? h('span', { class: 'kb-repo-saved dim' }, '✓ ' + t('keybox.repoSaved')) : null);
@@ -4300,6 +4314,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (loading) { listEl.appendChild(h('p', { class: 'note dim' }, t('keybox.repoLoading'))); refreshBtn.disabled = true; return; }
         refreshBtn.disabled = false;
         if (!items || !items.length) { listEl.appendChild(h('p', { class: 'note dim' }, t('keybox.repoNone'))); return; }
+        usedId = computeUsedId();
         (expanded ? items : items.slice(0, SHOWN)).forEach((it) => listEl.appendChild(rowEl(it)));
         if (items.length > SHOWN) listEl.appendChild(h('button', { class: 'btn small kb-repo-more', type: 'button',
           onclick: () => { expanded = !expanded; renderRows(); } },

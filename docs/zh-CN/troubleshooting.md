@@ -9,6 +9,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 | 代码 | 范围 |
 | --- | --- |
 | [应用在更改后无法使用](#app-broke) | 银行应用崩溃或 RCS 失效——重装即可修复 |
+| [仅通过基本完整性](#basic-only) | Play Integrity 通过基本完整性但不通过设备或强完整性 |
 | [UPD-01 至 UPD-10](#upd-01) | 更新：本模块（设置 > 更新）、Oh My Keymint（OMK 标签）和 Play Integrity 提供模块（Play Integrity 标签页） |
 | [PIF-01](#pif-01) | Play Integrity 提供模块自己的操作（Play Integrity 标签页） |
 | [INS-01 至 INS-08](#ins-01) | 在主页安装 Oh My Keymint 或 RKP-Mfr-Auto-Match |
@@ -34,6 +35,15 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 - 在 Oh My Keymint 中，把银行、支付和 Messages 应用保持在 **Targets** 范围之外——在那里每切换一次都会强行停止该应用、清除其缓存并重启 KeyMint，而这正是导致它们损坏的扰动。
 - 在 RKP-Mfr-Auto-Match 中，不要把这些应用加入伪装列表，也尽量避免无谓地更换 keybox 或更改厂商。
+
+<a id="basic-only"></a>
+## 仅通过基本完整性
+
+**即使已启用有效的 keybox，Play Integrity 仍只通过基本完整性，而不通过设备或强完整性。** 这里通常不是 keybox 的问题——决定性因素是 Play Integrity 提供者（PIF）告诉 Google 的设备指纹。
+
+**截至 2026 年 12 月 13 日**，设备完整性与强完整性需要 **Pixel 11** 指纹。较旧的 Pixel 机型仅能通过基本完整性。Google 会随时间提高门槛，所以今天可用的机型日后可能降为基本。若出现这种情况，请在社区查看当前推荐机型，而不要以为是 keybox 坏了。
+
+**修复方法。** 打开提供者自己的 WebUI（Play Integrity 页 > 打开 WebUI），获取或设置 Pixel 11 指纹，然后重新检查。同时确认提供者上报的补丁日期与 Oh My Keymint 声明的补丁日期一致（Trust 页）：两者不一致本身也可能把你卡在基本完整性。
 
 ## 更新（UPD）
 
