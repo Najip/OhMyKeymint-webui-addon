@@ -13,11 +13,17 @@
 #   omk-revert | pif-revert [installed id] | prev omk|pif   go back to the version that the last update replaced (a copy
 #           of its module folder is kept before each update, see keep_prev); prev prints PREV_ID/PREV_VERSION of it.
 #   pif-use <id> <ids...>   which installed provider runs (see pif_pick.sh: live when PIF Inject and Fork)
-#   pif-fetch <url> [sha256] | pif-install [zip] [installed id] [off]   the same for the Play Integrity provider (Play
-#           Integrity tab): PIF Inject by KOWX712 or Play Integrity Fork by osm0sis, from the maintainer's own releases or
-#           from the daily Canary build of the forks Najip/PlayIntegrityFix and Najip-dev/PlayIntegrityFork.
+#   pif-keep <id>           take back a removal of that provider that is waiting for the next reboot
+#   pif-fetch <url> [sha256] | pif-install [zip] [installed id] [off|switch|replace]   the same for the Play Integrity
+#           provider (Play Integrity tab): PIF Inject by KOWX712 or Play Integrity Fork by osm0sis, from the maintainer's
+#           own releases or from the daily Canary build of the forks Najip/PlayIntegrityFix and Najip-dev/PlayIntegrityFork.
 #           Applied live (UPD_APPLY=hot: files in place, Play services and the Play Store restarted) unless its Zygisk
-#           code changed or its module id did (UPD_APPLY=reboot, UPD_WHY=zygisk|id|staged). See pif_live and pif_swap.
+#           code changed or its module id did (UPD_APPLY=reboot, UPD_WHY=zygisk|id|staged|replace). See pif_live and
+#           pif_swap. A provider that is not installed yet, next to the one that runs:
+#             off      it is kept beside it (paused where the two can be switched live, else switched off): UPD_WHY=off
+#             switch   it takes over at the next reboot and the other is switched off then: UPD_WHY=switch
+#           replace: the zip carries the module id of another installed provider and may take its place. Without it
+#           such a zip is refused (UPD_RESULT=clash) and nothing is installed.
 # Prints UPD_RESULT=... lines (after install also UPD_APPLY=hot|reboot); the installer's own output is in /data/adb/omk_control/update.log.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
@@ -271,57 +277,118 @@ omk_live() {
 }
 
 # Play Integrity provider: the manager's installer, output to pif_update.log and the live progress file. Then applied
-# live when it can be (pif_live), else it starts at the next boot.
+# live when it can be (pif_live), else it starts at the next boot. $1 zip, $2 the id installed now, $3 off|switch|replace.
+pif_kind() {  # inject | fork | other, from a module.prop text (the rules of pif_check.sh)
+  case "$(printf '%s\n' "$1" | sed -n -e 's/^name=//p' -e 's/^author=//p' -e 's/^updateJson=//p' | tr '\n' ' ')" in
+    *[Ii][Nn][Jj][Ee][Cc][Tt]*) echo inject ;;
+    *[Oo][Ss][Mm]0[Ss][Ii][Ss]*|*[Ff][Oo][Rr][Kk]*) echo fork ;;
+    *) echo other ;;
+  esac
+}
 install_pif() {
   m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
   rm -f "$HOME_DIR/update.rc"
-  _new=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | sed -n 's/^id=//p' | head -n 1)
-  _name=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r' | sed -n 's/^name=//p' | head -n 1)
+  _zp=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r')
+  _new=$(printf '%s\n' "$_zp" | sed -n 's/^id=//p' | head -n 1)
+  _name=$(printf '%s\n' "$_zp" | sed -n 's/^name=//p' | head -n 1)
+  _pick="${0%/*}/pif_pick.sh"; _chk="${0%/*}/pif_check.sh"
+  # The id in the zip is the id of another provider that is installed (Play Integrity Fork up to v19 uses PIF Inject's
+  # id): the manager would put the new one in its place. Only when that was asked for.
+  if [ -f "$ADB/modules/$_new/module.prop" ] && [ "$3" != replace ]; then
+    _kz=$(pif_kind "$_zp"); _ki=$(pif_kind "$(tr -d '\r' < "$ADB/modules/$_new/module.prop")")
+    if [ "$_kz" != "$_ki" ] && [ "$_kz" != other ] && [ "$_ki" != other ]; then
+      _in=$(sed -n 's/^name=//p' "$ADB/modules/$_new/module.prop" | tr -d '\r' | head -n 1)
+      echo "! ${_name:-This build} uses the module id of $_in ($_new): installing it would replace that one. Nothing was installed" >> "$PROG"
+      [ "$1" = "$ZIP" ] && rm -f "$ZIP"
+      echo "UPD_DETAIL=$_in"; echo "UPD_RESULT=clash"; return 1
+    fi
+  fi
   echo "- Installing ${_name:-the Play Integrity provider} with ${m%% *}" >> "$PROG"
   keep_prev pif "${2:-$_new}"
-  # a second provider next to a running one (off): only when no module with that id is there yet, else it replaces it
+  # How it is now, before the installer changes it:
+  #   _pre     a module with that id is there already (an update, not a first install)
+  #   _wasdis  switched off in the manager. The installer takes that marker off; it is put back, so an update never
+  #            switches a provider on
+  #   _paused  paused by hot swap
+  #   _ld      loaded at this boot (its Zygisk part is in memory), from pif_check.sh
   _pre=0; [ -f "$ADB/modules/$_new/module.prop" ] && _pre=1
-  _wasoff=0; [ -f "$ADB/modules/$_new/disable" ] && _wasoff=1
-  # paused by hot swap counts the same: it is not doing anything, so its update needs no reboot
-  [ -f "${0%/*}/pif_pick.sh" ] && [ "$(sh "${0%/*}/pif_pick.sh" ispaused "$_new")" = 1 ] && _wasoff=2
+  _wasdis=0; [ -f "$ADB/modules/$_new/disable" ] && _wasdis=1
+  _paused=0; [ -f "$_pick" ] && [ "$(sh "$_pick" ispaused "$_new")" = 1 ] && _paused=1
+  _st=$(sh "$_chk" 2>/dev/null)
+  _ld=$(printf '%s\n' "$_st" | sed -n "s/^PIF_MOD=$_new|.*|\([01]\)|[01]\$/\1/p" | head -n 1)
+  # The other providers that are not marked for removal now. An installer may mark one: Play Integrity Fork does that to
+  # the module id playintegrityfix, which is PIF Inject's too. Unless the new one is meant to take over (switch), such a
+  # new marker is taken off again below: adding or updating one provider must not remove the other.
+  # Not the old copy of this same provider under its former id: that one is meant to go (pif_swap).
+  _safe=""
+  for _i in $(printf '%s\n' "$_st" | sed -n 's/^PIF_MOD=\([^|]*\)|.*/\1/p'); do
+    [ "$_i" = "$2" ] && pif_old "$2" "$_new" && continue
+    [ "$_i" != "$_new" ] && [ -d "$ADB/modules/$_i" ] && [ ! -f "$ADB/modules/$_i/remove" ] && _safe="$_safe $_i"
+  done
   { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
   rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
   [ "$1" = "$ZIP" ] && rm -f "$ZIP"
   if [ "$rc" -eq 0 ]; then
+    if [ "$3" != switch ]; then
+      for _i in $_safe; do
+        [ -f "$ADB/modules/$_i/remove" ] || continue
+        rm -f "$ADB/modules/$_i/remove"
+        echo "- Its installer marked $_i for removal: taken back, it stays installed" >> "$PROG"
+      done
+    fi
     if [ "$3" = off ] && [ -n "$_new" ] && [ "$_pre" = 0 ]; then
       # next to the running one: PIF Inject and Play Integrity Fork can be switched live (pif_pick.sh), so the new one
       # stays on but paused; any other pair: switched off with the manager's marker
-      _run=$(sh "${0%/*}/pif_check.sh" 2>/dev/null | sed -n -e 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|inject|1|.*/\1/p' -e 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|fork|1|.*/\1/p' | grep -vx "$_new" | head -n 1)
-      if [ -n "$_run" ] && [ -f "${0%/*}/pif_pick.sh" ] && sh "${0%/*}/pif_pick.sh" use "$_run" "$_run" "$_new" | grep -q "PICK_HOT=1"; then
-        echo "- Installed paused: the provider that runs now stays as it is; switch to it in the WebUI after one reboot" >> "$PROG"
+      _run=$(sh "$_chk" 2>/dev/null | sed -n -e 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|inject|1|.*/\1/p' -e 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|fork|1|.*/\1/p' | grep -vx "$_new" | head -n 1)
+      if [ -n "$_run" ] && [ -f "$_pick" ] && sh "$_pick" use "$_run" "$_run" "$_new" | grep -q "PICK_HOT=1"; then
+        echo "- Installed paused: the provider that runs now stays as it is. It is loaded at the next reboot; from then on switching is live" >> "$PROG"
         echo "UPD_APPLY=hot"; echo "UPD_WHY=off"; echo "UPD_RESULT=ok"; return 0
       fi
       for _d in "$ADB/modules_update/$_new" "$ADB/modules/$_new"; do [ -d "$_d" ] && : > "$_d/disable"; done
       echo "- Installed switched off: the provider that runs now stays as it is" >> "$PROG"
       echo "UPD_APPLY=hot"; echo "UPD_WHY=off"; echo "UPD_RESULT=ok"; return 0
     fi
-    # an update of a provider that is switched off (the other one runs): it stays off, and since its Zygisk code is not
-    # loaded, the new files can go in place now; nothing to reboot for
-    if [ "$_wasoff" != 0 ] && [ -d "$ADB/modules_update/$_new" ] && [ -d "$ADB/modules/$_new" ]; then
+    if [ "$3" = switch ] && [ -n "$_new" ] && [ "$_pre" = 0 ]; then
+      # it takes over at the next reboot: the new one on, every other provider switched off (the plain way)
+      _all=$(sh "$_chk" 2>/dev/null | sed -n 's/^PIF_MOD=\([^|]*\)|.*/\1/p' | tr '\n' ' ')
+      # shellcheck disable=SC2086
+      [ -f "$_pick" ] && sh "$_pick" use "$_new" $_all >/dev/null
+      echo "- It takes over at the next reboot; the provider that runs now is switched off then" >> "$PROG"
+      echo "UPD_APPLY=reboot"; echo "UPD_WHY=switch"; echo "UPD_RESULT=ok"; return 0
+    fi
+    if [ "$_pre" = 0 ] && [ -z "$2" ]; then
+      # a first install of this provider with nothing to step aside for: it starts at the next boot
+      [ -f "$_pick" ] && sh "$_pick" sync
+      echo "- Done: it starts at the next reboot" >> "$PROG"
+      echo "UPD_APPLY=reboot"; echo "UPD_WHY=staged"; echo "UPD_RESULT=ok"; return 0
+    fi
+    # An update of a provider that is not loaded (switched off at boot, or installed since and still waiting): its
+    # Zygisk code is not in memory, so the new files can go in place now; nothing to reboot for. It stays off or paused.
+    if [ "$_ld" = 0 ] && { [ "$_wasdis" = 1 ] || [ "$_paused" = 1 ]; } && [ -d "$ADB/modules_update/$_new" ] && [ -d "$ADB/modules/$_new" ]; then
       if cp -af "$ADB/modules_update/$_new/." "$ADB/modules/$_new/" 2>/dev/null; then
         rm -rf "$ADB/modules_update/$_new"; rm -f "$ADB/modules/$_new/update"
-        if [ "$_wasoff" = 1 ]; then : > "$ADB/modules/$_new/disable"; else sh "${0%/*}/pif_pick.sh" sync; fi
-        echo "- It is switched off, so it was updated in place: nothing to reboot for" >> "$PROG"
+        [ "$_wasdis" = 1 ] && : > "$ADB/modules/$_new/disable"
+        [ -f "$_pick" ] && sh "$_pick" sync
+        echo "- It is not running, so it was updated in place: nothing to reboot for" >> "$PROG"
         echo "UPD_APPLY=hot"; echo "UPD_WHY=off"; echo "UPD_RESULT=ok"; return 0
       fi
     fi
     pif_swap "$2" "$_new"
     _why=$(pif_live "${2:-$_new}" "$_new")
-    [ -f "${0%/*}/pif_pick.sh" ] && sh "${0%/*}/pif_pick.sh" sync kick
+    if [ "$_wasdis" = 1 ]; then for _d in "$ADB/modules_update/$_new" "$ADB/modules/$_new"; do [ -d "$_d" ] && : > "$_d/disable"; done; fi
+    [ -f "$_pick" ] && sh "$_pick" sync kick
+    # in the place of another provider (the same module id): never live, it is another module
+    [ "$3" = replace ] && [ -n "$_why" ] && _why=replace
     if [ -z "$_why" ]; then
       echo "- Done: live now, no reboot needed" >> "$PROG"
       echo "UPD_APPLY=hot"
     else
       case "$_why" in
-        zygisk) echo "- Its Zygisk code changed: that part starts at the next reboot" >> "$PROG" ;;
-        id)     echo "- Its module id changed: the new one starts at the next reboot" >> "$PROG" ;;
-        *)      echo "- Done: it starts at the next reboot" >> "$PROG" ;;
+        zygisk)  echo "- Its Zygisk code changed: that part starts at the next reboot" >> "$PROG" ;;
+        id)      echo "- Its module id changed: the new one starts at the next reboot" >> "$PROG" ;;
+        replace) echo "- It takes the place of the provider with the same module id at the next reboot" >> "$PROG" ;;
+        *)       echo "- Done: it starts at the next reboot" >> "$PROG" ;;
       esac
       echo "UPD_APPLY=reboot"; echo "UPD_WHY=$_why"
     fi
@@ -416,11 +483,15 @@ same_zygisk() {
 # playintegrityfork). Newer builds remove the old id themselves; an older build does not know the new one, and both
 # would then run. So when the installed id ($1) differs from the new one ($2): the old one is marked for removal at the
 # next boot, and the settings files that osm0sis's own installer carries from the old id to the new one are carried back.
+# pif_old: is the installed id ($1) such an old copy that the new id ($2) replaces?
+pif_old() {
+  case "$1" in playintegrityfix|playintegrityfork) ;; *) return 1 ;; esac
+  [ -n "$2" ] && [ "$1" != "$2" ] && [ -d "$ADB/modules/$1" ] || return 1
+  # only osm0sis's own build: PIF Inject (KOWX712) also uses the id playintegrityfix and is never removed here
+  grep -qiE '^(name|author)=.*(osm0sis|fork)' "$ADB/modules/$1/module.prop" 2>/dev/null
+}
 pif_swap() {
-  case "$1" in playintegrityfix|playintegrityfork) ;; *) return 0 ;; esac
-  [ -n "$2" ] && [ "$1" != "$2" ] && [ -d "$ADB/modules/$1" ] || return 0
-  # only osm0sis's own older build: PIF Inject (KOWX712) also uses the id playintegrityfix and is never removed here
-  grep -qiE '^(name|author)=.*(osm0sis|fork)' "$ADB/modules/$1/module.prop" 2>/dev/null || return 0
+  pif_old "$1" "$2" || return 0
   _dst="$ADB/modules_update/$2"; [ -d "$_dst" ] || _dst="$ADB/modules/$2"
   if [ -d "$_dst" ]; then
     for _f in custom.app_replace_list.txt custom.pif.json custom.pif.prop skipdelprop skipmatchdevice skippersistprop; do
@@ -435,6 +506,7 @@ case "$1" in
   pif-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog pif-update "fetch -> $r" ;;
   pif-revert)  r=$(revert pif "$2"); echo "$r"; dlog pif-update "revert -> $r" ;;
   pif-use)     shift; r=$(sh "${0%/*}/pif_pick.sh" use "$@"); echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "use $* -> $r" ;;
+  pif-keep)    r=$(sh "${0%/*}/pif_pick.sh" keep "$2"); echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "keep $2 -> $r" ;;
   omk-revert)  r=$(revert omk oh_my_keymint); echo "$r"; dlog omk-update "revert -> $r" ;;
   prev)        prev_info "$2" ;;
   pif-install) r=$(install_zip "$2" "$3" "$4"); echo "$r"; dlog pif-update "install -> $r" ;;

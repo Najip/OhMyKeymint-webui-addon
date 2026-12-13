@@ -174,6 +174,18 @@
     return c < 0 ? 'update' : c > 0 ? 'ahead' : 'current';
   }
 
+  // The module id a provider build carries, as far as it can be told before the download. PIF Inject (and KOWX712's
+  // non-inject PIF) is playintegrityfix. Play Integrity Fork used that id too up to its release v19; osm0sis renamed
+  // it to playintegrityfork after that, so the daily Canary of his newest commit and any later release carry the new
+  // one. It matters because a zip always lands on its own id: one that carries the id of another installed provider
+  // takes that provider's place. selfupdate.sh checks the real id again before it installs.
+  function pifZipId(variant, channel, tag) {
+    if (variant !== 'fork') return 'playintegrityfix';
+    if (channel === 'canary') return 'playintegrityfork';
+    var n = pifNum(tag);
+    return n && n[0] <= 19 ? 'playintegrityfix' : 'playintegrityfork';
+  }
+
   // The "What's new" history of a Canary release, for the changelog popup. The notes keep the newest builds between
   // <!-- history:start --> and <!-- history:end -->, one per <!-- entry -->:
   //   ### <date> UTC · [`<sha7>`](https://github.com/<upstream>/commit/<sha>)
@@ -214,7 +226,7 @@
   }
 
   var api = { parse: parse, cmp: cmp, isFull: isFull, pickLatestFull: pickLatestFull, isCanary: isCanary, pickLatestPre: pickLatestPre, canaryInfo: canaryInfo, canaryNewer: canaryNewer, isNewer: isNewer,
-    pifCmp: pifCmp, pifPickRelease: pifPickRelease, pifCanaryInfo: pifCanaryInfo, pifIsCanary: pifIsCanary, pifAction: pifAction, pifCanaryLog: pifCanaryLog };
+    pifCmp: pifCmp, pifPickRelease: pifPickRelease, pifCanaryInfo: pifCanaryInfo, pifIsCanary: pifIsCanary, pifAction: pifAction, pifZipId: pifZipId, pifCanaryLog: pifCanaryLog };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OMKVer = api;
 })(typeof window !== 'undefined' ? window : this);

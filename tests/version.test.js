@@ -128,4 +128,14 @@ assert.strictEqual(V.pifAction({ version: '1.3.0-7742865', code: '182' }, 'relea
 assert.strictEqual(V.pifAction({ version: '1.3.0-7742865', code: '182' }, 'release', { tag: '1.3.0-7742865', code: 182 }), 'current');
 assert.strictEqual(V.pifAction({ version: '1.3.0-de7d06e-Canary', code: '188' }, 'release', { tag: '1.3.0-7742865', code: 182 }), 'switch');
 assert.strictEqual(V.pifAction({ version: '1.3.0-de7d06e-Canary', code: '188' }, 'canary', { tag: '1.3.0-f00ba11-Canary', code: 191 }), 'update');
+// Which module id a provider build carries: PIF Inject always playintegrityfix; Play Integrity Fork that id up to its
+// release v19, playintegrityfork after it and on Canary (built from the newest commit).
+assert.strictEqual(V.pifZipId('inject', 'release', 'v4.9-inject-s'), 'playintegrityfix');
+assert.strictEqual(V.pifZipId('inject', 'canary', 'v4.9-inject-s-Canary (261213-3bf1c3b)'), 'playintegrityfix');
+assert.strictEqual(V.pifZipId('main', 'release', 'v19.2'), 'playintegrityfix');
+assert.strictEqual(V.pifZipId('fork', 'release', 'v19'), 'playintegrityfix');
+assert.strictEqual(V.pifZipId('fork', 'release', 'v16'), 'playintegrityfix');
+assert.strictEqual(V.pifZipId('fork', 'release', 'v20'), 'playintegrityfork');
+assert.strictEqual(V.pifZipId('fork', 'canary', 'v19-Canary (261213-ae1aa8e)'), 'playintegrityfork');
+assert.strictEqual(V.pifZipId('fork', 'release', ''), 'playintegrityfork', 'not known yet: the id of his newer builds');
 console.log('version ok');

@@ -4,8 +4,8 @@ cd "$(dirname "$0")/.." || exit 1
 fail=0
 chk() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 new() { T=$(mktemp -d); export OMK_TEST_ADB="$T/adb"; export OMK_TEST_BOOTID_FILE="$T/bootid"; echo boot-1 > "$T/bootid"; mkdir -p "$T/adb/modules" "$T/adb/modules_update" "$T/adb/omk_control"; }
-mod() { # dir id name version vcode author updateJson
-  mkdir -p "$1/$2"; printf 'id=%s\nname=%s\nversion=%s\nversionCode=%s\nauthor=%s\nupdateJson=%s\n' "$2" "$3" "$4" "$5" "$6" "$7" > "$1/$2/module.prop"; }
+mod() { # dir id name version vcode author updateJson   (a module is more than its module.prop: a script beside it)
+  mkdir -p "$1/$2"; printf 'id=%s\nname=%s\nversion=%s\nversionCode=%s\nauthor=%s\nupdateJson=%s\n' "$2" "$3" "$4" "$5" "$6" "$7" > "$1/$2/module.prop"; : > "$1/$2/service.sh"; }
 out() { sh module/pif_check.sh; }
 get() { out | sed -n "s/^$1=//p"; }
 inject() { mod "$T/adb/modules" playintegrityfix "Play Integrity Fix [INJECT]" "v4.5-inject-s" 45 "KOWX712" "https://raw.githubusercontent.com/KOWX712/PlayIntegrityFix/inject/update.json"; }
@@ -125,5 +125,23 @@ chk "switched to the other -> restart for both, want flags follow" 'modline play
 # switched back before the reboot -> nothing to reboot for
 rm -f "$T/adb/modules/playintegrityfix/disable"; touch "$T/adb/modules_update/playintegrityfork/disable"
 chk "switched back -> as at boot, no restart" '! out | grep -q "|restart|"'
+
+# a first install as the root managers leave it: staged, with the new module.prop copied to the live folder and an
+# "update" marker there. That copy must not make it look like an update of something that was running.
+new; sh module/pif_check.sh snapshot; inject; mv "$T/adb/modules/playintegrityfix" "$T/adb/modules_update/"; mkdir -p "$T/adb/modules/playintegrityfix"
+cp "$T/adb/modules_update/playintegrityfix/module.prop" "$T/adb/modules/playintegrityfix/"; : > "$T/adb/modules/playintegrityfix/update"
+chk "first install with the manager's module.prop copy -> installed, not updated" '[ "$(get PIF_STATUS)" = restart ] && [ "$(get PIF_REASON)" = installed ]'
+rm -f "$T/adb/omk_control/boot_modules.txt"
+chk "...also without a boot snapshot" '[ "$(get PIF_REASON)" = installed ]'
+mkdir -p "$T/adb/modules/playintegrityfix/zygisk"
+chk "...and an update when the live folder holds the module itself" '[ "$(get PIF_REASON)" = updated ]'
+
+# the manager and what it means for keeping two providers
+new; chk "no known manager: the two are not kept together" '[ "$(get PIF_MGR)" = unknown ] && [ "$(get PIF_KEEP2)" = 0 ]'
+new; printf '#!/bin/sh\n' > "$T/adb/ksud"; chmod +x "$T/adb/ksud"
+chk "KernelSU: kept together" '[ "$(get PIF_MGR)" = ksu ] && [ "$(get PIF_KEEP2)" = 1 ]'
+new; printf '#!/bin/sh\n' > "$T/adb/apd"; chmod +x "$T/adb/apd"
+chk "APatch: kept together" '[ "$(get PIF_MGR)" = apatch ] && [ "$(get PIF_KEEP2)" = 1 ]'
+chk "Magisk: not kept together" '[ "$(OMK_TEST_MGR=magisk get PIF_KEEP2)" = 0 ]'
 
 exit $fail

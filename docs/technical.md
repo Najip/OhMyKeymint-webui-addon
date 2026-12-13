@@ -111,9 +111,9 @@ per-module pipeline multiplies by the number of installed modules.
 ### 3.3 Process model
 
 Nothing of this module runs between events except one optional polling loop (section 8). `service.sh` runs once per
-boot: it restores the WebUI binding (section 5), snapshots which provider modules are enabled, applies the two
-guarded edits of section 4.4 if armed, and refreshes the status line in `module.prop`. `customize.sh` runs at install
-and update. Everything else is on demand from the page.
+boot: it restores the WebUI binding (section 5), re-applies the provider pick (section 7), snapshots which provider
+modules are enabled, applies the two guarded edits of section 4.4 if armed, and refreshes the status line in
+`module.prop`. `customize.sh` runs at install and update. Everything else is on demand from the page.
 
 ## 4. Configuration as shared state
 
@@ -311,6 +311,34 @@ activated by copying the manager's staged tree over the live one, clearing the p
 snapshot that `pif_check.sh` compares against, and killing `com.google.android.gms.unstable` and `com.android.vending`;
 any difference in `zygisk/`, or a change of module id (a directory zygote never loaded), defers to the next boot.
 
+Two providers can be kept installed and exchanged without a reboot (`pif_pick.sh`), which rests on three facts about
+state that outlives the request. First, *loaded* is a property of the boot, not of the markers: a provider enabled at
+boot has its library in zygote whatever `disable`, `remove` or pause state it has since, and one enabled later has
+not. `pif_check.sh` therefore reports `loaded` from its boot snapshot beside `enabled` and `paused`, and the decisions
+depend on `loaded`, not on the `disable` marker: an update is copied in place only for a provider that is not loaded,
+a loaded one (running or paused) goes through the `zygisk/` comparison above, and a pick of a provider that is not
+loaded is recorded but not executed, so the running provider is never paused in favour of one that cannot yet run;
+`sync boot` executes it. A snapshot taken after the boot (the addon installed without a reboot) records a provider as
+enabled only when the module itself is in the live directory, since a first install leaves just its `module.prop`
+there. Second, the pause is file state that the providers poll (PIF Inject its script-only flag, Play Integrity Fork
+the presence of `classes.dex`), so it survives updates only if it is re-applied after every installer run and at boot;
+at the same two points a pause found without a pick is cleared. Third, the two modules are not symmetric: Play
+Integrity Fork, since its rename to `playintegrityfork`, creates `modules/playintegrityfix/remove` from
+`common_setup.sh`, which both its installer and its `post-fs-data.sh` source, and `playintegrityfix` is the id PIF
+Inject ships under. Whether that marker can be revoked depends on when the root manager consumes markers. KernelSU and
+APatch prune marked modules once, before any `post-fs-data.sh` runs, so a marker written during that stage is inert
+until the next boot, and `service.sh` removes it while a pick records that both are kept; a marker found on a
+still-existing module at that stage cannot be the user's, because the user's was consumed before the scripts ran.
+Magisk collects modules a second time immediately after the `post-fs-data` scripts and prunes again, so there the
+marker takes effect within the same boot in which Play Integrity Fork runs, and loading the two side by side is not
+achievable from a module; `pif_check.sh` reports this as `PIF_KEEP2=0`, and the WebUI installs a second provider as a
+replacement that takes over at the next boot instead. The installer path has the same asymmetry and the same remedy:
+`selfupdate.sh` records which other providers were unmarked before it invokes the manager and revokes any marker that
+appeared, except when the new provider was installed to take over (`switch`) or the marked module is the same
+provider's copy under its former id. Finally, because an archive is always extracted to the id it carries, an archive
+whose id is occupied by a provider of another kind (Play Integrity Fork up to v19 on `playintegrityfix`) is refused
+(UPD-10) unless the request says `replace`.
+
 Oh My Keymint itself has the same two channels. Its Canary comes from the fork Najip/OhMyKeymint, built from qwq233's
 commit with only `template/module.prop` changed before `build.py` runs (a `-Canary` suffix on the version and the
 Canary `updateJson`; the versionCode stays the commit count), and `omk_check.sh` treats that `updateJson` with the
@@ -360,7 +388,8 @@ recorded in a change list, and are reversible until the next boot. Nothing is ev
 
 | Method | Subject | What it establishes |
 | --- | --- | --- |
-| Fixture tests (26 files, run in CI) | every script, the TOML helpers, version ordering, i18n completeness | Stated behaviour on constructed inputs, including failure injection (unwritable file, a write that fails midway) |
+| Fixture tests (27 files, run in CI) | every script, the TOML helpers, version ordering, i18n completeness | Stated behaviour on constructed inputs, including failure injection (unwritable file, a write that fails midway) |
+| Fixture tests against a modelled manager | keeping two providers (section 7) | With the installer and the boot order of KernelSU / APatch and of Magisk modelled after their sources, and Play Integrity Fork's removal marker reproduced: both providers survive repeated boots where that is achievable, a provider that is not loaded never displaces the running one before a boot, and an update never enables or removes a provider |
 | Differential testing | the edit of section 4.4 | For randomly generated files, the script's state, result and backup equal those of an independent reference implementation written in another language. Thousands of files per run, in two shells |
 | Differential testing against the previous revision | the built-in rewrites of section 3.2 | For randomly generated module sets, the optimised scripts print byte-identical output to the pipelines they replaced |
 | Headless-browser tests | the WebUI | Every tab renders without script errors against a simulated bridge; the file chooser runs against the real `filepick.sh` on a constructed storage tree, including confinement (I-8) |
@@ -389,6 +418,12 @@ What this does **not** establish is listed next.
   roots that can be listed. Where none can, it falls back to the platform picker with its MIME limitation.
 - **(L-7) Digest verification is conditional.** On a device without any `sha256sum` the asset is checked by module
   id only.
+- **(L-8) Keeping two providers depends on this addon running at boot.** The pause of the provider that is not picked
+  is file state, and the removal marker of section 7 is revoked by `service.sh`. When the manager does not run that
+  script (the addon switched off in the manager), the pause stays as it was and the marker takes effect at the
+  following boot. Uninstalling the addon restores the plain state first (`pif_pick.sh release`); switching it off cannot. A
+  marker written by Play Integrity Fork's installer when it is updated from the module manager is likewise outside
+  the addon's reach until the WebUI is opened. On Magisk the two providers cannot be loaded side by side at all.
 
 ## 12. References
 
