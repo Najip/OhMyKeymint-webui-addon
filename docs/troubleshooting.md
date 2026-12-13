@@ -38,6 +38,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 - In Oh My Keymint, keep banking, payment and Messages apps out of the **Targets** scope — each toggle there force-stops the app, clears its cache and restarts KeyMint, which is the churn that breaks them.
 - In RKP-Mfr-Auto-Match, don't add these apps to the spoof list, and avoid needless keybox or manufacturer changes.
 
+<!-- pixel-note:start -->
 <a id="basic-only"></a>
 ## Stuck at basic integrity only
 
@@ -46,6 +47,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 **As of 13 December 2026**, device and strong integrity need the **Pixel 11** fingerprint. Older Pixel models pass basic integrity only. Google raises this bar over time, so a model that works today can fall back to basic later. If that happens, check the community for the current recommended model rather than assuming your keybox went bad.
 
 **The fix.** Open the provider's own WebUI (Play Integrity tab > Open WebUI), fetch or set a Pixel 11 fingerprint, then re-check. Also make sure the patch dates the provider reports and the ones Oh My Keymint attests agree (Trust tab): a mismatch there can hold you at basic on its own.
+<!-- pixel-note:end -->
 
 ## Updates (UPD)
 
