@@ -10,7 +10,8 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 | --- | --- |
 | [应用在更改后无法使用](#app-broke) | 银行应用崩溃或 RCS 失效——重装即可修复 |
 | [仅通过基本完整性](#basic-only) | Play Integrity 通过基本完整性但不通过设备或强完整性 |
-| [UPD-01 至 UPD-09](#upd-01) | 更新：本模块（设置 > 更新）、Oh My Keymint（OMK 标签）和 Play Integrity 提供模块（Play Integrity 标签页） |
+| [UPD-01 至 UPD-10](#upd-01) | 更新：本模块（设置 > 更新）、Oh My Keymint（OMK 标签）和 Play Integrity 提供模块（Play Integrity 标签页） |
+| [PIF-01](#pif-01) | Play Integrity 提供模块自己的操作（Play Integrity 标签页） |
 | [INS-01 至 INS-08](#ins-01) | 在主页安装 Oh My Keymint 或 RKP-Mfr-Auto-Match |
 | [LNK-01 至 LNK-04](#lnk-01) | 本 WebUI 位于 Oh My Keymint 卡片上 |
 | [CFG-01 至 CFG-03](#cfg-01) | 保存或恢复 OMK 的设置 |
@@ -76,6 +77,14 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 ### UPD-09
 **无法从更新提示打开 RKP-Mfr-Auto-Match 的 WebUI。** 只有当前台应用是 WebUI 界面时（KernelSU 及其分支、APatch、MMRL、WebUI X、KsuWebUI）才会显示该按钮，它会请求同一个应用打开另一个模块。部分应用或版本会拒绝。请从管理器的模块列表打开该模块并在那里更新。
+
+### UPD-10
+**提供模块的 zip 带有另一个已安装提供模块的模块 id，因此没有安装任何东西。**模块总是安装到自己的 id 上，所以这个构建会取代那个提供模块。Play Integrity Fork 直到 v19 都使用 `playintegrityfix`，而这也是 PIF Inject 的 id；它更新的构建（包括 Canary）使用 `playintegrityfork`。若要同时保留两者，请为 Play Integrity Fork 选择 **Canary**。如果你确实想让它取代另一个，Play Integrity 标签页会在该提供模块的方框里说明，并在**更多**里提供安装。
+
+## 提供模块自己的操作（PIF）
+
+### PIF-01
+**运行操作以错误结束。**该操作是提供模块自己的脚本（它的指纹更新）；本插件只负责启动它并显示它输出的内容。输出会说明原因：通常是无法连接它要下载的网站，或那里的页面有了变化。请稍后再试，或使用提供模块自己的 WebUI（**打开 WebUI**）。如果一直失败，请附上该输出向提供模块的维护者反馈，而不是在这里。
 
 ## 安装 Oh My Keymint 或 RKP-Mfr-Auto-Match（INS）
 

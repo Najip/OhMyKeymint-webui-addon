@@ -9,8 +9,10 @@
 #
 # PIF_STATUS: active | restart | inactive | missing
 # PIF_REASON: installed | updated | enabled | disabled | removed | ""   (why a restart is needed, or "disabled")
-# PIF_MOD lines (one per installed provider): id|name|version|variant|enabled|status|reason|versionCode|want
+# PIF_MOD lines (one per installed provider), see below for the fields
 # PIF_CONFLICT: ids of the providers when more than one is enabled
+# PIF_MGR: ksu | apatch | magisk | unknown   the root manager that installs the modules
+# PIF_KEEP2: 1 when PIF Inject and Play Integrity Fork can stay installed together on this manager, else 0 (see mgr)
 # PIF_VARIANT: inject (PIF Inject, KOWX712) | main (PIF, KOWX712, no inject) | fork (osm0sis) | other
 #   The variant is a guess from the name, author and update link in module.prop; the name and version are shown as they are.
 
@@ -48,7 +50,24 @@ ids() {
   done | sort -u
 }
 live_en() { [ -f "$MODS/$1/module.prop" ] && [ ! -f "$MODS/$1/disable" ] && [ ! -f "$MODS/$1/remove" ]; }
+# The module itself is in the live folder, not only what a first install leaves there until the next boot (the managers
+# copy the new module.prop in and add a marker; the files wait in modules_update).
+in_place() { for _f in "$MODS/$1"/*; do case "${_f##*/}" in module.prop|update|disable|remove|'*') ;; *) return 0 ;; esac; done; return 1; }
 file_of() { if [ -f "$UPD/$1/module.prop" ]; then echo "$UPD/$1/module.prop"; elif [ -f "$MODS/$1/module.prop" ]; then echo "$MODS/$1/module.prop"; fi; }
+# The root manager, by what installs the modules (the order selfupdate.sh uses). It matters for keeping two providers:
+# Play Integrity Fork (builds with the id playintegrityfork) marks the module id playintegrityfix, which is PIF Inject's
+# too, for removal every time it starts (its common_setup.sh, run by its installer and by its post-fs-data.sh).
+#   KernelSU, APatch: modules marked for removal are deleted at the start of a boot, before the boot scripts run, so a
+#                     marker made by a boot script waits for the next boot, and pif_pick.sh takes it off again in time.
+#   Magisk:           looks at the markers once more right after the post-fs-data scripts, so PIF Inject is gone in the
+#                     same boot. The two cannot stay installed together there.
+mgr() {
+  if [ -n "$OMK_TEST_MGR" ]; then echo "$OMK_TEST_MGR"; return; fi
+  for _k in "$ADB/ksud" "$ADB/ksu/bin/ksud"; do [ -x "$_k" ] && { echo ksu; return; }; done
+  for _k in "$ADB/apd" "$ADB/ap/bin/apd"; do [ -x "$_k" ] && { echo apatch; return; }; done
+  command -v magisk >/dev/null 2>&1 && { echo magisk; return; }
+  echo unknown
+}
 
 if [ "$1" = "snapshot" ]; then
   if [ "$2" = "ifnew" ] && [ -f "$SNAP" ] && [ "$(sed -n 's/^#boot=//p' "$SNAP" | head -n 1)" = "$BOOT" ]; then exit 0; fi
@@ -56,7 +75,9 @@ if [ "$1" = "snapshot" ]; then
   {
     echo "#boot=$BOOT"
     ids | while read -r kind i; do
-      f=$(file_of "$i"); en=0; live_en "$i" && en=1
+      # A snapshot can be taken after the boot (ifnew: this module was installed without a reboot). A provider that
+      # was installed since the boot is not running then, so it is not remembered as on.
+      f=$(file_of "$i"); en=0; live_en "$i" && in_place "$i" && en=1
       echo "$i|$(prop versionCode "$f")|$en"
     done
   } > "$SNAP.tmp" && mv -f "$SNAP.tmp" "$SNAP"
@@ -97,12 +118,22 @@ eval_module() {
   status="inactive"; reason=""
   bl=""; [ "$have_snap" = 1 ] && bl=$(grep "^$m|" "$SNAP" | head -n 1)
   b_vc=$(echo "$bl" | cut -d'|' -f2); b_en=$(echo "$bl" | cut -d'|' -f3)
+  # loaded: it was switched on at boot, so its Zygisk part is in memory now (whatever was switched since). Without a
+  # snapshot of this boot that is not known: then one that is switched on and has its zygisk folder in the live
+  # folder counts (a fresh install has it only in modules_update until the next boot). The same rule as in pif_pick.sh.
+  loaded=$en; [ -d "$MODS/$m/zygisk" ] || loaded=0
+  if [ "$have_snap" = 1 ]; then loaded=0; [ "$b_en" = 1 ] && loaded=1; fi
   if [ -f "$MODS/$m/remove" ]; then status="restart"; reason="removed"
   elif [ -f "$UPD/$m/module.prop" ] && { [ -f "$UPD/$m/disable" ] || [ -f "$MODS/$m/disable" ]; } && [ "$b_en" != 1 ]; then
     # installed (or updated) switched off, and it was not running at boot: nothing changes at the next boot
     status="inactive"; reason="disabled"
   elif [ -f "$UPD/$m/module.prop" ]; then
-    status="restart"; if [ -f "$MODS/$m/module.prop" ]; then reason="updated"; else reason="installed"; fi
+    # Staged: a first install, or an update. The managers copy the new module.prop into the live folder either way, so
+    # that file says nothing: it is an update when the module itself is in the live folder (in_place).
+    status="restart"; reason="installed"
+    if [ "$have_snap" = 1 ]; then [ -n "$bl" ] && in_place "$m" && reason="updated"
+    elif in_place "$m"; then reason="updated"
+    fi
   elif [ "$have_snap" = 1 ] && [ "$en" = 1 ] && [ -z "$bl" ]; then status="restart"; reason="installed"
   elif [ "$have_snap" = 1 ] && [ "$en" = 1 ] && [ "$b_en" = 0 ]; then status="restart"; reason="enabled"
   elif [ "$have_snap" = 1 ] && [ "$en" = 1 ] && [ -n "$b_vc" ] && [ "$b_vc" != "$vcode" ]; then status="restart"; reason="updated"
@@ -112,27 +143,36 @@ eval_module() {
 }
 
 # One PIF_MOD line per installed provider, so several can be installed and the enabled one is visible.
-# PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason|versionCode|on after the next boot(0/1)|has a WebUI|has an Action button|paused by hot swap
-#   (versionCode last, so readers of the first seven fields are not affected; the Canary updates compare it)
+# PIF_MOD=id|name|version|variant|enabled(0/1)|status|reason|versionCode|on after the next boot(0/1)|has a WebUI|has an action|loaded at boot|paused by hot swap
+#   The first seven fields keep their place for older readers; "paused" stays the last one (healthcheck.sh reads it there).
 clean() { printf '%s' "$1" | tr '|' '/'; }
 mods_out=""; conflict=""; n=0
 for m in $PIF_IDS; do
   eval_module "$m"
   # switched on from the next boot: no disable marker (live or staged) and not being removed
   want=1; { [ -f "$MODS/$m/disable" ] || [ -f "$UPD/$m/disable" ] || [ -f "$MODS/$m/remove" ]; } && want=0
-  # what its own card offers in the manager (installed copy): a WebUI (webroot/index.html) and an Action button (action.sh)
+  # what its own card offers in the manager (installed copy): a WebUI (webroot/index.html) and an action (action.sh).
+  # Only what the manager shows counts: PIF Inject sets its action.sh aside as action.sh.old at boot on KernelSU and
+  # APatch on purpose (its WebUI has the same fetch), so it has no action there.
   hasweb=0; [ -f "$MODS/$m/webroot/index.html" ] && hasweb=1
   hasact=0; [ -f "$MODS/$m/action.sh" ] && hasact=1
-  # paused by pif_pick.sh (both installed, switched by hot swap): loaded but doing nothing
+  # paused by pif_pick.sh (both installed, switched by hot swap): loaded but doing nothing. A copy that is only staged
+  # (installed since the boot, its live folder holds nothing but module.prop yet) counts by its staged files.
   paused=0
   case "$variant" in
     inject) [ -f "$ADB/pif_script_only" ] && [ -f "$ADB/omk_control/pif_so_ours" ] && paused=1 ;;
-    fork) [ -f "$MODS/$m/classes.dex.omkpause" ] && [ ! -f "$MODS/$m/classes.dex" ] && paused=1 ;;
+    fork)
+      _pd="$MODS/$m"; [ -f "$_pd/classes.dex" ] || [ -f "$_pd/classes.dex.omkpause" ] || _pd="$UPD/$m"
+      [ -f "$_pd/classes.dex.omkpause" ] && [ ! -f "$_pd/classes.dex" ] && paused=1 ;;
   esac
-  # a paused one never asks for a reboot: it does nothing either way
-  if [ "$paused" = 1 ] && [ "$want" = 1 ]; then status=paused; reason=""; fi
+  # a paused one never asks for a reboot: it does nothing either way. Why a reboot would matter is kept (updated: its
+  # new version starts then), and "loaded" says whether it can be switched to without one.
+  if [ "$paused" = 1 ] && [ "$want" = 1 ]; then
+    [ "$status" = restart ] || reason=""
+    status=paused
+  fi
   mods_out="$mods_out
-PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason|$(clean "$vcode")|$want|$hasweb|$hasact|$paused"
+PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason|$(clean "$vcode")|$want|$hasweb|$hasact|$loaded|$paused"
   if [ "$en" = 1 ] && [ "$paused" = 0 ]; then n=$((n+1)); conflict="$conflict $m"; fi
 done
 [ "$n" -lt 2 ] && conflict=""
@@ -244,6 +284,9 @@ echo "PIF_VARIANT=$variant"
 echo "PIF_ENABLED=$en"
 echo "PIF_CONFLICT=$conflict"
 echo "PIF_PICK=$PICKED"
+MGR=$(mgr); keep2=0; case "$MGR" in ksu|apatch) keep2=1 ;; esac
+echo "PIF_MGR=$MGR"
+echo "PIF_KEEP2=$keep2"
 [ -n "$mods_out" ] && printf '%s\n' "$mods_out" | sed '/^$/d'
 echo "ZYGISK_STATE=$zstate"
 echo "ZYGISK_NAME=$zname"

@@ -12,7 +12,8 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | --- | --- |
 | [App stopped working after a change](#app-broke) | A banking app crashes, or RCS stops — a reinstall fixes it |
 | [Stuck at basic integrity](#basic-only) | Play Integrity passes basic but not device or strong |
-| [UPD-01 to UPD-09](#upd-01) | Updates: this module (Settings > Updates), Oh My Keymint (OMK tab) and the Play Integrity provider (Play Integrity tab) |
+| [UPD-01 to UPD-10](#upd-01) | Updates: this module (Settings > Updates), Oh My Keymint (OMK tab) and the Play Integrity provider (Play Integrity tab) |
+| [PIF-01](#pif-01) | A Play Integrity provider's own action (Play Integrity tab) |
 | [INS-01 to INS-08](#ins-01) | Installing Oh My Keymint or RKP-Mfr-Auto-Match from the Main tab |
 | [LNK-01 to LNK-04](#lnk-01) | This WebUI on the Oh My Keymint card |
 | [CFG-01 to CFG-03](#cfg-01) | Saving or restoring OMK's settings |
@@ -78,6 +79,14 @@ How this part works, and why: [Technical reference](technical.md#7-distribution-
 
 ### UPD-09
 **Could not open the RKP-Mfr-Auto-Match WebUI from the update prompt.** The button only shows when the app in front is a WebUI screen (KernelSU and its forks, APatch, MMRL, WebUI X, KsuWebUI), and it asks that same app to open the other module. Some apps or versions refuse that. Open the module from your manager's module list and update it there.
+
+### UPD-10
+**The provider's zip carries the module id of another provider that is installed, and nothing was installed.** A module always lands on its own id, so this build would have taken that provider's place. Play Integrity Fork up to v19 uses `playintegrityfix`, which is PIF Inject's id too; its newer builds, and so the Canary, use `playintegrityfork`. To keep both, pick **Canary** for Play Integrity Fork. If you do want it in the other one's place, the Play Integrity tab says so in that provider's box and offers the install under **More**.
+
+## A provider's own action (PIF)
+
+### PIF-01
+**Run action ended with an error.** The action is the provider's own script (its fingerprint update); this addon only starts it and shows what it printed. The output says why: usually no connection to the sites it downloads from, or a page there that changed. Try again later, or use the provider's own WebUI (**Open WebUI**). If it keeps failing, report it to the provider's maintainer with that output, not here.
 
 ## Installing Oh My Keymint or RKP-Mfr-Auto-Match (INS)
 

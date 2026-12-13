@@ -134,7 +134,11 @@ chk "pif: id change -> custom.pif.json carried over" 'grep -q custom "$T/adb/mod
 mkdir -p "$T/adb/modules/kowx"; printf 'id=playintegrityfix\nname=Play Integrity Fix [INJECT]\nauthor=KOWX712\n' > "$T/adb/modules/kowx/module.prop"
 chk "pif: PIF Inject is never removed by a switch" 'rm -rf "$T/adb/modules/playintegrityfix"; mv "$T/adb/modules/kowx" "$T/adb/modules/playintegrityfix"; R pif-install "$T/forkcan.zip" playintegrityfix >/dev/null; [ ! -f "$T/adb/modules/playintegrityfix/remove" ]'
 chk "pif: odd installed id ignored" 'mkdir -p "$T/adb/modules/omk_control"; rm -f "$T/adb/modules/omk_control/remove"; R pif-install "$T/kow.zip" omk_control >/dev/null; [ ! -f "$T/adb/modules/omk_control/remove" ]'
-chk "pif: a failed install removes nothing" 'rm -f "$T/adb/modules/playintegrityfork/remove"; [ "$(FAKE_RC=2 val "$(FAKE_RC=2 R pif-install "$T/fork19.zip" playintegrityfork)")" = failed ] && [ ! -f "$T/adb/modules/playintegrityfork/remove" ]'
+# PIF Inject now sits on the id playintegrityfix, and Play Integrity Fork v19 carries that id too: its zip would take PIF
+# Inject's place. Refused unless that was asked for (replace); nothing is installed, marked or kept for Revert.
+chk "pif: a zip with another provider's id is refused" 'rm -f "$T/adb/modules/playintegrityfork/remove"; O=$(R pif-install "$T/fork19.zip" playintegrityfork); [ "$(val "$O")" = clash ] && [ ! -f "$T/adb/modules/playintegrityfork/remove" ] && grep -q "would replace" "$P"'
+chk "pif: ...and goes through when replacing was asked for" '[ "$(val "$(R pif-install "$T/fork19.zip" playintegrityfork replace)")" = ok ]'
+chk "pif: a failed install removes nothing" 'rm -f "$T/adb/modules/playintegrityfork/remove"; [ "$(FAKE_RC=2 val "$(FAKE_RC=2 R pif-install "$T/fork19.zip" playintegrityfork replace)")" = failed ] && [ ! -f "$T/adb/modules/playintegrityfork/remove" ]'
 # Live apply: a fake manager that stages like KernelSU / Magisk (modules_update/<id> + an "update" marker on the live one)
 printf '#!/bin/sh\nid=$(unzip -p "$1" module.prop | sed -n "s/^id=//p")\nrm -rf "$OMK_TEST_ADB/modules_update/$id"; mkdir -p "$OMK_TEST_ADB/modules_update/$id" "$OMK_TEST_ADB/modules/$id"\nunzip -o -q "$1" -d "$OMK_TEST_ADB/modules_update/$id"\ntouch "$OMK_TEST_ADB/modules/$id/update"\n' > "$T/bin/mgrstage"; chmod +x "$T/bin/mgrstage"
 printf '#!/bin/sh\necho "$*" >> "$KILL_LOG"\n' > "$T/bin/killall"; chmod +x "$T/bin/killall"
@@ -166,7 +170,9 @@ printf 'PREV_ID=$(touch %s)\nPREV_VERSION=x\n' "$T/pwned" > "$T/adb/omk_control/
 mv "$T/adb/omk_control/prev/pif/info" "$T/adb/omk_control/prev/pif/info.ok"; mv "$T/adb/omk_control/prev/pif/info.bad" "$T/adb/omk_control/prev/pif/info"
 chk "revert: the kept info is never run" '[ "$(val "$(PATH="$T/bin:$PATH" R pif-revert playintegrityfix)")" = noprev ] && [ ! -f "$T/pwned" ]'
 mv "$T/adb/omk_control/prev/pif/info.ok" "$T/adb/omk_control/prev/pif/info"
-# A second provider next to the running one (PIF Inject + Play Integrity Fork): installed on but paused (hot swap)
+# A second provider next to the running one (PIF Inject + Play Integrity Fork): installed on but paused (hot swap).
+# Hot swap is for KernelSU and APatch (pif_pick.sh says why); tests/pif_pair.test.sh has the other managers.
+export OMK_TEST_MGR=ksu
 rm -rf "$T/pk"; mkdir -p "$T/pk/zygisk"; printf 'id=playintegrityfork\nname=Play Integrity Fork\nauthor=osm0sis\nversion=v20-Canary\nversionCode=26121200\nupdateJson=https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/update.json\n' > "$T/pk/module.prop"
 echo so > "$T/pk/zygisk/arm64-v8a.so"; echo "fork dex 20" > "$T/pk/classes.dex"; (cd "$T/pk" && zip -q -r "$T/fork.zip" .)
 F="$T/adb/modules/playintegrityfork"; FS="$T/adb/modules_update/playintegrityfork"; SO="$T/adb/pif_script_only"
@@ -185,10 +191,11 @@ chk "hot swap back: PIF Inject resumed, Fork paused" '[ ! -f "$SO" ] && [ -f "$F
 chk "a script-only mode set in PIF's own WebUI is left alone" '[ -f "$SO" ]'
 rm -f "$SO"
 chk "pif-use: odd ids ignored" '[ "$(val "$(R pif-use x "../x" "a;b")")" = "" ] && [ ! -e "$T/adb/x" ]'
-# an update of the paused one: goes in place now, stays paused (its new classes.dex set aside), no reboot
+# an update of the paused one. It is loaded (paused, not off), so it follows the same rule as a running one: its Zygisk
+# code is the same -> in place now, still paused (its new classes.dex set aside), no reboot
 sed -i 's/v20-Canary/v21-Canary/' "$T/pk/module.prop"; echo "fork dex 21" > "$T/pk/classes.dex"; rm -f "$T/fork2.zip"; (cd "$T/pk" && zip -q -r "$T/fork2.zip" .)
 O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" PATH="$T/bin:$PATH" R pif-install "$T/fork2.zip" playintegrityfork)
-chk "update while paused: in place, still paused, no reboot" '[ "$(applyof "$O")" = hot ] && printf "%s\n" "$O" | grep -qx "UPD_WHY=off" && grep -q v21-Canary "$F/module.prop" && [ ! -f "$F/classes.dex" ] && grep -q "dex 21" "$F/classes.dex.omkpause" && [ ! -d "$FS" ]'
+chk "update while paused: in place, still paused, no reboot" '[ "$(applyof "$O")" = hot ] && grep -q v21-Canary "$F/module.prop" && [ ! -f "$F/classes.dex" ] && grep -q "dex 21" "$F/classes.dex.omkpause" && [ ! -d "$FS" ]'
 # boot after an update outside the WebUI brought classes.dex back: sync pauses it again
 echo "fork dex 22" > "$F/classes.dex"; sh module/pif_pick.sh sync
 chk "boot sync: pick applied again" '[ ! -f "$F/classes.dex" ] && grep -q "dex 22" "$F/classes.dex.omkpause"'
