@@ -3891,7 +3891,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       await loadLib();
       let item = lib[slot].find((x) => x.name === name);
       const dup = item && lib[slot].find((x) => x !== item && x.hash === item.hash);
-      if (dup) { await sh('rm -f ' + q(DIR[slot] + '/' + name)); await loadLib(); item = lib[slot].find((x) => x.name === dup.name); }
+      // Same keybox already saved: keep the existing file (and its age). But when the new name pins a repository
+      // number (repo-<id>.xml) and the old one does not, move the old file onto the pinned name so it stays matched.
+      const PIN = /^repo-\d+\.xml$/;
+      if (dup && PIN.test(name) && !PIN.test(dup.name)) { await sh('mv -f ' + q(DIR[slot] + '/' + dup.name) + ' ' + q(DIR[slot] + '/' + name)); await loadLib(); item = lib[slot].find((x) => x.name === name); }
+      else if (dup) { await sh('rm -f ' + q(DIR[slot] + '/' + name)); await loadLib(); item = lib[slot].find((x) => x.name === dup.name); }
       return item || null;
     }
     // Copy a library file over the keybox OMK reads (TEE or StrongBox).
@@ -4248,7 +4252,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const u = (lib[slot] || []).find((x) => x.hash && x.hash === inUseHash());
         if (u) { const m = /^repo-(\d+)(?:\.xml)?$/.exec(u.name || ''); if (m) return items.some((it) => String(it.id) === m[1]) ? m[1] : null; }
         const uInfo = u ? u.info : ((state.kbUse && state.kbUse[slot]) || null);
-        if (uInfo) { const hits = items.filter((it) => sameKbInfo(it, uInfo)); if (hits.length === 1) return String(hits[0].id); }
+        if (uInfo) { const hits = pickFor(uInfo); if (hits.length === 1) return String(hits[0].id); }
         return null;
       };
       const renderHead = () => {
@@ -4273,12 +4277,23 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (it.cert_count != null && Number(it.cert_count) !== (info.keys || []).reduce((s, k) => s + (k.certs || 0), 0)) return false;
         return true;
       };
+      // Same expiry to the second (within 2 s). The list's nearest_expiry is a full instant and a keybox's earliest
+      // notAfter is read to the second, so this splits twins that share the day, cert count and RKP flag.
+      const nearKb = (it, info) => { const a = Date.parse(it.nearest_expiry || ''); return !!info && info.until != null && !isNaN(a) && Math.abs(a - Number(info.until)) <= 2000; };
+      // The rows that best match a keybox: the fingerprint, narrowed by the exact expiry second when it leaves twins.
+      // If the second does not split them either (or the list carries only a day), all the fingerprint matches remain.
+      const pickFor = (info) => {
+        const loose = (items || []).filter((it) => sameKbInfo(it, info));
+        if (loose.length < 2) return loose;
+        const exact = loose.filter((it) => nearKb(it, info));
+        return exact.length ? exact : loose;
+      };
       // Does repo row `it` correspond to library item `x`? A repo-<id> name is decisive (and only matches that id);
-      // otherwise fall back to the content fingerprint.
+      // otherwise fall back to the content fingerprint, narrowed as above.
       const matchKb = (it, x) => {
         const m = /^repo-(\d+)(?:\.xml)?$/.exec(x.name || '');
         if (m) return String(it.id) === m[1];
-        return sameKbInfo(it, x.info);
+        return pickFor(x.info).indexOf(it) >= 0;
       };
       // Developer log (only while the debug switch is on): one line per load saying why each row did or did not get a
       // tick, so edge cases - twins that share an expiry, a keybox applied from outside, a file-picker import - are
@@ -4367,7 +4382,39 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const credit = h('p', { class: 'kb-repo-credit dim' }, t('keybox.repoCredit'));   // plain attribution, not a link
       // The "From Repo" row is the button that opens the repository (like From File / From AOSP), keeping its Recommended
       // tag. It is returned on its own so importStack can place it right above From File; the list above is reference only.
-      const repoBtn = impBtn('repo', t('keybox.impRepo'), go(() => { toast(t('keybox.repoViaPage')); openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); }); }), t('keybox.impRecommended'));
+      // Which TAKR entry a repository-page download was. The page only hands over a one-time link, never the number, so
+      // work it out: the content fingerprint first; twins (same expiry day, cert count and RKP flag) by the exact expiry
+      // second; twins that still tie by whose download count went up while the page was open. The answer becomes the
+      // file name (repo-<id>.xml), which then pins the in-use and saved ticks to the right row for good. null = unknown,
+      // and the file keeps a time-stamped name as before.
+      const countsOf = (list) => { const m = {}; (list || []).forEach((it) => { m[it.id] = Number(it.download_count) || 0; }); return m; };
+      const fetchPool = () => (noMatch ? kbRepoAll() : kbRepoMatch(detMfr));
+      const makeResolver = () => {
+        let before = countsOf(items), picked = false;
+        fetchPool().then((l) => { if (!picked) before = countsOf(l); }).catch(() => { /* keep the list's own counts */ });
+        return async (txt) => {
+          picked = true;
+          let info = null;
+          try { info = kbInspect(kbNormalize(kbAutoDecode(txt))); } catch (e) { return null; }
+          const loose = (items || []).filter((it) => sameKbInfo(it, info));
+          let id = null, how = 'none';
+          if (loose.length === 1) { id = String(loose[0].id); how = 'fingerprint'; }
+          else if (loose.length > 1) {
+            const exact = loose.filter((it) => nearKb(it, info));
+            if (exact.length === 1) { id = String(exact[0].id); how = 'expiry-second'; }
+            else {
+              try {
+                const after = countsOf(await fetchPool());
+                const up = loose.filter((it) => after[it.id] != null && after[it.id] > (before[it.id] || 0));
+                if (up.length === 1) { id = String(up[0].id); how = 'download-count'; }
+              } catch (e) { /* best effort */ }
+            }
+          }
+          dbgRepo(slot + ' repo-pick: candidates=' + (loose.map((it) => it.id).join(',') || '-') + ' -> ' + (id || 'unknown') + ' (' + how + ')');
+          return id;
+        };
+      };
+      const repoBtn = impBtn('repo', t('keybox.impRepo'), go(() => { toast(t('keybox.repoViaPage')); openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); }, makeResolver()); }), t('keybox.impRecommended'));
       return {
         list: h('div', { class: 'kb-repo' },
           h('div', { class: 'kb-repo-row kb-repo-head-row' }, headEl, refreshBtn),
@@ -4431,7 +4478,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // mfr (optional): prefill the page's manufacturer search so matches for this device come up first (keybox-first, no
     // spoofing when a match exists). Best-effort — the query is dropped harmlessly if the site ignores it (a standard
     // filter is being requested upstream). The origin is unchanged, so the handshake still matches REPO_KB_URL.
-    function openRepo(slot, mfr, onDone) {
+    function openRepo(slot, mfr, onDone, resolveId) {
       const overlay = h('div', { class: 'repo-overlay' });
       const src = REPO_KB_URL + (mfr ? '/?q=' + encodeURIComponent(mfr) : '');
       const iframe = h('iframe', { class: 'repo-frame', src: src, allow: 'clipboard-read *; clipboard-write *' });
@@ -4454,7 +4501,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (ev.data.type === 'download' && typeof ev.data.url === 'string') {
           stop();
           toast(t('keybox.fetching'));
-          kbFetch(ev.data.url).then((txt) => importTo(slot || 'tee', txt, 'repo-' + new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-')))
+          const stamp = 'repo-' + new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+          kbFetch(ev.data.url)
+            .then((txt) => (resolveId ? resolveId(txt).catch(() => null) : Promise.resolve(null))
+              .then((id) => importTo(slot || 'tee', txt, id ? 'repo-' + id : stamp)))
             .then(() => { if (onDone) onDone(); })
             .catch((e) => toastErr('KBX-06', String((e && e.message) || e)));
         }
