@@ -248,6 +248,18 @@ html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
 .pick.datepick .actions { margin-top: 0; }
 /* PIF preset with nothing to use: greyed, but still tappable so a tap can say why. */
 .pick.datepick .btn.off { opacity: .45; }
+
+/* Shared "working" gate: greyed, input-blocked, with a centered spinner. Used by the slower hot-apply actions (log
+   save, provider hot-switch, form apply, bulk app select) so the screen shows a loading state instead of looking frozen
+   while a blocking shell call runs. */
+.busy-wait { position: relative; pointer-events: none; }
+.busy-wait > * { opacity: .45; transition: opacity .12s; }
+.busy-wait::after {
+  content: ''; position: absolute; top: 50%; left: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px;
+  border: 3px solid var(--btn-border, var(--border)); border-top-color: var(--accent); border-radius: 50%;
+  animation: busy-spin .8s linear infinite; pointer-events: none;
+}
+@keyframes busy-spin { to { transform: rotate(360deg); } }
 .date-entry { display: flex; gap: 8px; align-items: stretch; }
 .date-entry .date-disp { flex: 1 1 auto; min-height: 40px; }
 /* calendar button: a square holding an invisible native date input over it, so a tap opens the OS picker without the

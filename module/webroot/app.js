@@ -109,6 +109,15 @@
   // has the same shape as sh(). If the command dies without an exit code (killed), it ends as failed.
   const BG_DIR = '/data/adb/omk_control/bg';
   const nextFrame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 60)));
+  // Show a greyed, input-blocked "working" state on a card while a slow hot-apply runs, and let it paint (nextFrame)
+  // before the work starts - so a blocking shell call or a synchronous redraw right after does not swallow the first
+  // frame and leave the screen looking frozen. The state is cleared even if the work throws or returns early.
+  async function withBusyEl(el, fn) {
+    if (el) { el.classList.add('busy-wait'); el.setAttribute('aria-busy', 'true'); }
+    await nextFrame();
+    try { return await fn(); }
+    finally { if (el) { el.classList.remove('busy-wait'); el.removeAttribute('aria-busy'); } }
+  }
   async function shBg(cmd) {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const base = BG_DIR + '/' + id;
@@ -642,7 +651,7 @@
     });
 
     const save = h('button', { class: 'btn primary' }, t('btn.save'));
-    save.addEventListener('click', async () => {
+    save.addEventListener('click', () => withBusyEl(box, async () => {
       // Apply the changes onto the files as they are now, not onto the copy read when the WebUI opened: if OMK (or
       // anything else) changed them since, those changes stay. Only the fields changed here are rewritten.
       const fresh = await shParts([['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)]]);
@@ -706,7 +715,7 @@
       if (needKeymint && !needReboot && await restart('keymint', true)) toast(t('toast.savedRestarted', { n: changed }));
       else toast(t(needReboot ? 'toast.savedReboot' : 'toast.saved', { n: changed }));
       render();
-    });
+    }));
     box.appendChild(h('div', { class: 'actions' }, save, extraFooter || null));
     return box;
   }
@@ -888,6 +897,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // greyed, so bulk actions can't overlap; a single-toggle soft write already in flight is waited out first.
     async function runBulk(mutate) {
       setBusy(true, true);
+      await nextFrame();   // let the greyed/blocked state paint before the scan and the (synchronous) list redraw
       try {
         while (committing) await new Promise((r) => setTimeout(r, 50));
         committing = true;
@@ -1568,7 +1578,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (v.reboot) actions.push(confirmBtn(t('btn.rebootDevice'), 'btn primary', () => { sh('reboot'); }));
     // none installed: the list on the Play Integrity tab installs one from here
     if (!p.mods.length && active !== 'integrity') actions.push(h('button', { class: 'btn primary', onclick: () => goTab('integrity', 'pif-list') }, t('pif.new.go')));
-    return h('div', { class: 'card keep-active', id: 'pif-card' },
+    return h('div', { class: 'card keep-active' + (pifUi.busy ? ' busy-wait' : ''), id: 'pif-card' },
       h('div', { class: 'card-title' }, t('pif.title')),
       h('p', { class: 'note' }, t('pif.desc')),
       (Date.now() <= PIXEL_NOTE_UNTIL ? h('p', { class: 'note' }, t('pif.pixelNote')) : null),
@@ -2218,7 +2228,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!sw.checked) { toast(t('dev.needLog'), true); return; }
       if (devBusy) return;
       devBusy = true; devSave.classList.add('locked');
-      try { await saveDevLog(); await load(); } finally { devBusy = false; devSave.classList.toggle('locked', !sw.checked); }
+      try { await withBusyEl(devBox, async () => { await saveDevLog(); await load(); }); }
+      finally { devBusy = false; devSave.classList.toggle('locked', !sw.checked); }
     } }, t('dev.save'));
     // "Keep developer options": persists the unlock in a root-only flag so Save log to Download stays after a reload.
     const devKeep = h('input', { type: 'checkbox' });
