@@ -4336,8 +4336,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const libLine = (lib[slot] || []).map((x) => (x.name || '?') + '#' + String(x.hash || '').slice(0, 6) + '/' + fpOf(x.info)).join(' ');
         dbgRepo(slot + ' inUseHash=' + String(inUseHash() || '').slice(0, 6) + ' inUse=' + (u ? u.name + '#' + String(u.hash).slice(0, 6) : (kbu ? 'extFile/' + fpOf(kbu) : 'none')) + ' | rows: ' + rows + ' | lib: ' + libLine);
       };
-      // A row shows the keybox and its state (in use / saved). Tapping it only explains that state, so a tap is never a
-      // dead end; the repository still opens from the button below, and switching is done from the Active card.
+      // A row shows the keybox and its state (in use / saved). Tapping a saved one switches to it; a not-downloaded one
+      // says to get it first, the one in use says so. Downloading still goes through the repository button below.
       const rowEl = (it) => {
         // "in use" is the single row computeUsedId settled on (null when nothing matches, or when twins make it
         // ambiguous, so at most one row is ever ticked). "saved" marks any other repo keybox we also hold in the library.
@@ -4345,9 +4345,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const saved = !used && (lib[slot] || []).some((x) => matchKb(it, x));
         const right = used ? h('span', { class: 'kb-repo-used' }, '✓ ' + t('keybox.repoUsedLabel'))
           : (saved ? h('span', { class: 'kb-repo-saved dim' }, '✓ ' + t('keybox.repoSaved')) : null);
-        // A not-yet-downloaded keybox says to get it first; a saved one points to the Active card's switch; the one in
-        // use says so. It never changes the keybox itself - downloading and switching stay deliberate.
-        const onTap = () => toast(t(used ? 'keybox.repoRowUsed' : saved ? 'keybox.repoRowSaved' : 'keybox.repoNeedDl', { id: it.id, btn: t('keybox.impRepo') }));
+        // Tap a saved keybox to switch to it; a not-downloaded one says to get it first; the one in use says so.
+        // Downloading stays deliberate (the repository button below).
+        const onTap = () => {
+          if (used) { toast(t('keybox.repoRowUsed', { id: it.id })); return; }
+          if (saved) { const li = (lib[slot] || []).find((x) => matchKb(it, x)); if (li) { useFor(li); return; } }
+          toast(t('keybox.repoNeedDl', { id: it.id, btn: t('keybox.impRepo') }));
+        };
         return h('button', { type: 'button', class: 'kb-repo-item' + (used ? ' used' : (saved ? ' saved' : '')), onclick: onTap,
           'aria-label': rowText(it) + (used ? ' — ' + t('keybox.repoUsedLabel') : (saved ? ' — ' + t('keybox.repoSaved') : '')) },
           h('span', { class: 'kb-repo-dot', 'aria-hidden': 'true' }, '🟢'),
