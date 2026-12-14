@@ -692,11 +692,12 @@
       const jobs = [];
       if (cfg !== state.cfg) jobs.push(['cfg', CFG, cfg]);
       if (inj !== state.inj) jobs.push(['inj', INJ, inj]);
-      for (const j of jobs) {
-        const r = await writeFile(j[1], j[2]);
-        if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
-        state[j[0]] = j[2];
-      }
+      // config.toml and injector.toml are separate files and writeFile uses a per-file temp, so there is nothing to
+      // clobber: write them together. State is updated only for the ones that actually succeeded.
+      const wr = await Promise.all(jobs.map((j) => writeFile(j[1], j[2])));
+      jobs.forEach((j, i) => { if (wr[i].ok) state[j[0]] = j[2]; });
+      const bad = wr.findIndex((r) => !r.ok);
+      if (bad !== -1) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(wr[bad]) })); return; }
       if (needReboot) state.needReboot = true;
       // remember which telephony values were typed here (see the Device tab), so they keep showing as typed
       const tel = ctrls.filter((c) => c.d.section === 'device' && c.d.prop === '');
@@ -2263,9 +2264,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const lvl = T.quote(on ? 'debug' : 'off');
         const cfg1 = cfg0 ? T.set(cfg0, 'main', 'log_level', lvl) : cfg0;
         const inj1 = inj0 ? T.set(inj0, 'main', 'log_level', lvl) : inj0;
+        // Two separate files, per-file temp in writeFile: write them together, nothing to clobber.
+        const lw = [];
+        if (cfg1 && cfg1 !== state.cfg) lw.push(['cfg', CFG, cfg1]);
+        if (inj1 && inj1 !== state.inj) lw.push(['inj', INJ, inj1]);   // injector re-reads per app, no restart
+        const lr = await Promise.all(lw.map((j) => writeFile(j[1], j[2])));
         let hotNeeded = false;
-        if (cfg1 && cfg1 !== state.cfg) { const r = await writeFile(CFG, cfg1); if (r.ok) { state.cfg = cfg1; hotNeeded = true; } }
-        if (inj1 && inj1 !== state.inj) { const r = await writeFile(INJ, inj1); if (r.ok) state.inj = inj1; }   // injector re-reads per app, no restart
+        lw.forEach((j, i) => { if (lr[i].ok) { state[j[0]] = j[2]; if (j[0] === 'cfg') hotNeeded = true; } });
         if (hotNeeded) await restart('keymint', true);   // config.toml log level applies after a (hot) keymint restart
       } catch (e) { /* the debug switch itself already applied; OMK's own level is best-effort */ }
       await load();
