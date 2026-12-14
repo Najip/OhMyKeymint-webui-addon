@@ -1590,6 +1590,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Switch to one provider: the others are paused (a hot pair, live) or get the manager's disable marker (a reboot).
   // A provider of a hot pair that is not loaded yet takes over at the next reboot; nothing changes before that, and
   // picking the one that runs takes it back. Then the list is read again and the toast says which of these it was.
+  // Trace PIF provider actions to the debug log so the two-provider setup is easier to follow over time. The line is kept
+  // only while the Debug log switch is on (debuglog.sh drops it otherwise). It carries provider ids, the result and any
+  // clash only - never accounts, emails or keys.
+  const logPif = (m) => bg(sh('sh ' + q(DBG_SH) + ' log PIF ' + q(m)));
+
   async function pifUse(id) {
     if (pifUi.busy || selfUi.busy) return;
     const was = pifView();
@@ -1601,6 +1606,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const done = /UPD_RESULT=ok/.test(r.out || '');
       const hot = /PICK_HOT=1/.test(r.out || ''), live = !/PICK_LIVE=0/.test(r.out || '');
       await loadPif();
+      { const nv = pifView(); logPif('use ' + id + (done ? ' ok' : ' failed') + (hot ? ' hot' : '') + (done && !live ? ' reboot' : '') + (nv.clash && nv.clash.length ? ' clash=' + nv.clash.join(',') : '')); }
       if (!done) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
       const now = pifView(), picked = now.mods.find((m) => m.id === id);
       if (now.clash.length) toast(t('pif.use.both'), true);
@@ -1619,7 +1625,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     try {
       const r = await sh('sh ' + q(SELFUPD) + ' pif-keep ' + q(id));
       await loadPif();
-      if (/UPD_RESULT=ok/.test(r.out || '')) toast(t('pi.kept')); else toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) }));
+      const ok = /UPD_RESULT=ok/.test(r.out || '');
+      logPif('keep ' + id + (ok ? ' ok' : ' failed'));
+      if (ok) toast(t('pi.kept')); else toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) }));
     } finally { pifUi.busy = ''; render(); }
   }
   async function pifRefresh() {

@@ -9,7 +9,9 @@
 #   report     makes a snapshot, then prints the fields of the GitHub bug report form (VERSION= DEVICE= ROOT= OMK= TEE=
 #              PIF=) and, after LOG_BEGIN, the end of the log.
 #   clear      deletes the log.
-#   log        adds one line when the switch is on (used by the other scripts).
+#   log <tag> <message...>
+#              adds one line when the switch is on (used by the helper scripts, and by the WebUI to note Play Integrity
+#              provider switches under the PIF tag). Only ids, results and state - never accounts, emails, keys or config.
 #   export <base64 text>
 #              (developer options in the WebUI) makes a snapshot and writes one text file to the Download folder: the
 #              WebUI's own part (timings, errors; passed in as base64), the whole debug log, the updater and installer
@@ -61,7 +63,7 @@ snapshot() {
   add "OMK: $(sh "$D/omk_check.sh" 2>/dev/null | grep -E '^(OMK_|MFR_)' | tr '\n' ' ')"
   add "$(tee_line)"
   add "link: $(sh "$D/link.sh" status 2>/dev/null | grep -E '^(LINK_|TA_)' | tr '\n' ' ')"
-  add "play integrity: $(sh "$D/pif_check.sh" 2>/dev/null | grep -E '^(PIF_STATUS|PIF_MOD|ZYGISK_)' | tr '\n' ' ')"
+  add "play integrity: $(sh "$D/pif_check.sh" 2>/dev/null | grep -E '^(PIF_STATUS|PIF_ID|PIF_VARIANT|PIF_PICK|PIF_CONFLICT|PIF_PATCH|PIF_PATCH_SRC|PIF_MOD|ZYGISK_)' | tr '\n' ' ')"
   sb=$( (pm has-feature android.hardware.strongbox_keystore 2>/dev/null || cmd package has-feature android.hardware.strongbox_keystore 2>/dev/null) | head -n 1)
   add "strongbox feature: ${sb:-unknown}"
   add "omk files (names and sizes only):"

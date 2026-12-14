@@ -291,7 +291,7 @@ echo "PIF_PICK=$PICKED"
 # such file can linger (a bundled default, or an old custom.pif a later fetch has replaced), so the newest one wins: that
 # is the config a fetch or apply last wrote, and a stale leftover with an older date loses. A "no"/empty/encoded value
 # matches nothing, so the preset simply stays hidden.
-pp=""; pp_list=""
+pp=""; pp_src=""; pp_list=""
 for _d in "$MODS/$PID" "$UPD/$PID" "$ADB"; do
   for _f in "$_d/custom.pif" "$_d/pif.json" "$_d/pif.prop" "$_d/pif.custom"; do
     [ -f "$_f" ] && pp_list="$pp_list $_f"
@@ -300,10 +300,12 @@ done
 if [ -n "$pp_list" ]; then
   for _f in $(ls -t $pp_list 2>/dev/null); do
     _v=$(sed -n 's/.*[Ss][Ee][Cc][Uu][Rr][Ii][Tt][Yy]_[Pp][Aa][Tt][Cc][Hh][^0-9]*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' "$_f" 2>/dev/null | head -n 1)
-    case "$_v" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) pp="$_v"; break ;; esac
+    case "$_v" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) pp="$_v"; pp_src="$_f"; break ;; esac
   done
 fi
 echo "PIF_PATCH=$pp"
+# Which file that date came from, so a wrong/stale patch is easy to trace in the debug log. A path only, never contents.
+echo "PIF_PATCH_SRC=$pp_src"
 MGR=$(mgr); keep2=0; case "$MGR" in ksu|apatch) keep2=1 ;; esac
 echo "PIF_MGR=$MGR"
 echo "PIF_KEEP2=$keep2"
