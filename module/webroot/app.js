@@ -4347,7 +4347,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           : (saved ? h('span', { class: 'kb-repo-saved dim' }, '✓ ' + t('keybox.repoSaved')) : null);
         // A not-yet-downloaded keybox says to get it first; a saved one points to the Active card's switch; the one in
         // use says so. It never changes the keybox itself - downloading and switching stay deliberate.
-        const onTap = () => toast(t(used ? 'keybox.repoRowUsed' : saved ? 'keybox.repoRowSaved' : 'keybox.repoNeedDl', { id: it.id }));
+        const onTap = () => toast(t(used ? 'keybox.repoRowUsed' : saved ? 'keybox.repoRowSaved' : 'keybox.repoNeedDl', { id: it.id, btn: t('keybox.impRepo') }));
         return h('button', { type: 'button', class: 'kb-repo-item' + (used ? ' used' : (saved ? ' saved' : '')), onclick: onTap,
           'aria-label': rowText(it) + (used ? ' — ' + t('keybox.repoUsedLabel') : (saved ? ' — ' + t('keybox.repoSaved') : '')) },
           h('span', { class: 'kb-repo-dot', 'aria-hidden': 'true' }, '🟢'),
