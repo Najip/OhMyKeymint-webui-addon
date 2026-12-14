@@ -566,3 +566,9 @@ html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
 .pi-own { margin: 12px 0 0; }
 /* a command's output in the What's new window */
 .pi-out { margin: 0; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; font-size: 11.5px; line-height: 1.45; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px; }
+
+/* Keybox quick-switch in the Active card: choose a saved keybox without scrolling to the Library. */
+.kb-switch-wrap { margin-top: 6px; }
+.kb-switch { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.kb-switch-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; }
+.kb-switch-item .kb-switch-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

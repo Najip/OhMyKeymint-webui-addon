@@ -3937,6 +3937,21 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return true;
     }
 
+    // Quick-switch: pick any other saved keybox for this slot and apply it from the Active card, without scrolling
+    // down to the Library. Only appears when the slot holds a saved keybox that is not the one in use.
+    function kbSwitcher(slot) {
+      const curHash = slot.id === 'sb' ? lib.sbHash : lib.teeHash;
+      const others = (lib[slot.id] || []).filter((it) => !(it.hash && it.hash === curHash));
+      if (!others.length) return null;
+      const panel = h('div', { class: 'kb-switch', style: 'display:none' });
+      others.forEach((it) => {
+        panel.appendChild(h('button', { class: 'btn kb-switch-item', onclick: () => useFor(it) },
+          h('span', { class: 'kb-switch-name' }, it.name), verdictPill(it.info), rkpPill(it.info)));
+      });
+      const toggle = h('button', { class: 'btn small', onclick: () => { panel.style.display = panel.style.display === 'none' ? '' : 'none'; } }, t('keybox.switch'));
+      return h('div', { class: 'kb-switch-wrap' }, toggle, panel);
+    }
+
     // ---- what is in use right now
     function drawInUse() {
       inUse.textContent = '';
@@ -3980,6 +3995,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
             afterKeyboxChange();
           }));
         }
+        const sw = kbSwitcher(slot);
+        if (sw) line.appendChild(sw);
         line.appendChild(where);
         inUse.appendChild(line);
       });
