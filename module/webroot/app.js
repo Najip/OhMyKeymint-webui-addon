@@ -4250,6 +4250,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       compatEl.appendChild(document.createTextNode(t('keybox.repoRkpOld') + ' '));
       compatEl.appendChild(h('a', { href: RKP.repo + '/releases', onclick: (e) => { e.preventDefault(); openExternal(RKP.repo + '/releases'); } }, t('keybox.repoUpdateRkp') + ' ↗'));
       state.repoKb = state.repoKb || {};
+      state.repoView = state.repoView || {};
       let items = null, loading = true, expanded = false, detMfr = '', noMatch = false;
       const SHOWN = 5;
       const rkpOn = () => !!(state.omk && state.omk.mfr === 'installed');   // the companion is present and enabled
@@ -4393,7 +4394,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           : t('keybox.repoInUseSpoof', { kb: v.kbMfr || '?', mfr: dev });
       }
       async function load(force) {
-        loading = true; noteEl.hidden = true; renderRows();
+        // Show the loading placeholder only when there is nothing to show yet (or on a manual refresh). A background
+        // refresh keeps the current list on screen, so the tab being rebuilt by a status repaint does not flash it.
+        if (force || !items || !items.length) { loading = true; renderRows(); }
+        noteEl.hidden = true;
         const mk = 'm:' + (detMfr || '').toLowerCase();
         try {
           let matches = [];
@@ -4402,11 +4406,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (matches.length) { items = matches; noMatch = false; }
           else { items = (!force && state.repoKb.__all) ? state.repoKb.__all : await kbRepoAll(); state.repoKb.__all = items; noMatch = true; }
         } catch (e) { items = []; noMatch = false; toastErr('KBX-06', (e && e.message) || t('keybox.repoListErr')); }
+        state.repoView[detMfr || ''] = { items, noMatch };   // reused on the next rebuild so it paints at once
         loading = false; renderRows(); renderNote(); refreshStatus();
         libReady.then(() => { renderRows(); logMatch(); });   // repaint the saved / in-use ticks once the library is known (no manual refresh)
       }
+      // Reuse the maker and resolved list from earlier this session, so a background rebuild paints the list at once
+      // instead of flashing the loading state again; the refresh below still runs underneath to catch any change.
+      detMfr = state.repoDet || '';
+      const cv = state.repoView[detMfr || ''];
+      if (cv && cv.items && cv.items.length) { items = cv.items; noMatch = cv.noMatch; loading = false; }
       renderHead(); renderRows();
-      realMfr().then((m) => { detMfr = (m || '').trim(); renderHead(); load(false); });
+      realMfr().then((m) => { detMfr = (m || '').trim(); state.repoDet = detMfr; renderHead(); load(false); });
       const credit = h('p', { class: 'kb-repo-credit dim' }, t('keybox.repoCredit'));   // plain attribution, not a link
       // The "From Repo" row is the button that opens the repository (like From File / From AOSP), keeping its Recommended
       // tag. It is returned on its own so importStack can place it right above From File; the list above is reference only.
