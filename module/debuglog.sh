@@ -107,7 +107,7 @@ export_log() {
     # ways from this shell (the one the WebUI uses), and what this shell has (user, groups, environment, DNS, network).
     echo "--- downloader test (from this WebUI's root shell) ---"
     _to=""; command -v timeout >/dev/null 2>&1 && _to="timeout 20"
-    _url=https://github.com; _out=/data/local/tmp/omk_dltest.html
+    _url=https://github.com; mkdir -p "$HOME_DIR/tmp" 2>/dev/null; _out="$HOME_DIR/tmp/dltest.html"
     echo "id: $(id 2>&1)"
     echo "groups: $(grep -i '^groups' /proc/self/status 2>/dev/null | cut -f2-)"
     echo "env:"; env 2>/dev/null | grep -E '^(PATH|CLASSPATH|BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|ANDROID_[A-Z_]*|LD_[A-Z_]*|ASH_STANDALONE|TMPDIR|HOME|SHELL|MAGISK[A-Z_]*|KSU[A-Z_]*|APATCH[A-Z_]*)=' | sed 's/^/  /'

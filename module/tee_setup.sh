@@ -22,8 +22,15 @@
 #             really is that module and installs it. Nothing else is changed.
 # Prints TEE_RESULT=ok|<reason>. Details of the installer run: /data/adb/omk_control/tee_setup.log
 ADB="${OMK_TEST_ADB:-/data/adb}"
-TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
 HOME_DIR="$ADB/omk_control"
+# Downloads go under the addon's own data folder (root only), not to /data/local/tmp: see selfupdate.sh. The old files
+# are cleared at the next download (old_tmp_clean).
+TMPD="${OMK_TEST_TMP:-$HOME_DIR/tmp}"
+mkdir -p "$TMPD" 2>/dev/null && chmod 700 "$TMPD" 2>/dev/null
+old_tmp_clean() {
+  [ -n "$OMK_TEST_TMP" ] && return 0
+  for _o in omk_original.zip rkp_mfr_auto.zip omk_update.json omk_release.json; do rm -f "/data/local/tmp/$_o" "/data/local/tmp/$_o.part"; done
+}
 # $2 may be several lines (a script's answer): they are joined here, and only while the debug log is on
 dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$HOME_DIR/debug.log"; return 0; }
 MODS="$ADB/modules"
@@ -232,7 +239,7 @@ from_releases_api() {
 }
 
 fetch() {
-  rm -f "$ZIP"; mkdir -p "$TMPD"
+  rm -f "$ZIP"; mkdir -p "$TMPD"; old_tmp_clean
   url=""; tag=""
   if [ -n "$OMK_TEST_API_FILE" ]; then
     from_releases_api "$(cat "$OMK_TEST_API_FILE" 2>/dev/null)"

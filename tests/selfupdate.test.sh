@@ -21,6 +21,10 @@ printf '#!/bin/sh\nwhile [ $# -gt 1 ]; do [ "$1" = "-o" ] && out="$2"; shift; do
 chk "good download accepted and checked" 'FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" | grep -q "UPD_RESULT=ok" && [ -f "$T/tmp/omk_control_update.zip" ]'
 chk "someone else's zip refused and removed" '[ "$(FAKE_ZIP="$T/bad.zip" PATH="$T/bin:$PATH" val "$(FAKE_ZIP="$T/bad.zip" PATH="$T/bin:$PATH" R fetch "$GOOD")")" = badzip ] && [ ! -f "$T/tmp/omk_control_update.zip" ]'
 
+# without the test override the download lands under the addon's own data folder, not in /data/local/tmp
+chk "download folder is under the addon's data" '(unset OMK_TEST_TMP; FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" | grep -q "UPD_ZIP=$T/adb/omk_control/tmp/omk_control_update.zip") && [ -f "$T/adb/omk_control/tmp/omk_control_update.zip" ]'
+chk "that folder is private" '[ "$(stat -c %a "$T/adb/omk_control/tmp")" = 700 ]'
+
 # a fake manager that records whether the no-questions marker was present
 printf '#!/bin/sh\n[ -f "$OMK_TEST_ADB/omk_control/auto_update" ] && echo "marker present" || echo "marker missing"\necho "installing $1"\nexit ${FAKE_RC:-0}\n' > "$T/bin/mgr"; chmod +x "$T/bin/mgr"
 export OMK_TEST_MANAGER="$T/bin/mgr"

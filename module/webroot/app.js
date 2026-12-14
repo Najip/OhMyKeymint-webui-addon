@@ -2442,7 +2442,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   const CLOSE_SECS = 8;
   const MANAGER_PKGS = ['me.weishu.kernelsu', 'com.rifsxd.ksunext', 'com.sukisu.nova', 'com.sukisu.ultra', 'com.resukisu.resukisu', 'me.bmax.apatch', 'com.topjohnwu.magisk', 'com.dergoogler.mmrl.wx', 'com.dergoogler.mmrl', 'io.github.a13e300.ksuwebui'];
   const PROG_FILE = HOME + '/update.progress';
-  const ZIP_FILE = '/data/local/tmp/omk_control_update.zip';
+  // The files selfupdate.sh downloads to (ZIP there): under the addon's own data folder, not in /data/local/tmp.
+  const TMP_DIR = HOME + '/tmp';
+  const ZIP_FILE = TMP_DIR + '/omk_control_update.zip';
   const FAIL_KEY = 'omk_control_upd_failcount';
 
   // ---- Progress: one bar (download 0-60 %, install 60-100 %, then the close countdown) and the live output under it.
@@ -2659,7 +2661,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   async function installSelfUpdate(sl, kind, fresh) {
     if (selfUi.busy) return;
     kind = kind === 'omk' || kind === 'pif' ? kind : 'self';
-    const ZIP = { omk: '/data/local/tmp/omk_original_update.zip', pif: '/data/local/tmp/omk_pif_update.zip' }[kind] || ZIP_FILE;
+    const ZIP = { omk: TMP_DIR + '/omk_original_update.zip', pif: TMP_DIR + '/omk_pif_update.zip' }[kind] || ZIP_FILE;
     const CMD = kind === 'self' ? '' : kind + '-';
     stopClose(); stopRetryTimer();
     selfUi.busy = true; selfUi.kind = kind; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false; selfUi.lastSl = sl;

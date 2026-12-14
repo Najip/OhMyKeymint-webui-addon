@@ -26,8 +26,16 @@
 #           such a zip is refused (UPD_RESULT=clash) and nothing is installed.
 # Prints UPD_RESULT=... lines (after install also UPD_APPLY=hot|reboot); the installer's own output is in /data/adb/omk_control/update.log.
 ADB="${OMK_TEST_ADB:-/data/adb}"
-TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
 HOME_DIR="$ADB/omk_control"
+# Downloads and work files go under the addon's own data folder, which only root can enter. They used to go to
+# /data/local/tmp under fixed names, where an app can ask whether such a file exists. The old files are cleared at the
+# next download (old_tmp_clean).
+TMPD="${OMK_TEST_TMP:-$HOME_DIR/tmp}"
+mkdir -p "$TMPD" 2>/dev/null && chmod 700 "$TMPD" 2>/dev/null
+old_tmp_clean() {
+  [ -n "$OMK_TEST_TMP" ] && return 0
+  for _o in omk_control_update.zip omk_original_update.zip omk_pif_update.zip; do rm -f "/data/local/tmp/$_o" "/data/local/tmp/$_o.part"; done
+}
 # $2 may be several lines (a step's answer): they are joined here, and only while the debug log is on
 dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$HOME_DIR/debug.log"; return 0; }
 LIVE="$ADB/modules/omk_control"
@@ -163,7 +171,7 @@ manager() {
 
 fetch() {
   url_ok "$1" || { echo "UPD_RESULT=badurl"; return 1; }
-  rm -f "$ZIP" "$ZIP.part"; mkdir -p "$TMPD" "$HOME_DIR"
+  rm -f "$ZIP" "$ZIP.part"; mkdir -p "$TMPD" "$HOME_DIR"; old_tmp_clean
   { echo "- Downloading ${1##*/}"; echo "  from ${1%/*}"; } > "$PROG"
   [ -n "$(dl_tools)" ] || { echo "! No downloader found on this phone" >> "$PROG"; echo "UPD_RESULT=nodownloader"; return 1; }
   DL_LOG="$PROG"

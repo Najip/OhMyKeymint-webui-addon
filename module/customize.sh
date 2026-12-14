@@ -15,7 +15,10 @@ ui_print "- Installing OhMyKeymint-webui-addon (WebUI for OhMyKeymint)"
 
 # Require the original OhMyKeymint (qwq233/OhMyKeymint) before touching anything.
 # A copy installed a moment ago, even before the reboot, counts as installed.
-OMK_TMP="${TMPDIR:-/data/local/tmp}"
+# The installer's own work folder (every root manager sets TMPDIR). Without one, the addon's private data folder is
+# used, never /data/local/tmp: an app can ask whether a file with a known name exists there.
+OMK_TMP="${TMPDIR:-/data/adb/omk_control/tmp}"
+mkdir -p "$OMK_TMP" 2>/dev/null
 unzip -o "$ZIPFILE" omk_check.sh -d "$OMK_TMP" >&2 || abort "! Failed to read the package"
 OMK_INFO=$(sh "$OMK_TMP/omk_check.sh")
 omk() { printf '%s\n' "$OMK_INFO" | sed -n "s/^OMK_$1=//p" | head -n 1; }
