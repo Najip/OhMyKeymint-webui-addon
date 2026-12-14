@@ -572,3 +572,11 @@ html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
 .kb-switch { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .kb-switch-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; }
 .kb-switch-item .kb-switch-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Recommended-keybox list: calm loading state — greyed placeholder + dots that cycle 1-2-3, not a popping list. */
+.kb-repo-fetching { margin: 2px 0 8px; }
+.load-dots::after { content: '.'; animation: load-dots 1.4s steps(1, end) infinite; }
+@keyframes load-dots { 0% { content: '.'; } 33% { content: '..'; } 66% { content: '...'; } 100% { content: '.'; } }
+.kb-repo-skel-wrap { display: flex; flex-direction: column; gap: 6px; }
+.kb-repo-skel { height: 40px; border-radius: 12px; background: var(--surface-alt); border: 1px solid var(--border); opacity: .4; }
+@media (prefers-reduced-motion: reduce) { .load-dots::after { content: '...'; animation: none; } }

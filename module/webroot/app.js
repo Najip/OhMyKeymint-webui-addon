@@ -4347,7 +4347,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       };
       const renderRows = () => {
         listEl.textContent = '';
-        if (loading) { listEl.appendChild(h('p', { class: 'note dim' }, t('keybox.repoLoading'))); refreshBtn.disabled = true; return; }
+        if (loading) {
+          refreshBtn.disabled = true;
+          // Calm loading state: a greyed-out placeholder the same shape as the rows, with a "Fetching… for <brand>"
+          // line whose dots cycle 1-2-3, instead of the list popping in (which read as a blink).
+          listEl.appendChild(h('p', { class: 'note dim kb-repo-fetching' },
+            (detMfr ? t('keybox.repoFetching', { mfr: detMfr }) : t('keybox.repoFetchingAny')),
+            h('span', { class: 'load-dots', 'aria-hidden': 'true' })));
+          const skel = h('div', { class: 'kb-repo-skel-wrap', 'aria-hidden': 'true' });
+          for (let i = 0; i < 4; i++) skel.appendChild(h('div', { class: 'kb-repo-skel' }));
+          listEl.appendChild(skel);
+          return;
+        }
         refreshBtn.disabled = false;
         if (!items || !items.length) { listEl.appendChild(h('p', { class: 'note dim' }, t('keybox.repoNone'))); return; }
         usedId = computeUsedId();
