@@ -284,6 +284,21 @@ echo "PIF_VARIANT=$variant"
 echo "PIF_ENABLED=$en"
 echo "PIF_CONFLICT=$conflict"
 echo "PIF_PICK=$PICKED"
+# PIF's configured security patch, when it is a plain date (YYYY-MM-DD): the Trust tab offers it as a preset. Providers
+# keep spoof values in a prop file (SECURITY_PATCH=2026-11-05, current forks) or, on older builds, a json
+# ("SECURITY_PATCH": "2026-11-05"). We read whichever exists for the active provider or the common global spots and
+# report only a real date, so a "no"/empty/encoded value just leaves the preset hidden.
+pp=""
+for _d in "$MODS/$PID" "$UPD/$PID" "$ADB" "$MODS/playintegrityfix" "$MODS/playintegrityfork"; do
+  for _f in "$_d/custom.pif" "$_d/pif.json" "$_d/pif.prop" "$_d/pif.custom"; do
+    [ -f "$_f" ] || continue
+    _v=$(sed -n 's/.*[Ss][Ee][Cc][Uu][Rr][Ii][Tt][Yy]_[Pp][Aa][Tt][Cc][Hh][^0-9]*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' "$_f" 2>/dev/null | head -n 1)
+    case "$_v" in
+      [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) pp="$_v"; break 2 ;;
+    esac
+  done
+done
+echo "PIF_PATCH=$pp"
 MGR=$(mgr); keep2=0; case "$MGR" in ksu|apatch) keep2=1 ;; esac
 echo "PIF_MGR=$MGR"
 echo "PIF_KEEP2=$keep2"

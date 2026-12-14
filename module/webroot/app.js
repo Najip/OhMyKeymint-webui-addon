@@ -427,8 +427,11 @@
   async function loadPif() {
     const pf = (await shParts([['pif', 'sh ' + q(PIF_CHECK)]])).pif || { ok: false, out: '' };
     state.pif = null;
+    state.pifPatch = '';
     if (pf.ok && /^PIF_STATUS=/m.test(pf.out)) {
       const m = kvOf(pf.out);
+      // PIF's own configured security patch (a date), offered as a preset on the Trust tab when present.
+      if (/^\d{4}-\d{2}-\d{2}$/.test(m.PIF_PATCH || '')) state.pifPatch = m.PIF_PATCH;
       const mods = pf.out.split('\n').filter((l) => l.startsWith('PIF_MOD=')).map((l) => {
         const a = l.slice(8).split('|');
         // loaded: its Zygisk part is in memory since boot; paused (by hot swap) is always the last field
@@ -552,31 +555,53 @@
         getVal = () => (sel.value === '__custom' ? inp.value.trim() : sel.value);
         wrapper = 'div';
       } else if (d.type === 'datepick') {
-        // Four push-buttons + a calendar for a patch-level date. auto/latest keep OMK's keywords; "5th" pins the 5th of
-        // this month as a literal YYYY-MM-DD (OMK stores these as strings); custom is any calendar date. Picking a date
-        // selects custom. getVal returns exactly what the plain picker would, so the save/validate path is unchanged.
+        // Preset buttons, then a typed field with a calendar, for a patch-level date. auto/latest keep OMK's keywords;
+        // "5th" pins the 5th of this month; "PIF" (shown only when PIF has a configured patch) pins PIF's own date;
+        // custom is any date. OMK stores these as plain YYYY-MM-DD strings, so getVal always returns ISO (or a keyword)
+        // and the save/validate path is unchanged. The field shows the chosen order+separator (Settings > Date format);
+        // its calendar button opens the phone's native picker, which can't be told which format to display.
         cur = T.get(text, d.section, d.key);
         const initial = cur === null ? d.defaultVal : cur;
         const fifth = latestDate();
         const autoPrev = d.autoProp ? String(state.props[d.autoProp] || '') : '';
-        const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s));
-        const dateInp = h('input', { type: 'date', class: 'pick-input', 'aria-label': t('pick.custom') });
+        const pifPatch = isIso(state.pifPatch) ? state.pifPatch : '';
+        let iso = isIso(initial) ? initial : '';
+        let mode = isIso(initial)
+          ? (initial === fifth ? 'fifth' : (pifPatch && initial === pifPatch ? 'pif' : 'custom'))
+          : (initial === 'latest' ? 'latest' : 'auto');
         cueEl = h('small', { class: 'cue' });
-        let mode = isDate(initial) ? (initial === fifth ? 'fifth' : 'custom') : (initial === 'latest' ? 'latest' : 'auto');
-        if (mode === 'custom') dateInp.value = initial;
-        const modes = [['auto', 'pick.auto'], ['latest', 'pick.latest'], ['fifth', 'pick.fifth'], ['custom', 'pick.custom']];
+        const disp = h('input', { type: 'text', class: 'pick-input date-disp', inputmode: 'numeric', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: fmtDate('2026-01-05') });
+        const native = h('input', { type: 'date', class: 'date-native', 'aria-label': t('pick.custom') });
+        const calBtn = h('span', { class: 'date-cal', role: 'button', 'aria-label': t('pick.custom') }, h('span', { class: 'date-cal-ico', 'aria-hidden': 'true' }, '📅'), native);
+        const entry = h('div', { class: 'date-entry' }, disp, calBtn);
+        const modes = [['auto', 'pick.auto'], ['latest', 'pick.latest'], ['fifth', 'pick.fifth']];
+        if (pifPatch) modes.push(['pif', 'pick.pif']);
+        modes.push(['custom', 'pick.custom']);
         const btns = modes.map(([, k]) => h('button', { type: 'button', class: 'btn small' }, t(k)));
+        const shownFor = (mo) => mo === 'auto' ? autoPrev : mo === 'latest' ? '' : mo === 'fifth' ? fifth : mo === 'pif' ? pifPatch : iso;
         const sync = () => {
           btns.forEach((b, i) => b.classList.toggle('primary', modes[i][0] === mode));
-          if (mode === 'custom') { dateInp.disabled = false; }
-          else { dateInp.disabled = true; const prev = mode === 'auto' ? autoPrev : fifth; dateInp.value = isDate(prev) ? prev : ''; }
-          cueEl.textContent = cueFor(d, mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : (dateInp.value || fifth));
+          disp.readOnly = mode !== 'custom';
+          entry.classList.toggle('readonly', mode !== 'custom');
+          const shown = shownFor(mode);
+          if (mode !== 'custom') disp.value = isIso(shown) ? fmtDate(shown) : '';
+          native.value = isIso(shown) ? shown : (isIso(fifth) ? fifth : '');
+          cueEl.textContent = cueFor(d, mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : (isIso(shown) ? shown : fifth));
         };
-        modes.forEach(([m], i) => btns[i].addEventListener('click', () => { mode = m; if (m === 'custom' && !dateInp.value) dateInp.value = fifth; sync(); }));
-        dateInp.addEventListener('change', () => { mode = 'custom'; sync(); });
+        modes.forEach(([m], i) => btns[i].addEventListener('click', () => {
+          const prevShown = shownFor(mode);
+          mode = m;
+          if (m === 'custom') { if (!isIso(iso)) iso = isIso(prevShown) ? prevShown : fifth; disp.value = fmtDate(iso); }
+          sync();
+          if (m === 'custom') disp.focus();
+        }));
+        disp.addEventListener('input', () => { if (mode === 'custom') iso = parseDate(disp.value); });
+        disp.addEventListener('change', () => { if (mode !== 'custom') return; iso = parseDate(disp.value); if (iso) disp.value = fmtDate(iso); sync(); });
+        native.addEventListener('change', () => { if (!native.value) return; iso = native.value; mode = 'custom'; disp.value = fmtDate(iso); sync(); });
+        if (mode === 'custom') disp.value = fmtDate(iso);
         sync();
-        ctrl = h('div', { class: 'pick datepick' }, h('div', { class: 'actions' }, ...btns), dateInp);
-        getVal = () => (mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : mode === 'fifth' ? fifth : dateInp.value.trim());
+        ctrl = h('div', { class: 'pick datepick' }, h('div', { class: 'actions' }, ...btns), entry);
+        getVal = () => (mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : mode === 'fifth' ? fifth : mode === 'pif' ? pifPatch : iso);
         wrapper = 'div';
       } else {
         cur = T.get(text, d.section, d.key);
@@ -4682,8 +4707,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   async function savePrefs() {
     const p = { lang: I.getMode(), theme: document.documentElement.getAttribute('data-theme') || 'system', channel: updChannel(), pifchannel: pifChannel(), omkchannel: omkChannel() };
     Object.keys(FLAG_DEF).forEach((k) => { p[k] = flagOn(k) ? '1' : '0'; });
+    p.datefmt = dateOrder(); p.datesep = dateSep();
     state.prefs = p;
     const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel + '\npifchannel=' + p.pifchannel + '\nomkchannel=' + p.omkchannel +
+      '\ndatefmt=' + p.datefmt + '\ndatesep=' + p.datesep +
       Object.keys(FLAG_DEF).map((k) => '\n' + k + '=' + p[k]).join('');
     const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + "; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(PREFS)),
       'webui_prefs', () => fileIs(PREFS, body));
@@ -4732,6 +4759,45 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (!f.pifchannel || !f.omkchannel) bg(savePrefs());
   }
 
+  // ---- patch-date display format (Settings > Date format) ----
+  // Patch dates are stored as plain YYYY-MM-DD (OMK's own format). Only how they are shown and typed on the Trust tab
+  // changes here: the order (year/month/day arrangement) and the separator, both kept in webui_prefs. The phone's own
+  // date picker can't be told which format to display, which is why the Trust field is a typed box with a calendar
+  // button rather than a bare native date input.
+  const DATE_ORDERS = ['ymd', 'dmy', 'mdy'];
+  const isIso = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s));
+  function dateOrder() { const o = (state.prefs || {}).datefmt; return DATE_ORDERS.indexOf(o) >= 0 ? o : 'ymd'; }
+  function dateSep() { const s = (state.prefs || {}).datesep; return (typeof s === 'string' && s.length) ? s : '-'; }
+  const sanitizeSep = (s) => String(s == null ? '' : s).replace(/[=\r\n\t]/g, '').slice(0, 2);
+  function fmtDate(iso) {
+    if (!isIso(iso)) return '';
+    const p = String(iso).split('-'), y = p[0], m = p[1], d = p[2], sep = dateSep(), o = dateOrder();
+    return (o === 'dmy' ? [d, m, y] : o === 'mdy' ? [m, d, y] : [y, m, d]).join(sep);
+  }
+  // Read a typed date back to YYYY-MM-DD. Forgiving about the separator; a lone 4-digit group is taken as the year
+  // wherever it sits (so pasting an ISO date into a day-first field still works), otherwise the order setting decides.
+  function parseDate(str, order) {
+    order = order || dateOrder();
+    const nums = String(str).match(/\d+/g) || [];
+    if (nums.length !== 3) return '';
+    const mk = (y, m, d) => { const mm = +m, dd = +d; if (String(y).length !== 4 || !(mm >= 1 && mm <= 12) || !(dd >= 1 && dd <= 31)) return ''; const p2 = (n) => (n < 10 ? '0' + n : '' + n); return y + '-' + p2(mm) + '-' + p2(dd); };
+    const four = nums.filter((n) => n.length === 4);
+    if (four.length === 1) {
+      const yi = nums.indexOf(four[0]);
+      if (yi === 0) return mk(nums[0], nums[1], nums[2]);
+      const rest = nums.filter((_, i) => i !== yi);
+      return order === 'dmy' ? mk(four[0], rest[1], rest[0]) : mk(four[0], rest[0], rest[1]);
+    }
+    return order === 'dmy' ? mk(nums[2], nums[1], nums[0]) : order === 'mdy' ? mk(nums[2], nums[0], nums[1]) : mk(nums[0], nums[1], nums[2]);
+  }
+  function setDateFmt(order, sep) {
+    const p = Object.assign({}, state.prefs || {});
+    if (order !== undefined) p.datefmt = DATE_ORDERS.indexOf(order) >= 0 ? order : 'ymd';
+    if (sep !== undefined) p.datesep = sanitizeSep(sep);
+    state.prefs = p;
+    bg(savePrefs());
+  }
+
   function applyStaticI18n() {
     document.title = t('app.title');
     document.querySelectorAll('[data-i18n]').forEach((n) => { n.textContent = t(n.getAttribute('data-i18n')); });
@@ -4773,6 +4839,26 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     });
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.themeCard')),
       h('div', { class: 'setting-desc' }, t('settings.themeDesc')), themeGrid));
+
+    // Date format: how patch dates are shown and typed on the Trust tab (order + separator). The stored value stays ISO.
+    const dfOrders = [['ymd', 'datefmt.ymd'], ['dmy', 'datefmt.dmy'], ['mdy', 'datefmt.mdy']];
+    const dfGrid = h('div', { class: 'theme-grid' });
+    const dfPrev = h('span', { class: 'df-preview' }, fmtDate('2026-01-05'));
+    const dfSep = h('input', { type: 'text', class: 'sep-input', maxlength: '2', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': t('datefmt.sep') });
+    dfSep.value = dateSep();
+    const dfRefresh = () => { dfGrid.querySelectorAll('.theme-opt').forEach((b, i) => b.classList.toggle('active', dfOrders[i][0] === dateOrder())); dfPrev.textContent = fmtDate('2026-01-05'); };
+    dfOrders.forEach(([code, k]) => {
+      const b = h('button', { type: 'button', class: 'theme-opt' + (dateOrder() === code ? ' active' : '') }, h('span', {}, t(k)));
+      b.addEventListener('click', () => { setDateFmt(code, undefined); dfRefresh(); toast(t('toast.dateFmtUpdated')); });
+      dfGrid.appendChild(b);
+    });
+    dfSep.addEventListener('input', () => { setDateFmt(undefined, dfSep.value); dfPrev.textContent = fmtDate('2026-01-05'); });
+    dfSep.addEventListener('change', () => { dfSep.value = dateSep(); dfPrev.textContent = fmtDate('2026-01-05'); });
+    wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.dateFmtCard')),
+      h('div', { class: 'setting-desc' }, t('settings.dateFmtDesc')), dfGrid,
+      h('div', { class: 'df-sep-row' },
+        h('label', { class: 'df-sep-field' }, h('span', { class: 'lbl' }, t('datefmt.sep')), dfSep),
+        h('span', { class: 'df-prev' }, t('datefmt.preview'), ' ', dfPrev))));
 
     wrap.appendChild(updateCard());
     wrap.appendChild(debugCard());
