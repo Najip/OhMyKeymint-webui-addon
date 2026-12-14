@@ -3737,9 +3737,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const sbBox = h('div');
     const inUse = h('div');
     const lib = { tee: [], sb: [], teeHash: '', sbHash: '' };
-    // Resolves once the library has been read at least once, so the repo list can repaint its saved / in-use ticks as
-    // soon as the data is known - without the user pressing refresh.
-    let libLoaded = false, libReadyRes = null; const libReady = new Promise((res) => { libReadyRes = res; });
+    // Reuse the library read earlier this session so a background rebuild (a status repaint rebuilds the whole tab)
+    // paints the Active card and the saved / in-use ticks at once, instead of waiting for a fresh read and flashing.
+    if (state.libCache) { lib.tee = state.libCache.tee; lib.sb = state.libCache.sb; lib.teeHash = state.libCache.teeHash; lib.sbHash = state.libCache.sbHash; }
+    // Resolves once the library has been read, so the repo list can repaint its saved / in-use ticks without a manual
+    // refresh. When the cache above is present the data is already known, so resolve it right away.
+    let libLoaded = !!state.libCache, libReadyRes = null; const libReady = new Promise((res) => { libReadyRes = res; });
+    if (libLoaded) { libReadyRes(); libReadyRes = null; }
     const kset = { auto: true, limit: 5, expired: true };
     let fresh = null;   // the keybox that was just added: never cleaned up in the same run
     const DIR = { tee: KB_LIB, sb: KB_LIB_SB };
@@ -3766,6 +3770,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       });
       lib.tee.concat(lib.sb).forEach((it) => { it.info = kbInspect(it.xml); it.size = it.xml.length; });
       if (!skipTidy && await tidy()) return;
+      state.libCache = { tee: lib.tee, sb: lib.sb, teeHash: lib.teeHash, sbHash: lib.sbHash };   // reused on the next rebuild
       drawInUse(); drawLib(teeBox, 'tee'); drawLib(sbBox, 'sb'); syncSettings();
       libLoaded = true; if (libReadyRes) { libReadyRes(); libReadyRes = null; }
     };
@@ -4577,6 +4582,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(sbWarnCard(sbGate));
     wrap.appendChild(sbCard);
 
+    // Already-known library (a rebuild): paint the Active card and library from it at once; loadLib refreshes underneath.
+    if (state.libCache) { drawInUse(); drawLib(teeBox, 'tee'); drawLib(sbBox, 'sb'); }
     bg(loadLib());
     bg(loadSources());
     return wrap;
