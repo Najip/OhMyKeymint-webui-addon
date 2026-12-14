@@ -171,7 +171,8 @@ textarea.mono { font-size: 12.5px; }
 .kb-repo-credit { display: inline-block; margin-top: 8px; font-size: 12px; }
 .kb-repo-hint { margin: 2px 0 8px; }
 .kb-repo-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
-.kb-repo-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.kb-repo-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; font-size: 14px; color: inherit; font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: filter .15s; }
+.kb-repo-item:active { filter: brightness(.94); }
 .kb-repo-item-tx { flex: 1; min-width: 0; white-space: normal; }
 .kb-repo-tick { flex: none; width: 1em; color: var(--ok); font-weight: 700; }
 .kb-repo-item.used { border-color: var(--ok); color: var(--ok); }
