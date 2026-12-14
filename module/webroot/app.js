@@ -574,10 +574,10 @@
         const native = h('input', { type: 'date', class: 'date-native', 'aria-label': t('pick.custom') });
         const calBtn = h('span', { class: 'date-cal', role: 'button', 'aria-label': t('pick.custom') }, h('span', { class: 'date-cal-ico', 'aria-hidden': 'true' }, '📅'), native);
         const entry = h('div', { class: 'date-entry' }, disp, calBtn);
-        const modes = [['auto', 'pick.auto'], ['latest', 'pick.latest'], ['fifth', 'pick.fifth']];
-        if (pifPatch) modes.push(['pif', 'pick.pif']);
-        modes.push(['custom', 'pick.custom']);
-        const btns = modes.map(([, k]) => h('button', { type: 'button', class: 'btn small' }, t(k)));
+        // PIF is always offered; when PIF has no usable patch (not installed, or none configured) its button is greyed
+        // and a tap just explains why, rather than hiding the option and leaving people guessing where it went.
+        const modes = [['auto', 'pick.auto'], ['latest', 'pick.latest'], ['fifth', 'pick.fifth'], ['pif', 'pick.pif'], ['custom', 'pick.custom']];
+        const btns = modes.map(([m, k]) => h('button', { type: 'button', class: 'btn small' + (m === 'pif' && !pifPatch ? ' off' : '') }, t(k)));
         const shownFor = (mo) => mo === 'auto' ? autoPrev : mo === 'latest' ? '' : mo === 'fifth' ? fifth : mo === 'pif' ? pifPatch : iso;
         const sync = () => {
           btns.forEach((b, i) => b.classList.toggle('primary', modes[i][0] === mode));
@@ -589,6 +589,7 @@
           cueEl.textContent = cueFor(d, mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : (isIso(shown) ? shown : fifth));
         };
         modes.forEach(([m], i) => btns[i].addEventListener('click', () => {
+          if (m === 'pif' && !pifPatch) { toast(t((state.pif && state.pif.mods && state.pif.mods.length) ? 'pick.pifNoneSet' : 'pick.pifMissing')); return; }
           const prevShown = shownFor(mode);
           mode = m;
           if (m === 'custom') { if (!isIso(iso)) iso = isIso(prevShown) ? prevShown : fifth; disp.value = fmtDate(iso); }

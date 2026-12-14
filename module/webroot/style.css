@@ -246,6 +246,8 @@ html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
    that opens the phone's own date picker. */
 .pick.datepick { gap: 9px; }
 .pick.datepick .actions { margin-top: 0; }
+/* PIF preset with nothing to use: greyed, but still tappable so a tap can say why. */
+.pick.datepick .btn.off { opacity: .45; }
 .date-entry { display: flex; gap: 8px; align-items: stretch; }
 .date-entry .date-disp { flex: 1 1 auto; min-height: 40px; }
 /* calendar button: a square holding an invisible native date input over it, so a tap opens the OS picker without the
