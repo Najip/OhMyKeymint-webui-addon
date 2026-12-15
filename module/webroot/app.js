@@ -3330,12 +3330,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return '<?xml version="1.0"?>\n' + new XMLSerializer().serializeToString(doc.documentElement) + '\n';
   }
 
+  let kbFetchVia = '';   // 'page' or 'shell': how the last kbFetch got its answer (for the developer log)
   async function kbFetch(url) {
     if (!/^https:\/\//i.test(url)) throw new Error(t('keybox.httpsOnly'));
     try {
       const r = await fetch(url, { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.text();
+      const txt = await r.text();
+      kbFetchVia = 'page';
+      return txt;
     } catch (e) {
       // The page could not read it (a host that refuses cross-origin reads, such as Google's revocation list). Stock
       // Android has no curl, so the shell side uses the module's own downloader first - bin/dl.jar on app_process,
@@ -3345,7 +3348,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         ' /system/bin/app_process /system/bin najip.dl.Main ' + q(url) + ' "$O" ' + q('*/*') + ' >/dev/null 2>&1; ' +
         '[ -s "$O" ] || { command -v curl >/dev/null 2>&1 && curl -fsSL --connect-timeout 10 -o "$O" ' + q(url) + ' 2>/dev/null; }; ' +
         'cat "$O" 2>/dev/null; rm -f "$O"');
-      if (r.ok && r.out.trim()) return r.out;
+      if (r.ok && r.out.trim()) { kbFetchVia = 'shell'; return r.out; }
       throw new Error(t('keybox.fetchFailed', { err: String((e && e.message) || e) }));
     }
   }
@@ -4663,41 +4666,79 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // mfr (optional): prefill the page's manufacturer search so matches for this device come up first (keybox-first, no
     // spoofing when a match exists). Best-effort — the query is dropped harmlessly if the site ignores it (a standard
     // filter is being requested upstream). The origin is unchanged, so the handshake still matches REPO_KB_URL.
+    // Developer log for the repository page (only while the debug switch is on): each step of the handshake and of the
+    // download, so a page that opens but never hands a keybox back shows exactly where it stopped. One-time download
+    // tokens are masked to their length.
+    const dbgPage = (msg) => { try { shBg('sh ' + q(DBG_SH) + ' log keybox-repo ' + q(String(msg)) + ' >/dev/null 2>&1; true'); } catch (e) { /* best effort */ } };
+    const maskUrl = (u) => String(u || '').replace(/[A-Za-z0-9_-]{16,}/g, (x) => '<' + x.length + '>').slice(0, 160);
     function openRepo(slot, mfr, onDone, resolveId) {
       const overlay = h('div', { class: 'repo-overlay' });
-      const src = REPO_KB_URL + (mfr ? '/?q=' + encodeURIComponent(mfr) : '');
+      // Loaded on the language path, the way the repository author's own Tricky Addon and Duck-ToolBox load it
+      // (`/${lang}`): that is the route the site's embed handshake is used on. The maker filter rides along as ?q=.
+      const lang = I.getLang() === 'zh' ? 'zh-CN' : 'en';
+      const src = REPO_KB_URL + '/' + lang + (mfr ? '?q=' + encodeURIComponent(mfr) : '');
       const iframe = h('iframe', { class: 'repo-frame', src: src, allow: 'clipboard-read *; clipboard-write *' });
-      let timer = null;
+      let timer = null, pings = 0, loads = 0, acked = false, done = false;
+      const t0 = Date.now();
+      const secs = () => ((Date.now() - t0) / 1000).toFixed(1) + 's';
+      const foreign = {};
+      dbgPage('open ' + maskUrl(src));
       // Back out of the repo should leave the WebUI, not drop onto the keybox tab behind it. A history sentinel is
       // pushed while the overlay is open; once any in-repo navigation is unwound, the next Back pops it here and exits.
       const onPop = () => { stop(true); try { if (window.ksu && typeof window.ksu.exit === 'function') window.ksu.exit(); else window.close(); } catch (e) { /* ignore */ } };
       const stop = (fromPop) => {
+        if (!done) dbgPage('closed after ' + secs() + ' with no download: loads=' + loads + ' pings=' + pings + ' acked=' + acked + (fromPop ? ' (back)' : ''));
         if (timer) { clearInterval(timer); timer = null; }
         window.removeEventListener('message', onMsg);
         window.removeEventListener('popstate', onPop);
         overlay.remove();
         if (!fromPop) { try { if (history.state && history.state.omkRepo) history.back(); } catch (e) { /* ignore */ } }
       };
-      const ping = () => { try { iframe.contentWindow.postMessage({ type: 'handshake' }, REPO_KB_URL); } catch (e) { /* not loaded yet */ } };
+      const ping = () => { try { iframe.contentWindow.postMessage({ type: 'handshake' }, REPO_KB_URL); pings++; } catch (e) { /* not loaded yet */ } };
       function onMsg(ev) {
-        if (ev.origin !== REPO_KB_URL || ev.source !== iframe.contentWindow || !ev.data) return;
-        if (ev.data.type === 'handshake_ack') { if (timer) { clearInterval(timer); timer = null; } return; }
-        if (ev.data.type === 'error') { stop(); toastErr('KBX-03', t('keybox.repoError')); return; }
-        if (ev.data.type === 'download' && typeof ev.data.url === 'string') {
+        if (ev.origin !== REPO_KB_URL) {
+          // Something else is talking (a challenge page, another frame). Noted once per origin: it explains a silent page.
+          if (!foreign[ev.origin]) { foreign[ev.origin] = 1; dbgPage('message from another origin ' + ev.origin); }
+          return;
+        }
+        if (ev.source !== iframe.contentWindow) { dbgPage('message from the repository origin but not this frame'); return; }
+        const d = ev.data;
+        if (!d || typeof d !== 'object') { dbgPage('non-object message: ' + typeof d + ' ' + String(d).slice(0, 60)); return; }
+        if (d.type === 'handshake_ack') {
+          if (!acked) dbgPage('handshake acknowledged after ' + pings + ' ping(s), ' + secs());
+          acked = true;
+          if (timer) { clearInterval(timer); timer = null; }
+          return;
+        }
+        if (d.type === 'error') {
+          done = true;
+          dbgPage('page reported error=' + String(d.error || '') + ' identity=' + String(d.identity || ''));
+          stop(); toastErr('KBX-03', t('keybox.repoError'));
+          return;
+        }
+        if (d.type === 'download' && typeof d.url === 'string') {
+          done = true;
+          dbgPage('download link received ' + maskUrl(d.url) + ' after ' + secs());
           stop();
           toast(t('keybox.fetching'));
           const stamp = 'repo-' + new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
-          kbFetch(ev.data.url)
-            .then((txt) => (resolveId ? resolveId(txt).catch(() => null) : Promise.resolve(null))
-              .then((id) => importTo(slot || 'tee', txt, id ? 'repo-' + id : stamp)))
-            .then(() => { if (onDone) onDone(); })
-            .catch((e) => toastErr('KBX-06', String((e && e.message) || e)));
+          kbFetch(d.url)
+            .then((txt) => {
+              dbgPage('fetched ' + txt.length + ' bytes via ' + kbFetchVia + (/<AndroidAttestation/i.test(txt) ? '' : ' - not a keybox'));
+              return (resolveId ? resolveId(txt).catch(() => null) : Promise.resolve(null))
+                .then((id) => { dbgPage('resolved id=' + (id || 'unknown')); return importTo(slot || 'tee', txt, id ? 'repo-' + id : stamp); });
+            })
+            .then((ok) => { dbgPage('import ' + (ok === false ? 'refused' : 'ok')); if (onDone) onDone(); })
+            .catch((e) => { dbgPage('failed: ' + String((e && e.message) || e).slice(0, 160)); toastErr('KBX-06', String((e && e.message) || e)); });
+          return;
         }
+        // The protocol changed under us: say what arrived instead, so it can be followed.
+        dbgPage('unrecognised message type=' + String(d.type).slice(0, 40) + ' keys=' + Object.keys(d).join(',').slice(0, 80));
       }
       try { history.pushState({ omkRepo: 1 }, ''); } catch (e) { /* ignore */ }
       window.addEventListener('popstate', onPop);
       window.addEventListener('message', onMsg);
-      iframe.addEventListener('load', () => { ping(); if (!timer) timer = setInterval(ping, 500); });
+      iframe.addEventListener('load', () => { loads++; dbgPage('frame load #' + loads + ' at ' + secs()); ping(); if (!timer) timer = setInterval(ping, 500); });
       overlay.appendChild(h('button', { class: 'repo-close', 'aria-label': t('btn.close'), onclick: () => stop() }, '✕'));
       overlay.appendChild(iframe);
       document.body.appendChild(overlay);
