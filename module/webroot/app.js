@@ -4262,13 +4262,82 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       let data; try { data = JSON.parse(txt); } catch (e) { throw new Error(t('keybox.repoListErr')); }
       return (data && Array.isArray(data.keyboxes)) ? data.keyboxes : [];
     }
-    // Valid keyboxes matching one manufacturer.
-    async function kbRepoMatch(mfr) {
-      return (await kbRepoFetch(REPO_API + '?per_page=50&status=valid&search=' + encodeURIComponent(mfr))).filter(kbUsable);
+    // The per-keybox RKP records, in one round trip. /api/keyboxes/<id>/rkp decodes that keybox's
+    // provisioning-information extension (OID 1.3.6.1.4.1.11129.2.1.30), the one the provisioning server fills
+    // in: the manufacturer its certificate actually names, Google's APPROVED / NOT_APPROVED verdict on the key,
+    // how many certificates the key was issued in the last 30 days, and the verified-boot state. So the brand
+    // comes from the certificate rather than from guessing with ?search=<brand>.
+    async function kbRepoRkp(ids) {
+      const out = {};
+      if (!ids.length) return out;
+      const r = await sh('for i in ' + ids.join(' ') + '; do echo "@@I=$i"; curl -fsSL --connect-timeout 10 "' +
+        REPO_API + '/$i/rkp"; echo; done');
+      String((r && r.out) || '').split('@@I=').forEach((chunk) => {
+        const nl = chunk.indexOf('\n'); if (nl < 0) return;
+        const id = chunk.slice(0, nl).trim(); if (!id) return;
+        let d; try { d = JSON.parse(chunk.slice(nl + 1)); } catch (e) { return; }
+        const cb = d.cbor || {}, pi = d.provisioning_info || {}, five = cb['5'] || {};
+        const certs = Number(pi.certs_issued != null ? pi.certs_issued : cb['1']);
+        out[id] = {
+          brand: String(d.manufacturer || cb['3'] || '').trim(),
+          approval: String(five['1'] || ''),
+          certs: isNaN(certs) ? null : certs,
+          vb: String(pi.vb_state || cb['8'] || '')
+        };
+      });
+      return out;
     }
-    // Valid keyboxes across the known brands, each tagged with the brand whose search returned it (the list API has no
-    // manufacturer field, so one search per brand is how the brand is known). One root shell, one curl per brand.
+    // Every usable keybox the repository lists, each tagged with the manufacturer its own certificate names.
+    // Two round trips (the list, then the RKP records) rather than one search per brand. If the RKP endpoint
+    // returns nothing usable — reshaped, or gone — fall back to the per-brand search underneath.
     async function kbRepoAll() {
+      const list = (await kbRepoFetch(REPO_API + '?per_page=100&status=valid'))
+        .filter(kbUsable).sort((a, b) => Number(b.id) - Number(a.id));
+      if (!list.length) return [];
+      let info = {};
+      try { info = await kbRepoRkp(list.map((it) => it.id)); } catch (e) { info = {}; }
+      if (!Object.keys(info).length) return kbRepoAllBySearch();
+      list.forEach((it) => {
+        const d = info[String(it.id)]; if (!d) return;
+        if (d.brand) it._brand = d.brand;
+        it._approval = d.approval; it._certs = d.certs; it._vb = d.vb;
+      });
+      return list;
+    }
+    // Which keyboxes in an already-tagged list belong to one manufacturer. A pure filter: the list is fetched
+    // once per load, so asking "does anything match this phone?" costs no extra request.
+    function kbMatchIn(list, mfr) {
+      const want = String(mfr || '').trim().toLowerCase();
+      if (!want) return [];
+      const exact = (list || []).filter((it) => String(it._brand || '').toLowerCase() === want);
+      if (exact.length) return exact;
+      // The certificate may spell the maker longer than the phone does ("Samsung" against "Samsung Electronics"),
+      // so accept either name containing the other. A Redmi or POCO phone already reports Xiaomi here, since this
+      // reads ro.product.manufacturer and not ro.product.brand.
+      return (list || []).filter((it) => {
+        const b = String(it._brand || '').toLowerCase();
+        return !!b && (b.indexOf(want) >= 0 || want.indexOf(b) >= 0);
+      });
+    }
+    // Take a keybox straight from the API: POST /api/keyboxes/<id>/download issues a single-use link
+    // ({ token, url, expires_at }, good for 24 h) and a GET on that link returns the XML. The endpoint sits behind
+    // Cloudflare Turnstile, which a shell curl cannot answer, so this returns null instead of throwing and the
+    // repository page remains the fallback — the same route an API change takes. The link has to point back at the
+    // repository itself, so a reshaped response cannot redirect the fetch somewhere else.
+    async function kbRepoDirect(id) {
+      const post = await sh('curl -fsSL --connect-timeout 10 -X POST -H "Content-Length: 0" -H "Referer: ' +
+        REPO_KB_URL + '/" ' + q(REPO_API + '/' + id + '/download'));
+      let d = null; try { d = JSON.parse((((post && post.out) || '')).trim()); } catch (e) { return null; }
+      let url = (d && typeof d.url === 'string') ? d.url.trim() : '';
+      if (!url) return null;
+      if (url.charAt(0) === '/') url = REPO_KB_URL + url;
+      if (url.indexOf(REPO_KB_URL + '/') !== 0) return null;
+      const get = await sh('curl -fsSL --connect-timeout 15 -H "Referer: ' + REPO_KB_URL + '/" ' + q(url));
+      const txt = (get && get.ok) ? String(get.out || '') : '';
+      return /<AndroidAttestation/i.test(txt) ? txt : null;
+    }
+    // Fallback for an API change: tag each keybox with the brand whose search returned it. One curl per brand.
+    async function kbRepoAllBySearch() {
       const r = await sh('for m in ' + KB_MFRS.join(' ') + '; do echo "@@M=$m"; curl -fsSL --connect-timeout 10 "' + REPO_API + '?per_page=50&status=valid&search=$m"; echo; done');
       const byId = {};
       String((r && r.out) || '').split('@@M=').forEach((chunk) => {
@@ -4388,6 +4457,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       };
       // A row shows the keybox and its state (in use / saved). Tapping a saved one switches to it; a not-downloaded one
       // says to get it first, the one in use says so. Downloading still goes through the repository button below.
+      // Tapping a row takes that keybox. The API link is tried first; when it does not come through — Turnstile, or
+      // a reshaped API — the repository page opens exactly as it did before, so what is lost is the shortcut and
+      // never the feature. A keybox taken this way is stored as repo-<id>.xml, which pins its row for good.
+      async function takeFromRepo(it) {
+        toast(t('keybox.fetching'));
+        let txt = null;
+        try { txt = await kbRepoDirect(it.id); } catch (e) { txt = null; }
+        if (txt) {
+          try { if (await importTo(slot, txt, 'repo-' + it.id)) { renderRows(); refreshStatus(); return; } }
+          catch (e) { /* the page below is the fallback */ }
+        }
+        toast(t('keybox.repoViaPage'));
+        openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); }, makeResolver());
+      }
       const rowEl = (it) => {
         // "in use" is the single row computeUsedId settled on (null when nothing matches, or when twins make it
         // ambiguous, so at most one row is ever ticked). "saved" marks any other repo keybox we also hold in the library.
@@ -4400,7 +4483,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const onTap = () => {
           if (used) { toast(t('keybox.repoRowUsed', { id: it.id })); return; }
           if (saved) { const li = (lib[slot] || []).find((x) => matchKb(it, x)); if (li) { useFor(li); return; } }
-          toast(t('keybox.repoNeedDl', { id: it.id, btn: t('keybox.impRepo') }));
+          bg(takeFromRepo(it));
         };
         return h('button', { type: 'button', class: 'kb-repo-item' + (used ? ' used' : (saved ? ' saved' : '')), onclick: onTap,
           'aria-label': rowText(it) + (used ? ' — ' + t('keybox.repoUsedLabel') : (saved ? ' — ' + t('keybox.repoSaved') : '')) },
@@ -4432,8 +4515,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       };
       // Nothing matches the detected maker: with RKP installed, any keybox is fine (it spoofs the maker to match);
       // without RKP, a keybox from another maker will not match on its own, so point them to RKP.
+      // The note *is* the no-match state — it is the only thing on screen there — so tearing it down and building it
+      // again on every pass reads as a blink. Keep a signature of what it would say and leave the DOM alone until
+      // that changes, which makes a background refresh a no-op instead of a flicker.
+      let noteSig = null;
       const renderNote = () => {
-        if (loading || !noMatch) { noteEl.hidden = true; return; }
+        const sig = (loading || !noMatch) ? 'off' : (rkpOn() ? 'rkp' : 'norkp') + ':' + (detMfr || '?');
+        if (sig === noteSig) return;
+        noteSig = sig;
+        if (sig === 'off') { noteEl.hidden = true; return; }
         noteEl.textContent = ''; noteEl.hidden = false;
         if (rkpOn()) { noteEl.classList.remove('warn'); noteEl.textContent = t('keybox.repoNoMatchRkp', { mfr: detMfr || '?' }); return; }
         noteEl.classList.add('warn');
@@ -4458,15 +4548,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       async function load(force) {
         // Show the loading placeholder only when there is nothing to show yet (or on a manual refresh). A background
         // refresh keeps the current list on screen, so the tab being rebuilt by a status repaint does not flash it.
-        if (force || !items || !items.length) { loading = true; renderRows(); }
-        noteEl.hidden = true;
-        const mk = 'm:' + (detMfr || '').toLowerCase();
+        if (force || !items || !items.length) { loading = true; renderRows(); renderNote(); }
         try {
-          let matches = [];
-          if (detMfr) matches = (!force && state.repoKb[mk]) ? state.repoKb[mk] : await kbRepoMatch(detMfr);
-          if (detMfr) state.repoKb[mk] = matches;
+          // One tagged fetch per load, with the match as a filter over it. The no-match case used to run a
+          // per-brand search on top of the list it had already fetched, and that second wait is what left the
+          // note blinking out and back: it is the only thing on screen in that state.
+          const all = (!force && state.repoKb.__all) ? state.repoKb.__all : await kbRepoAll();
+          state.repoKb.__all = all;
+          const matches = kbMatchIn(all, detMfr);
+          if (detMfr) state.repoKb['m:' + detMfr.toLowerCase()] = matches;
           if (matches.length) { items = matches; noMatch = false; }
-          else { items = (!force && state.repoKb.__all) ? state.repoKb.__all : await kbRepoAll(); state.repoKb.__all = items; noMatch = true; }
+          else { items = all; noMatch = true; }
         } catch (e) { items = []; noMatch = false; toastErr('KBX-06', (e && e.message) || t('keybox.repoListErr')); }
         state.repoView[detMfr || ''] = { items, noMatch };   // reused on the next rebuild so it paints at once
         loading = false; renderRows(); renderNote(); refreshStatus();
@@ -4477,7 +4569,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       detMfr = state.repoDet || '';
       const cv = state.repoView[detMfr || ''];
       if (cv && cv.items && cv.items.length) { items = cv.items; noMatch = cv.noMatch; loading = false; }
-      renderHead(); renderRows();
+      renderHead(); renderRows(); renderNote();   // paint the note with the list, not a beat after it
       realMfr().then((m) => { detMfr = (m || '').trim(); state.repoDet = detMfr; renderHead(); load(false); });
       const credit = h('p', { class: 'kb-repo-credit dim' }, t('keybox.repoCredit'));   // plain attribution, not a link
       // The "From Repo" row is the button that opens the repository (like From File / From AOSP), keeping its Recommended
@@ -4488,7 +4580,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       // file name (repo-<id>.xml), which then pins the in-use and saved ticks to the right row for good. null = unknown,
       // and the file keeps a time-stamped name as before.
       const countsOf = (list) => { const m = {}; (list || []).forEach((it) => { m[it.id] = Number(it.download_count) || 0; }); return m; };
-      const fetchPool = () => (noMatch ? kbRepoAll() : kbRepoMatch(detMfr));
+      const fetchPool = () => kbRepoAll().then((all) => (noMatch ? all : kbMatchIn(all, detMfr)));
       const makeResolver = () => {
         let before = countsOf(items), picked = false;
         fetchPool().then((l) => { if (!picked) before = countsOf(l); }).catch(() => { /* keep the list's own counts */ });
