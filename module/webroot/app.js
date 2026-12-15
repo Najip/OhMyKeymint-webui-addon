@@ -4258,7 +4258,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     async function kbRepoFetch(url) {
       let txt = '';
       try { const r = await fetch(url, { cache: 'no-store' }); if (r.ok) txt = await r.text(); } catch (e) { /* no CORS: use the shell */ }
-      if (!txt) { const r = await shBg('curl -fsSL --connect-timeout 10 ' + q(url)); if (r.ok) txt = r.out; }
+      if (!txt) { const r = await sh('curl -fsSL --connect-timeout 10 ' + q(url)); if (r.ok) txt = r.out; }
       let data; try { data = JSON.parse(txt); } catch (e) { throw new Error(t('keybox.repoListErr')); }
       return (data && Array.isArray(data.keyboxes)) ? data.keyboxes : [];
     }
@@ -4270,8 +4270,10 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     async function kbRepoRkp(ids) {
       const out = {};
       if (!ids.length) return out;
-      const r = await shBg('for i in ' + ids.join(' ') + '; do echo "@@I=$i"; curl -fsSL --connect-timeout 10 "' +
-        REPO_API + '/$i/rkp"; echo; done');
+      const list = ids.join(' ');
+      const r = await shBg('d=$(mktemp -d) || exit 0; for i in ' + list + '; do curl -fsSL --connect-timeout 5 --max-time 8 "' +
+        REPO_API + '/$i/rkp" > "$d/$i" 2>/dev/null & done; wait; for i in ' + list +
+        '; do echo "@@I=$i"; cat "$d/$i" 2>/dev/null; echo; done; rm -rf "$d"');
       String((r && r.out) || '').split('@@I=').forEach((chunk) => {
         const nl = chunk.indexOf('\n'); if (nl < 0) return;
         const id = chunk.slice(0, nl).trim(); if (!id) return;
@@ -4291,12 +4293,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // Two round trips (the list, then the RKP records) rather than one search per brand. If the RKP endpoint
     // returns nothing usable — reshaped, or gone — fall back to the per-brand search underneath.
     async function kbRepoAll() {
-      const list = (await kbRepoFetch(REPO_API + '?per_page=100&status=valid'))
+      const list = (await kbRepoFetch(REPO_API + '?limit=100&status=valid'))
         .filter(kbUsable).sort((a, b) => Number(b.id) - Number(a.id));
-      if (!list.length) return [];
+      // An empty list means the list endpoint itself changed shape - that is when the per-brand search
+      // is worth falling back to. A failed RKP lookup is not: the keyboxes are still perfectly usable
+      // without a maker label, so they are listed untagged rather than hidden.
+      if (!list.length) return kbRepoAllBySearch();
       let info = {};
       try { info = await kbRepoRkp(list.map((it) => it.id)); } catch (e) { info = {}; }
-      if (!Object.keys(info).length) return kbRepoAllBySearch();
       list.forEach((it) => {
         const d = info[String(it.id)]; if (!d) return;
         if (d.brand) it._brand = d.brand;
