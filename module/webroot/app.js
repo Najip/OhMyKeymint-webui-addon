@@ -4271,9 +4271,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const out = {};
       if (!ids.length) return out;
       const list = ids.join(' ');
-      const r = await shBg('d=$(mktemp -d) || exit 0; for i in ' + list + '; do curl -fsSL --connect-timeout 5 --max-time 8 "' +
-        REPO_API + '/$i/rkp" > "$d/$i" 2>/dev/null & done; wait; for i in ' + list +
-        '; do echo "@@I=$i"; cat "$d/$i" 2>/dev/null; echo; done; rm -rf "$d"');
+      const r = await shBg('d=$(mktemp -d 2>/dev/null) && { for i in ' + list +
+        '; do curl -fsSL --connect-timeout 5 --max-time 8 "' + REPO_API + '/$i/rkp" > "$d/$i" 2>/dev/null & done; wait; for i in ' +
+        list + '; do echo "@@I=$i"; cat "$d/$i" 2>/dev/null; echo; done; rm -rf "$d"; }');
       String((r && r.out) || '').split('@@I=').forEach((chunk) => {
         const nl = chunk.indexOf('\n'); if (nl < 0) return;
         const id = chunk.slice(0, nl).trim(); if (!id) return;
