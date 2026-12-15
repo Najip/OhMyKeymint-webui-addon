@@ -4323,23 +4323,6 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         return !!b && (b.indexOf(want) >= 0 || want.indexOf(b) >= 0);
       });
     }
-    // Take a keybox straight from the API: POST /api/keyboxes/<id>/download issues a single-use link
-    // ({ token, url, expires_at }, good for 24 h) and a GET on that link returns the XML. The endpoint sits behind
-    // Cloudflare Turnstile, which a shell curl cannot answer, so this returns null instead of throwing and the
-    // repository page remains the fallback — the same route an API change takes. The link has to point back at the
-    // repository itself, so a reshaped response cannot redirect the fetch somewhere else.
-    async function kbRepoDirect(id) {
-      const post = await shBg('curl -fsSL --connect-timeout 10 -X POST -H "Content-Length: 0" -H "Referer: ' +
-        REPO_KB_URL + '/" ' + q(REPO_API + '/' + id + '/download'));
-      let d = null; try { d = JSON.parse((((post && post.out) || '')).trim()); } catch (e) { return null; }
-      let url = (d && typeof d.url === 'string') ? d.url.trim() : '';
-      if (!url) return null;
-      if (url.charAt(0) === '/') url = REPO_KB_URL + url;
-      if (url.indexOf(REPO_KB_URL + '/') !== 0) return null;
-      const get = await shBg('curl -fsSL --connect-timeout 15 -H "Referer: ' + REPO_KB_URL + '/" ' + q(url));
-      const txt = (get && get.ok) ? String(get.out || '') : '';
-      return /<AndroidAttestation/i.test(txt) ? txt : null;
-    }
     // Fallback for an API change: tag each keybox with the brand whose search returned it. One curl per brand.
     async function kbRepoAllBySearch() {
       const r = await shBg('for m in ' + KB_MFRS.join(' ') + '; do echo "@@M=$m"; curl -fsSL --connect-timeout 10 "' + REPO_API + '?per_page=50&status=valid&search=$m"; echo; done');
@@ -4461,19 +4444,13 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       };
       // A row shows the keybox and its state (in use / saved). Tapping a saved one switches to it; a not-downloaded one
       // says to get it first, the one in use says so. Downloading still goes through the repository button below.
-      // Tapping a row takes that keybox. The API link is tried first; when it does not come through — Turnstile, or
-      // a reshaped API — the repository page opens exactly as it did before, so what is lost is the shortcut and
-      // never the feature. A keybox taken this way is stored as repo-<id>.xml, which pins its row for good.
-      async function takeFromRepo(it) {
-        toast(t('keybox.fetching'));
-        let txt = null;
-        try { txt = await kbRepoDirect(it.id); } catch (e) { txt = null; }
-        if (txt) {
-          try { if (await importTo(slot, txt, 'repo-' + it.id)) { renderRows(); refreshStatus(); return; } }
-          catch (e) { /* the page below is the fallback */ }
-        }
+      // Tapping a row opens the repository on that keybox's maker. The download itself has to happen on the
+      // repository's own page: its one-time link is issued only after a Cloudflare Turnstile check that runs there,
+      // so a request from the shell is refused every time. Narrowing the page to the tapped row's maker leaves one
+      // tap on the card, and the page hands the file back through the usual handshake.
+      function takeFromRepo(it) {
         toast(t('keybox.repoViaPage'));
-        openRepo(slot, noMatch ? '' : detMfr, () => { renderRows(); refreshStatus(); }, makeResolver());
+        openRepo(slot, it._brand || (noMatch ? '' : detMfr), () => { renderRows(); refreshStatus(); }, makeResolver());
       }
       const rowEl = (it) => {
         // "in use" is the single row computeUsedId settled on (null when nothing matches, or when twins make it
@@ -4487,7 +4464,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const onTap = () => {
           if (used) { toast(t('keybox.repoRowUsed', { id: it.id })); return; }
           if (saved) { const li = (lib[slot] || []).find((x) => matchKb(it, x)); if (li) { useFor(li); return; } }
-          bg(takeFromRepo(it));
+          takeFromRepo(it);
         };
         return h('button', { type: 'button', class: 'kb-repo-item' + (used ? ' used' : (saved ? ' saved' : '')), onclick: onTap,
           'aria-label': rowText(it) + (used ? ' — ' + t('keybox.repoUsedLabel') : (saved ? ' — ' + t('keybox.repoSaved') : '')) },
