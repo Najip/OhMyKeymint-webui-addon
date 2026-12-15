@@ -4332,6 +4332,35 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         return !!b && (b.indexOf(want) >= 0 || want.indexOf(b) >= 0);
       });
     }
+    // Take a keybox straight from the repository: POST /api/keyboxes/<id>/download issues a one-time link
+    // ({ token, url, expires_at }), and a GET on that link returns the XML. Sent by the page itself, the way the list is
+    // read. Whatever the repository answers instead of a link is thrown as it came - an HTTP status with its error text,
+    // or the title of an HTML page such as a challenge - so a refusal is visible rather than guessed at. The link has to
+    // point back at the repository, so a reshaped answer cannot send the fetch anywhere else.
+    async function kbRepoDirect(id) {
+      let r;
+      try {
+        r = await fetch(REPO_API + '/' + encodeURIComponent(id) + '/download', { method: 'POST', cache: 'no-store' });
+      } catch (e) {
+        // fetch() throws when there is no readable answer at all: no connection, or a cross-origin answer to a POST
+        // that the repository does not let a page read (the list is read cross-origin fine, so likelier the latter).
+        throw new Error('no readable answer to the download request (' + String((e && e.message) || e) + ')');
+      }
+      const body = await r.text().catch(() => '');
+      let d = null; try { d = JSON.parse(body); } catch (e) { d = null; }
+      if (!r.ok || !d || typeof d.url !== 'string' || !d.url.trim()) {
+        const title = (body.match(/<title[^>]*>([^<]{1,80})<\/title>/i) || [])[1];
+        const why = (d && (d.error || d.message)) ? String(d.error || d.message)
+          : (title || body.replace(/\s+/g, ' ').trim().slice(0, 120));
+        throw new Error('HTTP ' + r.status + (why ? ': ' + why : ''));
+      }
+      let url = d.url.trim();
+      if (url.charAt(0) === '/') url = REPO_KB_URL + url;
+      if (url.indexOf(REPO_KB_URL + '/') !== 0) throw new Error('the download link points off the repository');
+      const txt = await kbFetch(url);   // the page first, then the module's own downloader
+      if (!/<AndroidAttestation/i.test(txt)) throw new Error('the download link did not return a keybox');
+      return txt;
+    }
     // Fallback for an API change: tag each keybox with the brand whose search returned it, one search per brand.
     // Through the page's fetch, like the list - a shell curl here would not run on stock Android.
     async function kbRepoAllBySearch() {
@@ -4452,13 +4481,23 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       };
       // A row shows the keybox and its state (in use / saved). Tapping a saved one switches to it; a not-downloaded one
       // says to get it first, the one in use says so. Downloading still goes through the repository button below.
-      // Tapping a row opens the repository on that keybox's maker. The download itself has to happen on the
-      // repository's own page: its one-time link is issued only after a Cloudflare Turnstile check that runs there,
-      // so a request from the shell is refused every time. Narrowing the page to the tapped row's maker leaves one
-      // tap on the card, and the page hands the file back through the usual handshake.
-      function takeFromRepo(it) {
-        toast(t('keybox.repoViaPage'));
-        openRepo(slot, it._brand || (noMatch ? '' : detMfr), () => { renderRows(); refreshStatus(); }, makeResolver());
+      // Tapping a row takes that keybox straight from the repository. There is deliberately no fallback to the
+      // repository page: if the repository refuses, the error (KBX-07) says what it answered, which is the point.
+      // From Repo still opens the page by hand. Every step goes to the developer log as keybox-repo.
+      async function takeFromRepo(it) {
+        toast(t('keybox.fetching'));
+        dbgPage('direct: request for ' + it.id);
+        try {
+          const txt = await kbRepoDirect(it.id);
+          dbgPage('direct: got ' + txt.length + ' bytes via ' + kbFetchVia);
+          const ok = await importTo(slot, txt, 'repo-' + it.id);
+          dbgPage('direct: import ' + (ok === false ? 'refused' : 'ok') + ' as repo-' + it.id);
+          if (ok !== false) { renderRows(); refreshStatus(); }
+        } catch (e) {
+          const msg = String((e && e.message) || e);
+          dbgPage('direct: failed for ' + it.id + ': ' + msg.slice(0, 200));
+          toastErr('KBX-07', msg);
+        }
       }
       const rowEl = (it) => {
         // "in use" is the single row computeUsedId settled on (null when nothing matches, or when twins make it
@@ -4472,7 +4511,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const onTap = () => {
           if (used) { toast(t('keybox.repoRowUsed', { id: it.id })); return; }
           if (saved) { const li = (lib[slot] || []).find((x) => matchKb(it, x)); if (li) { useFor(li); return; } }
-          takeFromRepo(it);
+          bg(takeFromRepo(it));
         };
         return h('button', { type: 'button', class: 'kb-repo-item' + (used ? ' used' : (saved ? ' saved' : '')), onclick: onTap,
           'aria-label': rowText(it) + (used ? ' — ' + t('keybox.repoUsedLabel') : (saved ? ' — ' + t('keybox.repoSaved') : '')) },

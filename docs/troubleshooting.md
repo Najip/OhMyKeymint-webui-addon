@@ -17,7 +17,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | [INS-01 to INS-08](#ins-01) | Installing Oh My Keymint or RKP-Mfr-Auto-Match from the Main tab |
 | [LNK-01 to LNK-04](#lnk-01) | This WebUI on the Oh My Keymint card |
 | [CFG-01 to CFG-03](#cfg-01) | Saving or restoring OMK's settings |
-| [KBX-01 to KBX-06](#kbx-01) | Keyboxes |
+| [KBX-01 to KBX-07](#kbx-01) | Keyboxes |
 | [TGT-01](#tgt-01) | Closing changed apps (Targets tab) |
 | [DEV-01](#dev-01) | Developer option |
 | [HC-01 to HC-13](#hc-01) | Health card (Main tab, or the Action button when built with it) |
@@ -174,6 +174,9 @@ More: [Oh My Keymint FAQ: Why does a detector say that the certificate is expire
 
 ### KBX-06
 **Downloading a keybox from a link or a saved source failed.** Check the link in a browser, and your connection.
+
+### KBX-07
+**Taking a keybox straight from the repository failed.** The message is the repository's own answer: an HTTP status with its error text, or the title of the page it sent back (a challenge page, for example). The keybox list keeps working. Try another keybox, or open the repository page by hand with **From Repo**.
 
 ## Targets (TGT)
 
