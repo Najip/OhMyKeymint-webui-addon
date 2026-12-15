@@ -71,6 +71,7 @@
   const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
+  const DL_JAR = '/data/adb/modules/omk_control/bin/dl.jar';   // the module's own downloader (see selfupdate.sh)
   // GitHub repos of the providers, for the public releases API (no login). inject and main are both KOWX712's PIF repo.
   const PIF_REPO = { inject: 'KOWX712/PlayIntegrityFix', main: 'KOWX712/PlayIntegrityFix', fork: 'osm0sis/PlayIntegrityFork' };
   // Canary channel of the providers: forks that build the maintainer's newest commit every day and keep it as one rolling
@@ -3336,9 +3337,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return await r.text();
     } catch (e) {
-      // Plain exec on purpose: this fetches a single-use download link, so it gets one clean attempt on the path that
-      // is known to work rather than a background job that has to be polled for its result.
-      const r = await sh('curl -fsSL --connect-timeout 10 ' + q(url));
+      // The page could not read it (a host that refuses cross-origin reads, such as Google's revocation list). Stock
+      // Android has no curl, so the shell side uses the module's own downloader first - bin/dl.jar on app_process,
+      // which rides the phone's HTTPS stack and its certificate checks - and curl only where a ROM ships one.
+      const out = '/data/local/tmp/omk_kbfetch_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const r = await shBg('O=' + q(out) + '; rm -f "$O"; CLASSPATH=' + q(DL_JAR) +
+        ' /system/bin/app_process /system/bin najip.dl.Main ' + q(url) + ' "$O" ' + q('*/*') + ' >/dev/null 2>&1; ' +
+        '[ -s "$O" ] || { command -v curl >/dev/null 2>&1 && curl -fsSL --connect-timeout 10 -o "$O" ' + q(url) + ' 2>/dev/null; }; ' +
+        'cat "$O" 2>/dev/null; rm -f "$O"');
       if (r.ok && r.out.trim()) return r.out;
       throw new Error(t('keybox.fetchFailed', { err: String((e && e.message) || e) }));
     }
@@ -4259,36 +4265,34 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // fetch usually fails and the shell curl carries it).
     async function kbRepoFetch(url) {
       let txt = '';
-      try { const r = await fetch(url, { cache: 'no-store' }); if (r.ok) txt = await r.text(); } catch (e) { /* no CORS: use the shell */ }
-      if (!txt) { const r = await sh('curl -fsSL --connect-timeout 10 ' + q(url)); if (r.ok) txt = r.out; }
+      try { txt = await kbFetch(url); } catch (e) { txt = ''; }   // the page first, then the module's own downloader
       let data; try { data = JSON.parse(txt); } catch (e) { throw new Error(t('keybox.repoListErr')); }
       return (data && Array.isArray(data.keyboxes)) ? data.keyboxes : [];
     }
-    // The per-keybox RKP records, in one round trip. /api/keyboxes/<id>/rkp decodes that keybox's
-    // provisioning-information extension (OID 1.3.6.1.4.1.11129.2.1.30), the one the provisioning server fills
-    // in: the manufacturer its certificate actually names, Google's APPROVED / NOT_APPROVED verdict on the key,
-    // how many certificates the key was issued in the last 30 days, and the verified-boot state. So the brand
-    // comes from the certificate rather than from guessing with ?search=<brand>.
+    // The per-keybox RKP records. /api/keyboxes/<id>/rkp decodes that keybox's provisioning-information extension
+    // (OID 1.3.6.1.4.1.11129.2.1.30), filled in by Google's provisioning server: the manufacturer the certificate
+    // names, the APPROVED / NOT_APPROVED verdict on the key, how many certificates it was issued in 30 days, and the
+    // verified-boot state. Fetched by the page itself, in parallel: the repository's API allows cross-origin reads
+    // (the keybox list arrives the same way), and stock Android has no curl, so a shell fetch here came back empty
+    // on every phone without one - every row lost its maker and the tab said no keybox matched.
     async function kbRepoRkp(ids) {
       const out = {};
-      if (!ids.length) return out;
-      const list = ids.join(' ');
-      const r = await shBg('d=$(mktemp -d 2>/dev/null) && { for i in ' + list +
-        '; do curl -fsSL --connect-timeout 5 --max-time 8 "' + REPO_API + '/$i/rkp" > "$d/$i" 2>/dev/null & done; wait; for i in ' +
-        list + '; do echo "@@I=$i"; cat "$d/$i" 2>/dev/null; echo; done; rm -rf "$d"; }');
-      String((r && r.out) || '').split('@@I=').forEach((chunk) => {
-        const nl = chunk.indexOf('\n'); if (nl < 0) return;
-        const id = chunk.slice(0, nl).trim(); if (!id) return;
-        let d; try { d = JSON.parse(chunk.slice(nl + 1)); } catch (e) { return; }
+      await Promise.all((ids || []).map(async (id) => {
+        let d = null;
+        try {
+          const r = await fetch(REPO_API + '/' + encodeURIComponent(id) + '/rkp', { cache: 'no-store' });
+          if (r.ok) d = await r.json();
+        } catch (e) { d = null; }
+        if (!d || typeof d !== 'object') return;
         const cb = d.cbor || {}, pi = d.provisioning_info || {}, five = cb['5'] || {};
         const certs = Number(pi.certs_issued != null ? pi.certs_issued : cb['1']);
-        out[id] = {
+        out[String(id)] = {
           brand: String(d.manufacturer || cb['3'] || '').trim(),
           approval: String(five['1'] || ''),
           certs: isNaN(certs) ? null : certs,
           vb: String(pi.vb_state || cb['8'] || '')
         };
-      });
+      }));
       return out;
     }
     // Every usable keybox the repository lists, each tagged with the manufacturer its own certificate names.
@@ -4325,16 +4329,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         return !!b && (b.indexOf(want) >= 0 || want.indexOf(b) >= 0);
       });
     }
-    // Fallback for an API change: tag each keybox with the brand whose search returned it. One curl per brand.
+    // Fallback for an API change: tag each keybox with the brand whose search returned it, one search per brand.
+    // Through the page's fetch, like the list - a shell curl here would not run on stock Android.
     async function kbRepoAllBySearch() {
-      const r = await shBg('for m in ' + KB_MFRS.join(' ') + '; do echo "@@M=$m"; curl -fsSL --connect-timeout 10 "' + REPO_API + '?per_page=50&status=valid&search=$m"; echo; done');
       const byId = {};
-      String((r && r.out) || '').split('@@M=').forEach((chunk) => {
-        const nl = chunk.indexOf('\n'); if (nl < 0) return;
-        const brand = chunk.slice(0, nl).trim(); if (!brand) return;
-        let data; try { data = JSON.parse(chunk.slice(nl + 1)); } catch (e) { return; }
-        (data.keyboxes || []).forEach((it) => { if (kbUsable(it) && !byId[it.id]) { it._brand = brand; byId[it.id] = it; } });
-      });
+      await Promise.all(KB_MFRS.map(async (brand) => {
+        let list = [];
+        try { list = await kbRepoFetch(REPO_API + '?limit=50&status=valid&search=' + encodeURIComponent(brand)); } catch (e) { list = []; }
+        list.forEach((it) => { if (kbUsable(it) && !byId[it.id]) { it._brand = brand; byId[it.id] = it; } });
+      }));
       return Object.keys(byId).map((k) => byId[k]).sort((a, b) => Number(b.id) - Number(a.id));
     }
     // RKP already decides whether the keybox in use fits this phone (no spoofing) or is being spoofed to look like a
