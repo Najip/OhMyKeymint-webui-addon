@@ -3336,7 +3336,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return await r.text();
     } catch (e) {
-      const r = await shBg('curl -fsSL --connect-timeout 10 ' + q(url));
+      // Plain exec on purpose: this fetches a single-use download link, so it gets one clean attempt on the path that
+      // is known to work rather than a background job that has to be polled for its result.
+      const r = await sh('curl -fsSL --connect-timeout 10 ' + q(url));
       if (r.ok && r.out.trim()) return r.out;
       throw new Error(t('keybox.fetchFailed', { err: String((e && e.message) || e) }));
     }
@@ -4561,7 +4563,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       // file name (repo-<id>.xml), which then pins the in-use and saved ticks to the right row for good. null = unknown,
       // and the file keeps a time-stamped name as before.
       const countsOf = (list) => { const m = {}; (list || []).forEach((it) => { m[it.id] = Number(it.download_count) || 0; }); return m; };
-      const fetchPool = () => kbRepoAll().then((all) => (noMatch ? all : kbMatchIn(all, detMfr)));
+      // The resolver only compares download counts, so it needs one list request and nothing more. Running the RKP
+      // batch here as well held every import back until those lookups finished. Makers come from the tagged list
+      // load() already holds.
+      const fetchPool = () => kbRepoFetch(REPO_API + '?limit=100&status=valid').then((l) => {
+        const tag = {}; (state.repoKb.__all || []).forEach((it) => { tag[it.id] = it._brand; });
+        const all = l.filter(kbUsable).map((it) => { if (tag[it.id]) it._brand = tag[it.id]; return it; });
+        return noMatch ? all : kbMatchIn(all, detMfr);
+      });
       const makeResolver = () => {
         let before = countsOf(items), picked = false;
         fetchPool().then((l) => { if (!picked) before = countsOf(l); }).catch(() => { /* keep the list's own counts */ });
