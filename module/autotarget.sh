@@ -4,6 +4,8 @@
 # adds an app that was already installed before (the first run just records what exists).
 # The same loop keeps the Trust tab's patch dates on PIF's date while their choice is "PIF" (patch_sync.sh), so that
 # needs no second process: one stat of a few files per look, and nothing at all while no date follows PIF.
+# It also notices a Play Integrity provider updated in the root manager and has pif_guard.sh put back what that
+# installer took away: a few file tests per look, and the script itself only runs when one of them changed.
 #   sh autotarget.sh start|stop|restart|status|scan|run
 MODDIR="${0%/*}"
 PATH="$PATH:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk"
@@ -18,6 +20,7 @@ LOG="$HOME_DIR/auto_target.log"       # "<epoch> <package>" per app added
 PIDF="$HOME_DIR/autotarget.pid"
 FOLLOW="$HOME_DIR/patch_follow"       # patch dates that follow PIF (patch_sync.sh)
 PSYNC="$MODDIR/patch_sync.sh"
+GUARD="$MODDIR/pif_guard.sh"          # Play Integrity providers updated in the root manager (pif_guard.sh)
 PKGLIST="${OMK_TEST_PKGLIST:-/data/system/packages.list}"
 EXCL="$MODDIR/exclude.list"
 INTERVAL="${OMK_TEST_INTERVAL:-20}"
@@ -173,6 +176,12 @@ run() {
   trap 'drop_pid; exit 0' TERM INT HUP
   [ -n "$OMK_TEST_PKGLIST" ] || until [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; do sleep 5; done
   last=""; pw=""; ps=""
+  # pif_guard.sh's marker signature (pg_sig, shell built-ins only) is sourced once: a look that finds nothing changed
+  # starts no process for it.
+  gs="-"; gon=0
+  # (PIF_GUARD_LIB is read by the sourced file: it stops after pg_sig)
+  # shellcheck disable=SC1090,SC2034
+  if [ -f "$GUARD" ]; then PIF_GUARD_LIB=1; . "$GUARD" && gon=1; unset PIF_GUARD_LIB; fi
   while :; do
     [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] && { drop_pid; exit 0; }
     m=$(stat -c %Y "$PKGLIST" 2>/dev/null)
@@ -188,6 +197,18 @@ run() {
         pw=$(sh "$PSYNC" watch 2>/dev/null); ps=$(stat -c '%n %i %s %y' $pw 2>/dev/null)   # its write, and new providers
       fi
     else pw=""; ps=""; fi
+    # Play Integrity providers: a marker of an installed provider, or a staged install, changed since the last look (an
+    # update from the root manager's module page, among other things). pif_guard.sh compares with the state it
+    # recorded and repairs such an update. Once when the monitor starts, then only on a change.
+    if [ "$gon" = 1 ]; then
+      pg_sig
+      if [ "$PG_SIG" != "$gs" ]; then
+        case "$(sh "$GUARD" look 2>/dev/null)" in
+          *GUARD_RESULT=busy*) gs="-" ;;     # a provider is being installed right now: look again next time
+          *) pg_sig; gs=$PG_SIG ;;
+        esac
+      fi
+    fi
     sleep "$INTERVAL" &
     wait $!
   done

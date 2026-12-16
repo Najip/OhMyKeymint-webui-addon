@@ -9,6 +9,8 @@ case "$0" in */*) SELF="${0%/*}" ;; *) SELF="." ;; esac
 [ -f "$SELF/link.sh" ] && sh "$SELF/link.sh" off >/dev/null 2>&1
 # Hot-swapped Play Integrity providers: none may stay paused once we are gone (pif_pick.sh release).
 [ -f "$SELF/pif_pick.sh" ] && sh "$SELF/pif_pick.sh" release >/dev/null 2>&1
+# The boot part of the provider update guard (pif_guard.sh install).
+rm -f "$ADB/post-fs-data.d/omk_control_pif_guard.sh"
 
 # Stop the new-app monitor first (its pid file lives in the folder removed below).
 P=$(cat "$ADB/omk_control/autotarget.pid" 2>/dev/null)

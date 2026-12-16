@@ -16,7 +16,7 @@
 
 ## 开机时运行的内容
 
-本模块没有原生库，也没有挂载。开机脚本 `service.sh` 做几件小事：如果你把本 WebUI 链接到了 Oh My Keymint 卡片（见下文），就把它放回去；记录开机时哪些 Play Integrity 和 Zygisk 模块是开启的（`pif_check.sh snapshot`，让主页能判断是否仍需重启）；等待开机完成后刷新模块描述中的状态行（`status.sh`，它只改写本模块自己 `module.prop` 中的 `description=` 一行）；并启动一个小型后台监控 `autotarget.sh`，用于“自动添加新应用”开关（见下文）。另有两个小的安全步骤可能改动 OMK 的某个文件，改动前都会先备份：配置守护（[HC-13](troubleshooting.md#hc-13)）和[保留应用登录](#更换密钥库后保留应用登录)。除此之外不运行任何东西。
+本模块没有原生库，也没有挂载。开机脚本 `service.sh` 做几件小事：如果你把本 WebUI 链接到了 Oh My Keymint 卡片（见下文），就把它放回去；记录开机时哪些 Play Integrity 和 Zygisk 模块是开启的（`pif_check.sh snapshot`，让主页能判断是否仍需重启）；等待开机完成后刷新模块描述中的状态行（`status.sh`，它只改写本模块自己 `module.prop` 中的 `description=` 一行）；并启动一个小型后台监控 `autotarget.sh`，用于“自动添加新应用”开关（见下文）。另有两个小的安全步骤可能改动 OMK 的某个文件，改动前都会先备份：配置守护（[HC-13](troubleshooting.md#hc-13)）和[保留应用登录](#更换密钥库后保留应用登录)。它还会让“在模块管理器中更新提供模块”的保护保持就位（`pif_guard.sh`）：`/data/adb/post-fs-data.d` 中的一个小脚本，管理器会在每次启动开始时、在应用模块更新并删除被标记的模块之前运行它。它只处理在模块管理器中进行的提供模块更新（[详情](troubleshooting.md#manager-update)），本模块关闭时不做任何事，并会随本模块一起删除。除此之外不运行任何东西。
 
 ## Oh My Keymint 卡片上的 WebUI
 

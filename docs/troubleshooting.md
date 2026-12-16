@@ -12,6 +12,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | --- | --- |
 | [App stopped working after a change](#app-broke) | A banking app crashes, or RCS stops — a reinstall fixes it |
 | [Stuck at basic integrity](#basic-only) | Play Integrity passes basic but not device or strong |
+| [A provider updated in the module manager](#manager-update) | Play Integrity Fork's installer says PIF Inject will be removed |
 | [UPD-01 to UPD-10](#upd-01) | Updates: this module (Settings > Updates), Oh My Keymint (OMK tab) and the Play Integrity provider (Play Integrity tab) |
 | [PIF-01](#pif-01) | A Play Integrity provider's own action (Play Integrity tab) |
 | [INS-01 to INS-08](#ins-01) | Installing Oh My Keymint or RKP-Mfr-Auto-Match from the Main tab |
@@ -48,6 +49,13 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 
 **The fix.** Open the provider's own WebUI (Play Integrity tab > Open WebUI), fetch or set a Pixel 11 fingerprint, then re-check. Also make sure the patch dates the provider reports and the ones Oh My Keymint attests agree (Trust tab): a mismatch there can hold you at basic on its own. Set them to **PIF** and save once, and they stay in step with every new print.
 <!-- pixel-note:end -->
+
+<a id="manager-update"></a>
+## A provider updated in the module manager
+
+**You updated Play Integrity Fork with the Update button on its card in your root manager, and its installer says "Play Integrity Fix (PIF) module will be removed on next reboot".** That line is Play Integrity Fork's own: it marks the module id `playintegrityfix`, which PIF Inject uses too. While this addon is switched on, it takes that marker back within about 20 seconds, or at the very start of the next boot if you reboot sooner, so PIF Inject stays installed and the provider you picked keeps working. An update made there also never switches on a provider that was off, and a paused one stays paused. What was done is in `/data/adb/omk_control/pif_guard.log`.
+
+Updating PIF Inject there is covered the same way. Two cases are left as they are: a removal you asked for yourself (before the update, or more than about 20 seconds after it), and a **first** install of a provider from the module manager, which may be meant to replace the other one. To keep both, add the second provider from the Play Integrity tab, or press **Keep it** there before the reboot. With this addon switched off in the manager, none of this happens. Design: [Technical reference, 7.1](technical.md#71-provider-updates-made-outside-the-addon).
 
 ## Updates (UPD)
 

@@ -502,14 +502,22 @@ pif_swap() {
   return 0
 }
 
+# pif_guard.sh (providers updated in the root manager): an update made there since its last look is repaired first, so
+# the steps above start from the state the user had. While this script runs the manager's installer itself, the guard
+# leaves the markers to those steps (the same repairs, and a "switch" wants the marker kept); afterwards it records the
+# state they left.
+pg() { [ -f "${0%/*}/pif_guard.sh" ] && sh "${0%/*}/pif_guard.sh" "$1" >/dev/null 2>&1; return 0; }
+pg_hold() { pg look; mkdir -p "$HOME_DIR" && echo $$ > "$HOME_DIR/pif_guard.hold"; }
+pg_done() { pg base; rm -f "$HOME_DIR/pif_guard.hold"; }
+
 case "$1" in
   pif-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog pif-update "fetch -> $r" ;;
-  pif-revert)  r=$(revert pif "$2"); echo "$r"; dlog pif-update "revert -> $r" ;;
-  pif-use)     shift; r=$(sh "${0%/*}/pif_pick.sh" use "$@"); echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "use $* -> $r" ;;
-  pif-keep)    r=$(sh "${0%/*}/pif_pick.sh" keep "$2"); echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "keep $2 -> $r" ;;
+  pif-revert)  pg_hold; r=$(revert pif "$2"); pg_done; echo "$r"; dlog pif-update "revert -> $r" ;;
+  pif-use)     shift; pg look; r=$(sh "${0%/*}/pif_pick.sh" use "$@"); pg base; echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "use $* -> $r" ;;
+  pif-keep)    pg look; r=$(sh "${0%/*}/pif_pick.sh" keep "$2"); pg base; echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "keep $2 -> $r" ;;
   omk-revert)  r=$(revert omk oh_my_keymint); echo "$r"; dlog omk-update "revert -> $r" ;;
   prev)        prev_info "$2" ;;
-  pif-install) r=$(install_zip "$2" "$3" "$4"); echo "$r"; dlog pif-update "install -> $r" ;;
+  pif-install) pg_hold; r=$(install_zip "$2" "$3" "$4"); pg_done; echo "$r"; dlog pif-update "install -> $r" ;;
   omk-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog omk-update "fetch -> $r" ;;
   omk-install) r=$(install_zip "$2"); echo "$r"; dlog omk-update "install -> $r" ;;
   fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog update "fetch -> $r" ;;

@@ -389,6 +389,9 @@ if [ "$HOT_API" = "1" ]; then
   printf '%s\n' "$TEE_ACT" > "$HOME_DIR/.hot_tee" 2>/dev/null
 else
   [ "$HOT_OK" = "1" ] && [ -f "$SRC/autotarget.sh" ] && sh "$SRC/autotarget.sh" restart >/dev/null 2>&1
+  # The boot part of the Play Integrity provider update guard (pif_guard.sh: a common post-fs-data script), so a
+  # provider updated in the manager right after this install is covered too. The monitor's first look records the state.
+  [ "$HOT_OK" = "1" ] && [ -f "$SRC/pif_guard.sh" ] && sh "$SRC/pif_guard.sh" install >/dev/null 2>&1
 fi
 
 # Remember the Play Integrity provider state if nothing was remembered since this boot.

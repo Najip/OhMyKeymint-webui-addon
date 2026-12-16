@@ -69,7 +69,7 @@ snapshot() {
   add "strongbox feature: ${sb:-unknown}"
   add "omk files (names and sizes only):"
   [ -d "$CFGDIR" ] && ls -l "$CFGDIR" 2>/dev/null | sed 's/^/  /' >> "$LOG" || add "  (no $CFGDIR)"
-  for f in update.log tee_setup.log patch_sync.log; do
+  for f in update.log tee_setup.log patch_sync.log pif_guard.log; do
     [ -s "$HOME_DIR/$f" ] && { add "last of $f:"; tail -n 6 "$HOME_DIR/$f" | sed 's/^/  /' >> "$LOG"; }
   done
   add "=== end ==="
@@ -89,7 +89,7 @@ export_log() {
     [ -n "$1" ] && printf '%s' "$1" | base64 -d 2>/dev/null
     echo ""
     echo ""
-    for n in debug.log update.log tee_setup.log; do
+    for n in debug.log update.log tee_setup.log pif_guard.log; do
       echo "--- $n ---"
       if [ -s "$HOME_DIR/$n" ]; then cat "$HOME_DIR/$n"; else echo "(empty or missing)"; fi
       echo ""

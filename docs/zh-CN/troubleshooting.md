@@ -10,6 +10,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 | --- | --- |
 | [应用在更改后无法使用](#app-broke) | 银行应用崩溃或 RCS 失效——重装即可修复 |
 | [仅通过基本完整性](#basic-only) | Play Integrity 通过基本完整性但不通过设备或强完整性 |
+| [在模块管理器中更新了提供模块](#manager-update) | Play Integrity Fork 的安装程序说 PIF Inject 将被删除 |
 | [UPD-01 至 UPD-10](#upd-01) | 更新：本模块（设置 > 更新）、Oh My Keymint（OMK 标签）和 Play Integrity 提供模块（Play Integrity 标签页） |
 | [PIF-01](#pif-01) | Play Integrity 提供模块自己的操作（Play Integrity 标签页） |
 | [INS-01 至 INS-08](#ins-01) | 在主页安装 Oh My Keymint 或 RKP-Mfr-Auto-Match |
@@ -46,6 +47,13 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 
 **修复方法。** 打开提供者自己的 WebUI（Play Integrity 页 > 打开 WebUI），获取或设置 Pixel 11 指纹，然后重新检查。同时确认提供者上报的补丁日期与 Oh My Keymint 声明的补丁日期一致（Trust 页）：两者不一致本身也可能把你卡在基本完整性。将它们设为 **PIF** 并保存一次，之后每次获取新指纹都会自动保持一致。
 <!-- pixel-note:end -->
+
+<a id="manager-update"></a>
+## 在模块管理器中更新了提供模块
+
+**你在 root 管理器中用 Play Integrity Fork 卡片上的“更新”按钮更新了它，它的安装程序显示“Play Integrity Fix (PIF) module will be removed on next reboot”。** 这句话来自 Play Integrity Fork 自己：它会把模块 ID `playintegrityfix` 标记为删除，而 PIF Inject 也使用这个 ID。只要本插件处于开启状态，它会在约 20 秒内撤销该标记；如果你在此之前重启，则在下次启动的最开始撤销。因此 PIF Inject 会保留，你选定的提供模块也会继续工作。在那里进行的更新也绝不会开启原本关闭的提供模块，已暂停的也保持暂停。所做的处理记录在 `/data/adb/omk_control/pif_guard.log` 中。
+
+在那里更新 PIF Inject 也同样受到保护。有两种情况保持原样：你自己要求的删除（在更新之前，或在更新约 20 秒之后），以及从模块管理器**首次**安装某个提供模块——那可能本来就是要替换另一个。若要两者都保留，请在 Play Integrity 标签页添加第二个提供模块，或在重启前在那里点**保留它**。如果在管理器中关闭了本插件，以上都不会发生。设计：[技术参考（英文），7.1](../technical.md#71-provider-updates-made-outside-the-addon)。
 
 ## 更新（UPD）
 

@@ -137,6 +137,7 @@ jobs:
           sh tests/omk_check.test.sh
           sh tests/pif_check.test.sh
           sh tests/pif_pair.test.sh
+          sh tests/pif_guard.test.sh
           sh tests/customize_pif.test.sh
           sh tests/link.test.sh
           sh tests/selfupdate.test.sh
