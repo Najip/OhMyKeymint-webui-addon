@@ -95,11 +95,11 @@
         return;
       }
       const cb = 'cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-      window[cb] = (errno, stdout, stderr) => {
-        delete window[cb];
-        resolve({ ok: Number(errno) === 0, code: Number(errno), out: stdout || '', err: stderr || '' });
-      };
-      try { ksu.exec(cmd, '{}', cb); } catch (e) { delete window[cb]; resolve({ ok: false, out: '', err: String(e) }); }
+      let settled = false;
+      const done = (res) => { if (settled) return; settled = true; clearTimeout(tm); delete window[cb]; resolve(res); };
+      const tm = setTimeout(() => done({ ok: false, code: -1, out: '', err: 'timeout' }), 180000);
+      window[cb] = (errno, stdout, stderr) => done({ ok: Number(errno) === 0, code: Number(errno), out: stdout || '', err: stderr || '' });
+      try { ksu.exec(cmd, '{}', cb); } catch (e) { done({ ok: false, out: '', err: String(e) }); }
     });
   }
 
@@ -3894,11 +3894,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     let libLoaded = !!state.libCache, libReadyRes = null; const libReady = new Promise((res) => { libReadyRes = res; });
     if (libLoaded) { libReadyRes(); libReadyRes = null; }
     const kset = { auto: true, limit: 5, expired: true };
-    let fresh = null;   // the keybox that was just added: never cleaned up in the same run
+    const freshSet = new Set();   // keyboxes just added/used in this session: never cleaned up in the same run
     const DIR = { tee: KB_LIB, sb: KB_LIB_SB };
     const SLOT = { tee: KB_SLOTS[0], sb: KB_SLOTS[1] };
 
-    const loadLib = async (skipTidy) => {
+    let libChain = Promise.resolve();
+    const loadLibRaw = async (skipTidy) => {
       const r = await sh('mkdir -p ' + q(KB_LIB) + ' ' + q(KB_LIB_SB) + ' && chmod 700 ' + q(HOME) + ' ' + q(KB_LIB) + ' ' + q(KB_LIB_SB) + '; ' +
         // StrongBox files saved by an earlier version sit in the TEE library: move them to the StrongBox one
         'for f in ' + q(KB_LIB) + '/strongbox-*.xml ' + q(KB_LIB) + '/sb-current.xml; do [ -f "$f" ] && [ ! -e ' + q(KB_LIB_SB) + '/"$(basename "$f")" ] && mv "$f" ' + q(KB_LIB_SB) + '/; done; ' +
@@ -3923,6 +3924,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       drawInUse(); drawLib(teeBox, 'tee'); drawLib(sbBox, 'sb'); syncSettings();
       libLoaded = true; if (libReadyRes) { libReadyRes(); libReadyRes = null; }
     };
+    const loadLib = (skipTidy) => {
+      const run = () => loadLibRaw(skipTidy);
+      libChain = libChain.then(run, run);
+      return libChain;
+    };
 
     // ---- clean-up: runs when this tab loads (there is no background job). Never touches the keybox in use or the one just added.
     // 1) removes keyboxes not applied for more than 30 days, 2) then removes the oldest ones beyond the limit.
@@ -3938,7 +3944,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const kbRemoveAt = (it, now) => Math.max(it.info.until, saneTime(it.mtime, now)) + KB_EXPIRED_KEEP_DAYS * KB_DAY;
     async function tidy() {
       const now = Date.now();
-      const inUse = (it) => kbInUse(it) || (fresh && fresh.slot === it.slot && fresh.name === it.name);
+      const inUse = (it) => kbInUse(it) || freshSet.has(it.slot + '/' + it.name);
       const fromRepo = (it) => /^repo-/.test(it.name);
       const doomed = [], gone = [];
       // a clock that is off must not wipe the library: with a date before 2023 nothing counts as expired here
@@ -3970,7 +3976,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!r.ok) return false;
       if (gone.length) toast(t('keybox.tidiedExp', { n: gone.length }));
       if (doomed.length) toast(t('keybox.tidied', { n: doomed.length }));
-      await loadLib(true);
+      await loadLibRaw(true);
       return true;
     }
     async function saveSettings() {
@@ -4043,7 +4049,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       let xml;
       try { xml = kbNormalize(kbAutoDecode(rawText)); } catch (e) { toastErr('KBX-02', (e && e.message) || t('keybox.badXml')); return null; }
       const name = kbSafeName(suggested) || 'keybox.xml';
-      fresh = { slot, name };
+      freshSet.add(slot + '/' + name);
       const r = await storeKeybox(slot, name, xml);
       if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r, 'library') })); return null; }
       await loadLib(true);
@@ -4054,7 +4060,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const PIN = /^repo-\d+\.xml$/;
       let keepName = name;
       if (dup && PIN.test(name) && !PIN.test(dup.name)) { await sh('mv -f ' + q(DIR[slot] + '/' + dup.name) + ' ' + q(DIR[slot] + '/' + name)); }
-      else if (dup) { await sh('rm -f ' + q(DIR[slot] + '/' + name)); keepName = dup.name; fresh = { slot, name: dup.name }; }
+      else if (dup) { await sh('rm -f ' + q(DIR[slot] + '/' + name)); keepName = dup.name; freshSet.add(slot + '/' + dup.name); }
       await loadLib();
       return lib[slot].find((x) => x.name === keepName) || null;
     }
@@ -4064,14 +4070,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const curHash = item.slot === 'tee' ? lib.teeHash : lib.sbHash;
       const stamp1 = lib[item.slot].filter((x) => x.hash === curHash || x === item).map((x) => q(DIR[item.slot] + '/' + x.name));
       if (stamp1.length) await sh('touch ' + stamp1.join(' '));
-      fresh = { slot: item.slot, name: item.name };
+      freshSet.add(item.slot + '/' + item.name);
       const dest = SLOT[item.slot].path;
       const r = await atomicReplace(dest, 'cat ' + q(DIR[item.slot] + '/' + item.name));
       if (!r.ok) {
         // The shell can report a failure although the new file is already in place (seen on a phone: an error with no
         // text, while the keybox had changed). What counts is the file: when it is the chosen keybox, it worked.
         const chk = await sh('sha256sum ' + q(dest) + ' 2>/dev/null | cut -d" " -f1');
-        if ((chk.out || '').trim() === item.hash) noteErr('KBX-01 ignored: ' + errOf(r) + ' (out: ' + String(r.out || '').trim().slice(0, 200) + '), but ' + dest + ' is the chosen keybox');
+        if ((chk.out || '').trim() === item.hash) noteErr('KBX-01 ignored: ' + errOf(r) + ', but ' + dest + ' is the chosen keybox');
         else { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r, item.slot === 'sb' ? 'StrongBox' : 'TEE') })); await loadLib(); return; }
       }
       toast(doneMsg || t('keybox.installed'));
