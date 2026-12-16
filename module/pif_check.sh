@@ -314,7 +314,10 @@ if [ $# -gt 0 ]; then
   _nl=$(printf '\n_'); _nl=${_nl%_}
   _oifs=$IFS; IFS=$_nl
   for _f in $(ls -t -- "$@" 2>/dev/null); do
-    _v=$(sed -n '/^[[:space:]]*#/d; s/^[[:space:]"]*'\''*[Ss][Ee][Cc][Uu][Rr][Ii][Tt][Yy]_[Pp][Aa][Tt][Cc][Hh][^0-9]*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' "$_f" 2>/dev/null | head -n 1)
+    _v=$(sed -n -e '/^[[:space:]]*#/d' \
+      -e 's/^[Ss][Ee][Cc][Uu][Rr][Ii][Tt][Yy]_[Pp][Aa][Tt][Cc][Hh][^0-9]*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' \
+      -e 's/.*[^A-Za-z0-9_][Ss][Ee][Cc][Uu][Rr][Ii][Tt][Yy]_[Pp][Aa][Tt][Cc][Hh][^0-9]*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' \
+      "$_f" 2>/dev/null | head -n 1)
     case "$_v" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) pp="$_v"; pp_src="$_f"; break ;; esac
   done
   IFS=$_oifs

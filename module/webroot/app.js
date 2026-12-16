@@ -210,7 +210,7 @@
     const name = dest.split('/').pop(), tmp = dest + '.incoming.' + tmpTag() + '.tmp', ref = dest === KB_SB ? KB_TEE : '';
     const r = await sh(
       'T=' + q(tmp) + '; D=' + q(dest) + '; R=' + q(ref) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + ' && ' +
-      '( umask 077; ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
+      '( umask 077; { ' + fillCmd + '; } > "$T" ) && chmod 600 "$T" && { ' +
       'if [ -f "$D" ]; then ( umask 077; cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + ' ) && chmod "$(stat -c %a "$D")" "$T" && chown "$(stat -c %u:%g "$D")" "$T" && { chcon --reference="$D" "$T" 2>/dev/null; true; }; ' +
       'elif [ -n "$R" ] && [ -f "$R" ]; then chmod "$(stat -c %a "$R")" "$T" 2>/dev/null; chown "$(stat -c %u:%g "$R")" "$T" 2>/dev/null; chcon --reference="$R" "$T" 2>/dev/null; true; fi && ' +
       'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"' + pruneCmd(name) + '; (exit $rc)');
@@ -930,7 +930,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // writes. A single toggle runs soft (no block) so you can keep tapping; the settle delay then saves only the
     // final on/off state of each app. spin shows for both.
     const setBusy = (on, hard) => { spin.style.display = on ? '' : 'none'; busyEls.forEach((el) => el.classList.toggle('greyed', !!(on && hard))); };
-    const scheduleCommit = () => { clearTimeout(commitTimer); commitTimer = setTimeout(() => runCommit(false), 450); };
+    const scheduleCommit = () => { clearTimeout(commitTimer); commitTimer = setTimeout(() => { commitTimer = null; runCommit(false); }, 450); };
     const markChanged = () => { refreshDirty(); scheduleCommit(); };
     const commitNow = (hard) => { refreshDirty(); clearTimeout(commitTimer); runCommit(hard); };
     activeTabLeave = () => { if (commitTimer) { clearTimeout(commitTimer); commitTimer = null; runCommit(false); } };
