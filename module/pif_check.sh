@@ -15,6 +15,9 @@
 # PIF_KEEP2: 1 when PIF Inject and Play Integrity Fork can stay installed together on this manager, else 0 (see mgr)
 # PIF_VARIANT: inject (PIF Inject, KOWX712) | main (PIF, KOWX712, no inject) | fork (osm0sis) | other
 #   The variant is a guess from the name, author and update link in module.prop; the name and version are shown as they are.
+# PIF_PATCH, PIF_PATCH_SRC, PIF_PATCH_ID, PIF_PATCH_LIVE: the security patch date of the provider at work (see below)
+# PIF_PATCH_WATCH: the files that decide that date (patch_sync.sh hands them to the new-app monitor to watch)
+# PIF_INJECT: what PIF Inject is doing, when it is installed: injecting | failed | scriptonly | paused | off
 
 ADB="${OMK_TEST_ADB:-/data/adb}"
 MODS="$ADB/modules"; UPD="$ADB/modules_update"
@@ -147,6 +150,8 @@ eval_module() {
 #   The first seven fields keep their place for older readers; "paused" stays the last one (healthcheck.sh reads it there).
 clean() { printf '%s' "$1" | tr '|' '/'; }
 mods_out=""; conflict=""; n=0
+# work: the providers at work right now (loaded at this boot, not paused, not in a script-only mode); kinds: id=variant
+work=""; kinds=""; inj=""
 for m in $PIF_IDS; do
   eval_module "$m"
   # switched on from the next boot: no disable marker (live or staged) and not being removed
@@ -174,6 +179,26 @@ for m in $PIF_IDS; do
   mods_out="$mods_out
 PIF_MOD=$(clean "$m")|$(clean "$name")|$(clean "$version")|$variant|$en|$status|$reason|$(clean "$vcode")|$want|$hasweb|$hasact|$loaded|$paused"
   if [ "$en" = 1 ] && [ "$paused" = 0 ]; then n=$((n+1)); conflict="$conflict $m"; fi
+  # Not injecting by its own setting: PIF Inject's script-only switch (/data/adb/pif_script_only) when this addon did not
+  # set it for a hot swap, or Play Integrity Fork's scripts-only mode (its installer drops its Zygisk part then).
+  so=0
+  case "$variant" in
+    inject) [ -f "$ADB/pif_script_only" ] && [ "$paused" = 0 ] && so=1 ;;
+    fork) { [ -f "$MODS/$m/scripts-only-mode" ] || [ -f "$UPD/$m/scripts-only-mode" ]; } && so=1 ;;
+  esac
+  [ "$loaded" = 1 ] && [ "$paused" = 0 ] && [ "$so" = 0 ] && work="$work $m"
+  kinds="$kinds $m=$variant"
+  # PIF Inject: is it the one injecting? Its Zygisk part writes how the last try went into its own description
+  # ("[✅ Working, module is loaded]", "[❌ Injection failed, check logs for details]"), in the live module.prop.
+  if [ "$variant" = inject ] && [ -z "$inj" ]; then
+    if [ "$paused" = 1 ]; then inj=paused
+    elif [ "$so" = 1 ]; then inj=scriptonly
+    elif [ "$loaded" = 0 ]; then inj=off
+    else
+      propv description "$MODS/$m/module.prop"
+      case "$PV" in *"Injection failed"*|*"❌"*) inj=failed ;; *) inj=injecting ;; esac
+    fi
+  fi
 done
 [ "$n" -lt 2 ] && conflict=""
 conflict=$(echo $conflict)
@@ -284,28 +309,69 @@ echo "PIF_VARIANT=$variant"
 echo "PIF_ENABLED=$en"
 echo "PIF_CONFLICT=$conflict"
 echo "PIF_PICK=$PICKED"
-# PIF's configured security patch, when it is a plain date (YYYY-MM-DD): the Trust tab offers it as a preset. Only the
-# active provider (PID, the same one the rest of this check reports as in use) is looked at, plus the global override, so
-# a disabled, removed or second provider's config is never read. A provider keeps spoof values in a prop file
-# (SECURITY_PATCH=2026-11-05, current forks) or, on older builds, a json ("SECURITY_PATCH": "2026-11-05"). More than one
-# such file can linger (a bundled default, or an old custom.pif a later fetch has replaced), so the newest one wins: that
-# is the config a fetch or apply last wrote, and a stale leftover with an older date loses. A "no"/empty/encoded value
-# matches nothing, so the preset simply stays hidden.
-pp=""; pp_src=""; pp_list=""
-for _d in "$MODS/$PID" "$UPD/$PID" "$ADB"; do
-  for _f in "$_d/custom.pif" "$_d/pif.json" "$_d/pif.prop" "$_d/pif.custom"; do
-    [ -f "$_f" ] && pp_list="$pp_list $_f"
+# PIF's security patch: the date the provider at work spoofs (the SECURITY_PATCH field, else the
+# ro.build.version.security_patch property it sets), when it is a plain YYYY-MM-DD. The Trust tab offers it as the "PIF"
+# choice, and patch_sync.sh keeps config.toml on it while that choice is kept.
+#   Which provider: the one at work now (loaded at this boot, not paused by a hot swap, not in a script-only mode); with
+#   two at work the pick, then the one summarised above. With none at work (a first install before its reboot) it is the
+#   one summarised above (PID), and PIF_PATCH_LIVE=0 says that this date is not in use yet.
+#   Which file: the one that provider itself reads, in its own order. The first that exists is the one it uses, so when
+#   that one sets no date the provider spoofs none, and no other file is looked at.
+#     Play Integrity Fork (osm0sis)     <its folder>/custom.pif.prop, custom.pif.json, pif.prop, pif.json
+#     PIF Inject (KOWX712, -inject-s)   /data/adb/pif.prop, <its folder>/pif.prop
+#     PIF, KOWX712 / chiteroman (json)  /data/adb/pif.json, <its folder>/custom.pif.json, pif.json
+#     any other provider                its own folder only, in the Fork's order
+#   The files in /data/adb belong to the KOWX712 / chiteroman builds alone (the Fork never reads them). So a print PIF
+#   Inject left there, while the Fork is the one at work, is not the Fork's date.
+# patch_of FILE: that date into $PO ("" when none). Commented lines (# in a .prop, //"key" in the Fork's .json) don't count.
+patch_of() {
+  PO=""; _pd='\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\)'
+  # a .json can be a single line: one "key": "value" pair per line first
+  case "$1" in *.json) _pl=$(tr ',{}' '\n\n\n' < "$1" 2>/dev/null) ;; *) _pl=$(cat "$1" 2>/dev/null) ;; esac
+  for _pk in SECURITY_PATCH '[A-Za-z0-9_.*]*\.security_patch'; do
+    PO=$(printf '%s\n' "$_pl" | sed -n -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*"\{0,1\}\/\//d' \
+      -e "s/^[[:space:]]*\"\{0,1\}$_pk\"\{0,1\}[[:space:]]*[=:][[:space:]]*\"\{0,1\}$_pd.*/\\1/p" | head -n 1)
+    [ -n "$PO" ] && return 0
   done
+  return 0
+}
+work=$(echo $work)
+PP=""
+for _i in $work; do [ "$_i" = "$PICKED" ] && PP=$_i; done
+[ -z "$PP" ] && for _i in $work; do [ "$_i" = "$PID" ] && PP=$_i; done
+[ -z "$PP" ] && PP=${work%% *}
+pp_live=1; [ -n "$PP" ] || { PP=$PID; pp_live=0; }
+pp=""; pp_src=""; watch=""
+for _kv in $kinds; do
+  _i=${_kv%%=*}; _v=${_kv#*=}
+  # the live folder holds what is in use; a first install has its files only in modules_update until its reboot
+  _d="$MODS/$_i"; in_place "$_i" || _d="$UPD/$_i"
+  case "$_v" in
+    fork) _fam=fork ;;
+    inject|main) _fam=kow ;;
+    *) _fam=other; [ "$_i" = playintegrityfix ] && [ ! -f "$_d/migrate.sh" ] && _fam=kow ;;   # chiteroman's own builds
+  esac
+  case "$_fam" in
+    fork) _list="$_d/custom.pif.prop $_d/custom.pif.json $_d/pif.prop $_d/pif.json" ;;
+    kow) if [ -f "$_d/pif.prop" ]; then _list="$ADB/pif.prop $_d/pif.prop"; else _list="$ADB/pif.json $_d/custom.pif.json $_d/pif.json"; fi ;;
+    *) _list="$_d/custom.pif.prop $_d/custom.pif.json $_d/pif.prop $_d/pif.json $_d/custom.pif $_d/pif.custom" ;;
+  esac
+  watch="$watch $_list"
+  if [ "$_i" = "$PP" ]; then
+    for _f in $_list; do [ -f "$_f" ] && { patch_of "$_f"; pp=$PO; pp_src=$_f; break; }; done
+  fi
 done
-if [ -n "$pp_list" ]; then
-  for _f in $(ls -t $pp_list 2>/dev/null); do
-    _v=$(sed -n 's/.*[Ss][Ee][Cc][Uu][Rr][Ii][Tt][Yy]_[Pp][Aa][Tt][Cc][Hh][^0-9]*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' "$_f" 2>/dev/null | head -n 1)
-    case "$_v" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) pp="$_v"; pp_src="$_f"; break ;; esac
-  done
-fi
 echo "PIF_PATCH=$pp"
 # Which file that date came from, so a wrong/stale patch is easy to trace in the debug log. A path only, never contents.
 echo "PIF_PATCH_SRC=$pp_src"
+echo "PIF_PATCH_ID=$PP"
+echo "PIF_PATCH_LIVE=$pp_live"
+# what can change that date: those files, a script-only switch, and the hot-swap pick (each path once)
+_w=""; for _f in $watch "$ADB/pif.prop" "$ADB/pif.json" "$ADB/pif_script_only" "$ADB/omk_control/pif_pick"; do
+  case " $_w " in *" $_f "*) ;; *) _w="$_w $_f" ;; esac
+done
+echo "PIF_PATCH_WATCH=${_w# }"
+echo "PIF_INJECT=$inj"
 MGR=$(mgr); keep2=0; case "$MGR" in ksu|apatch) keep2=1 ;; esac
 echo "PIF_MGR=$MGR"
 echo "PIF_KEEP2=$keep2"

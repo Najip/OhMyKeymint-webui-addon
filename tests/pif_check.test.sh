@@ -144,4 +144,77 @@ new; printf '#!/bin/sh\n' > "$T/adb/apd"; chmod +x "$T/adb/apd"
 chk "APatch: kept together" '[ "$(get PIF_MGR)" = apatch ] && [ "$(get PIF_KEEP2)" = 1 ]'
 chk "Magisk: not kept together" '[ "$(OMK_TEST_MGR=magisk get PIF_KEEP2)" = 0 ]'
 
+
+# ---- PIF's security patch: from the provider at work, from the file that provider reads ----
+fork3() { mod "$T/adb/modules" playintegrityfork "Play Integrity Fork" "v19-Canary (261216-10725c9)" 26121602 "osm0sis & chiteroman @ xda-developers" "https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/update.json"
+  mkdir -p "$T/adb/modules/playintegrityfork/zygisk"; : > "$T/adb/modules/playintegrityfork/classes.dex"; : > "$T/adb/modules/playintegrityfork/migrate.sh"; }
+injs() { mod "$T/adb/modules" playintegrityfix "Play Integrity Fix [INJECT]" "v4.10-inject-s" 4100 "chiteroman, KOWX712" "https://fastly.jsdelivr.net/gh/KOWX712/playintegrityfix@inject_s/update.json"
+  mkdir -p "$T/adb/modules/playintegrityfix/zygisk"; printf 'FINGERPRINT=google/a/a:CANARY/X/1:user/release-keys\nSECURITY_PATCH=2026-10-05\n' > "$T/adb/modules/playintegrityfix/pif.prop"; }
+forkprop() { printf '# Build Fields\nMANUFACTURER=Google\nMODEL=Pixel 9a\nSECURITY_PATCH=%s\n\n# System Properties\n%sro.build.version.security_patch=%s\n' "$1" "$2" "${3:-$1}" > "$T/adb/modules/playintegrityfork/custom.pif.prop"; }
+# the reported case: hot pair on KernelSU, the Fork picked and at work, PIF Inject paused; PIF Inject's own print in
+# /data/adb/pif.prop is an older one. The Fork never reads that file.
+hot_fork() { new; export OMK_TEST_MGR=ksu; injs; fork3; forkprop 2026-12-05 ""
+  printf 'FINGERPRINT=google/old/old:CANARY/X/1:user/release-keys\nSECURITY_PATCH=2026-11-05\n' > "$T/adb/pif.prop"
+  echo playintegrityfork > "$T/adb/omk_control/pif_pick"; : > "$T/adb/pif_script_only"; : > "$T/adb/omk_control/pif_so_ours"
+  sh module/pif_check.sh snapshot; }
+hot_fork
+chk "patch: the Fork at work -> its custom.pif.prop, not PIF Inject's /data/adb/pif.prop" '[ "$(get PIF_PATCH)" = 2026-12-05 ] && [ "$(get PIF_PATCH_SRC)" = "$T/adb/modules/playintegrityfork/custom.pif.prop" ] && [ "$(get PIF_PATCH_ID)" = playintegrityfork ] && [ "$(get PIF_PATCH_LIVE)" = 1 ]'
+chk "inject: paused by the hot swap" '[ "$(get PIF_INJECT)" = paused ]'
+chk "watch: the files of both providers and the pick" 'get PIF_PATCH_WATCH | grep -q "playintegrityfork/custom.pif.prop" && get PIF_PATCH_WATCH | grep -q "$T/adb/pif.prop" && get PIF_PATCH_WATCH | grep -q "omk_control/pif_pick"'
+# switched to PIF Inject (live): its custom print in /data/adb wins over its bundled one
+echo playintegrityfix > "$T/adb/omk_control/pif_pick"; rm -f "$T/adb/pif_script_only" "$T/adb/omk_control/pif_so_ours"; mv "$T/adb/modules/playintegrityfork/classes.dex" "$T/adb/modules/playintegrityfork/classes.dex.omkpause"
+chk "patch: PIF Inject at work -> /data/adb/pif.prop" '[ "$(get PIF_PATCH)" = 2026-11-05 ] && [ "$(get PIF_PATCH_SRC)" = "$T/adb/pif.prop" ] && [ "$(get PIF_PATCH_ID)" = playintegrityfix ]'
+chk "inject: injecting" '[ "$(get PIF_INJECT)" = injecting ]'
+rm -f "$T/adb/pif.prop"
+chk "patch: PIF Inject without a custom print -> its bundled pif.prop" '[ "$(get PIF_PATCH)" = 2026-10-05 ] && [ "$(get PIF_PATCH_SRC)" = "$T/adb/modules/playintegrityfix/pif.prop" ]'
+sed -i 's/^description=.*//' "$T/adb/modules/playintegrityfix/module.prop"; echo 'description=[❌ Injection failed, check logs for details] Universal modular fix' >> "$T/adb/modules/playintegrityfix/module.prop"
+chk "inject: its own status says the injection failed" '[ "$(get PIF_INJECT)" = failed ]'
+
+# a pick that is not loaded yet: the one at work now gives the date until the reboot
+new; export OMK_TEST_MGR=ksu; injs; sh module/pif_check.sh snapshot; fork3; forkprop 2026-12-05 ""
+echo playintegrityfork > "$T/adb/omk_control/pif_pick"; mv "$T/adb/modules/playintegrityfork/classes.dex" "$T/adb/modules/playintegrityfork/classes.dex.omkpause"
+chk "patch: picked but not loaded -> the one at work (PIF Inject)" '[ "$(get PIF_PATCH_ID)" = playintegrityfix ] && [ "$(get PIF_PATCH)" = 2026-10-05 ] && [ "$(get PIF_PATCH_LIVE)" = 1 ]'
+
+# PIF Inject alone in its own script-only mode: nothing injects; its date is reported but marked not in use
+new; injs; : > "$T/adb/pif_script_only"
+chk "inject: script-only by its own switch" '[ "$(get PIF_INJECT)" = scriptonly ]'
+chk "patch: nothing at work -> PIF_PATCH_LIVE=0" '[ "$(get PIF_PATCH_LIVE)" = 0 ] && [ "$(get PIF_PATCH)" = 2026-10-05 ]'
+new; injs; touch "$T/adb/modules/playintegrityfix/disable"; sh module/pif_check.sh snapshot
+chk "inject: switched off at boot -> off" '[ "$(get PIF_INJECT)" = off ]'
+new; fork3; forkprop 2026-12-05 ""
+chk "inject: not installed -> empty" '[ -z "$(get PIF_INJECT)" ]'
+
+# the Fork's file formats
+new; fork3; forkprop 2026-12-05 "#"
+chk "fork: commented property, field still read" '[ "$(get PIF_PATCH)" = 2026-12-05 ]'
+printf 'MODEL=Pixel 9a\nSECURITY_PATCH=\nro.build.version.security_patch=2026-09-05\n' > "$T/adb/modules/playintegrityfork/custom.pif.prop"
+chk "fork: empty field -> the property" '[ "$(get PIF_PATCH)" = 2026-09-05 ]'
+printf '#SECURITY_PATCH=2026-08-05\n# ro.build.version.security_patch=2026-08-05\nMODEL=Pixel 9a\n' > "$T/adb/modules/playintegrityfork/custom.pif.prop"
+printf 'SECURITY_PATCH=2026-07-05\n' > "$T/adb/modules/playintegrityfork/pif.prop"
+chk "fork: commented lines count for nothing, and its first file is the one (no fallback to pif.prop)" '[ -z "$(get PIF_PATCH)" ] && [ "$(get PIF_PATCH_SRC)" = "$T/adb/modules/playintegrityfork/custom.pif.prop" ]'
+rm -f "$T/adb/modules/playintegrityfork/custom.pif.prop"
+printf '{\n  // Build Fields\n    "MODEL": "Pixel 9a",\n    "SECURITY_PATCH": "2026-06-05",\n  // System Properties\n    //"ro.build.version.security_patch": "2026-06-05",\n    "spoofBuild": "1"\n}\n' > "$T/adb/modules/playintegrityfork/custom.pif.json"
+chk "fork: custom.pif.json (before pif.prop)" '[ "$(get PIF_PATCH)" = 2026-06-05 ] && [ "$(get PIF_PATCH_SRC)" = "$T/adb/modules/playintegrityfork/custom.pif.json" ]'
+# an older Fork under PIF Inject's id: its own folder only, never /data/adb/pif.json
+new; mod "$T/adb/modules" playintegrityfix "Play Integrity Fork" "v16" 16000 "osm0sis & chiteroman @ xda-developers" ""
+printf '{"SECURITY_PATCH": "2025-01-05"}' > "$T/adb/pif.json"; printf '{\n  "SECURITY_PATCH": "2025-03-05"\n}\n' > "$T/adb/modules/playintegrityfix/custom.pif.json"
+chk "fork (old id): its custom.pif.json, not /data/adb/pif.json" '[ "$(get PIF_PATCH)" = 2025-03-05 ]'
+# KOWX712 / chiteroman json builds: /data/adb/pif.json first, also on one line
+new; mod "$T/adb/modules" playintegrityfix "Play Integrity Fix" "v19.2" 19200 "chiteroman" ""
+printf '{\n  "SECURITY_PATCH": "2025-04-05"\n}\n' > "$T/adb/modules/playintegrityfix/pif.json"
+chk "chiteroman json: its bundled pif.json" '[ "$(get PIF_PATCH)" = 2025-04-05 ]'
+printf '{"FINGERPRINT":"google/x/x:16/X/1:user/release-keys","MANUFACTURER":"Google","SECURITY_PATCH":"2025-05-05"}' > "$T/adb/pif.json"
+chk "chiteroman json: /data/adb/pif.json first, on one line" '[ "$(get PIF_PATCH)" = 2025-05-05 ] && [ "$(get PIF_PATCH_SRC)" = "$T/adb/pif.json" ]'
+# any other provider: its own folder only
+new; mod "$T/adb/modules" pif_other "Some Play Integrity helper" "1" 1 someone ""
+printf 'SECURITY_PATCH=2024-12-05\n' > "$T/adb/pif.prop"
+chk "other provider: /data/adb/pif.prop is not its file" '[ -z "$(get PIF_PATCH)" ]'
+printf 'SECURITY_PATCH=2026-02-05\n' > "$T/adb/modules/pif_other/custom.pif.prop"
+chk "other provider: its own custom.pif.prop" '[ "$(get PIF_PATCH)" = 2026-02-05 ]'
+# a first install before its reboot: its files are still in modules_update
+new; sh module/pif_check.sh snapshot; mod "$T/adb/modules_update" playintegrityfork "Play Integrity Fork" "v19" 190001 "osm0sis" ""
+printf 'SECURITY_PATCH=2026-12-05\n' > "$T/adb/modules_update/playintegrityfork/custom.pif.prop"
+chk "patch: a first install not yet running -> its staged file, LIVE=0" '[ "$(get PIF_PATCH)" = 2026-12-05 ] && [ "$(get PIF_PATCH_LIVE)" = 0 ]'
+unset OMK_TEST_MGR
+
 exit $fail

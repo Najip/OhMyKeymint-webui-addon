@@ -46,7 +46,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 
 **As of 13 December 2026**, device and strong integrity need the **Pixel 11** fingerprint. Older Pixel models pass basic integrity only. Google raises this bar over time, so a model that works today can fall back to basic later. If that happens, check the community for the current recommended model rather than assuming your keybox went bad.
 
-**The fix.** Open the provider's own WebUI (Play Integrity tab > Open WebUI), fetch or set a Pixel 11 fingerprint, then re-check. Also make sure the patch dates the provider reports and the ones Oh My Keymint attests agree (Trust tab): a mismatch there can hold you at basic on its own.
+**The fix.** Open the provider's own WebUI (Play Integrity tab > Open WebUI), fetch or set a Pixel 11 fingerprint, then re-check. Also make sure the patch dates the provider reports and the ones Oh My Keymint attests agree (Trust tab): a mismatch there can hold you at basic on its own. Set them to **PIF** and save once, and they stay in step with every new print.
 <!-- pixel-note:end -->
 
 ## Updates (UPD)

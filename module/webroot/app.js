@@ -67,6 +67,18 @@
   const state = { loading: { tee: true, pif: true }, selfVersion: '?', selfLatest: null, cfg: '', inj: '', cfgOk: false, injOk: false, needReboot: false, omk: null, props: {}, pifUpd: {} };
   const CHECK = '/data/adb/modules/omk_control/omk_check.sh';
   const PIF_CHECK = '/data/adb/modules/omk_control/pif_check.sh';
+  // Patch dates whose choice is "PIF" follow PIF's date (patch_sync.sh): the follow file has one key=date line for each,
+  // the date written last. The new-app monitor keeps them in step in the background; the WebUI does it when it opens.
+  const PATCH_SH = '/data/adb/modules/omk_control/patch_sync.sh';
+  const PATCH_FOLLOW = HOME + '/patch_follow';
+  const followOf = (txt) => {
+    const o = {};
+    String(txt || '').replace(/\r/g, '').split('\n').forEach((l) => {
+      const m = /^(security_patch|os_patchlevel|vendor_patchlevel|boot_patchlevel)=(\d{4}-\d{2}-\d{2})$/.exec(l.trim());
+      if (m) o[m[1]] = m[2];
+    });
+    return o;
+  };
   const LINK_SH = '/data/adb/modules/omk_control/link.sh';
   const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
@@ -377,6 +389,7 @@
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
       ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'], ['prefs', 'cat ' + q(PREFS) + ' 2>/dev/null; true'],
       ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'], ['pifack', '[ -f ' + q(PIF_ACK) + ' ] && echo 1 || echo 0'], ['omkack', '[ -f ' + q(OMK_ACK) + ' ] && echo 1 || echo 0'],
+      ['follow', 'cat ' + q(PATCH_FOLLOW) + ' 2>/dev/null; true'],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]));
     const g = (k) => p[k] || { ok: false, out: '' };
@@ -386,6 +399,7 @@
     state.expAck = String(g('exp').out || '').trim() === '1';
     state.pifAck = String(g('pifack').out || '').trim() === '1';
     state.omkAck = String(g('omkack').out || '').trim() === '1';
+    state.patchFollow = followOf(g('follow').out);
     {
       const u = String(g('upd').out || ''), i = u.indexOf('@@CACHE'), j = u.indexOf('@@LATER');
       state.autoCheck = u.slice(0, Math.max(0, i)).trim() === '1';
@@ -437,10 +451,13 @@
     const pf = (await shParts([['pif', 'sh ' + q(PIF_CHECK)]])).pif || { ok: false, out: '' };
     state.pif = null;
     state.pifPatch = '';
+    state.pifPatchFrom = null;
     if (pf.ok && /^PIF_STATUS=/m.test(pf.out)) {
       const m = kvOf(pf.out);
-      // PIF's own configured security patch (a date), offered as a preset on the Trust tab when present.
+      // The security patch date of the provider at work, from the file that provider itself reads (pif_check.sh): the
+      // "PIF" choice of the Trust tab's patch dates. from: which provider and file, and whether that provider runs now.
       if (/^\d{4}-\d{2}-\d{2}$/.test(m.PIF_PATCH || '')) state.pifPatch = m.PIF_PATCH;
+      state.pifPatchFrom = { id: m.PIF_PATCH_ID || '', src: m.PIF_PATCH_SRC || '', live: m.PIF_PATCH_LIVE !== '0' };
       const mods = pf.out.split('\n').filter((l) => l.startsWith('PIF_MOD=')).map((l) => {
         const a = l.slice(8).split('|');
         // loaded: its Zygisk part is in memory since boot; paused (by hot swap) is always the last field
@@ -448,10 +465,27 @@
           loaded: a.length > 12 ? a[11] === '1' : a[4] === '1', paused: a.length > 11 && a[a.length - 1] === '1' };
       });
       // mgr: the root manager; keep2: it lets PIF Inject and Play Integrity Fork stay installed together (pif_check.sh)
+      // inject: what PIF Inject is doing, when it is installed (injecting, failed, scriptonly, paused, off)
       state.pif = { status: m.PIF_STATUS, mods, conflict: m.PIF_CONFLICT || '', pick: m.PIF_PICK || '', mgr: m.PIF_MGR || '', keep2: m.PIF_KEEP2 === '1',
-        zygisk: m.ZYGISK_STATE === 'found' ? { name: m.ZYGISK_NAME || 'Zygisk', on: m.ZYGISK_ENABLED === '1' } : null };
+        zygisk: m.ZYGISK_STATE === 'found' ? { name: m.ZYGISK_NAME || 'Zygisk', on: m.ZYGISK_ENABLED === '1' } : null, inject: m.PIF_INJECT || '' };
     }
     state.loading.pif = false;
+    await followPif();
+  }
+  // Patch dates that follow PIF: when PIF's date is not the one in config.toml (a new print was fetched, or another
+  // provider took over), bring them in step now with the same script the background monitor uses, then read config.toml
+  // again so the Trust tab shows it. patch_sync.sh also lets go of a date that was changed outside this addon.
+  async function followPif() {
+    const keys = Object.keys(state.patchFollow || {});
+    if (!keys.length || !/^\d{4}-\d{2}-\d{2}$/.test(state.pifPatch || '') || !state.cfgOk) return;
+    if (keys.every((k) => T.get(state.cfg, 'trust', k) === state.pifPatch)) return;
+    const p = await shParts([['sync', 'sh ' + q(PATCH_SH) + ' sync webui'], ['cfg', 'cat ' + q(CFG)], ['follow', 'cat ' + q(PATCH_FOLLOW) + ' 2>/dev/null; true']]);
+    const r = kvOf((p.sync || {}).out);
+    if (p.cfg && p.cfg.ok && p.cfg.out.trim()) state.cfg = p.cfg.out;
+    if (p.follow && p.follow.ok) state.patchFollow = followOf(p.follow.out);
+    if (r.PATCH_RESULT === 'synced') toast(t('toast.pifFollowed', { date: fmtDate(r.PATCH_DATE || state.pifPatch) }), false, 5000);
+    else if (r.PATCH_RESULT === 'failed') toastErr('CFG-01', t('toast.writeFailed', { err: 'config.toml' }));
+    else if (r.PATCH_STOPPED) toast(t('toast.pifFollowStopped'), false, 7000);
   }
   const timed = (name, p) => { const t0 = performance.now(); return Promise.resolve(p).then((v) => { perfMark(name, performance.now() - t0); return v; }); };
   const loadSlow = () => Promise.all([timed('background: other keystore injectors (tee_setup.sh scan)', loadTee()), timed('background: Play Integrity check (pif_check.sh)', loadPif())]);
@@ -532,7 +566,7 @@
       const text = d.file === 'cfg' ? state.cfg : state.inj;
       const label = d.labelKey ? t(d.labelKey) : (d.label || d.key);
       const hint = d.hintKey ? t(d.hintKey) : null;
-      let cur, ctrl, getVal, cueEl = null, wrapper = 'label', defVal = '';
+      let cur, ctrl, getVal, cueEl = null, wrapper = 'label', defVal = '', follows = null;
       if (d.type === 'bool') {
         cur = T.getBool(text, d.section, d.key);
         ctrl = h('input', { type: 'checkbox' });
@@ -565,29 +599,47 @@
         wrapper = 'div';
       } else if (d.type === 'datepick') {
         // Preset buttons, then a typed field with a calendar, for a patch-level date. auto/latest keep OMK's keywords;
-        // "5th" pins the 5th of this month; "PIF" (shown only when PIF has a configured patch) pins PIF's own date;
-        // custom is any date. OMK stores these as plain YYYY-MM-DD strings, so getVal always returns ISO (or a keyword)
-        // and the save/validate path is unchanged. The field shows the chosen order+separator (Settings > Date format);
-        // its calendar button opens the phone's native picker, which can't be told which format to display.
+        // "5th" pins the 5th of this month; "PIF" takes the date of the Play Integrity provider at work and, from the
+        // save on, keeps it in step whenever that date changes (patch_sync.sh); custom is any date. OMK stores these as
+        // plain YYYY-MM-DD strings, so getVal always returns ISO (or a keyword) and the save/validate path is unchanged.
+        // The field shows the chosen order+separator (Settings > Date format); its calendar button opens the phone's
+        // native picker, which can't be told which format to display.
         cur = T.get(text, d.section, d.key);
         const initial = cur === null ? d.defaultVal : cur;
         const fifth = latestDate();
         const autoPrev = d.autoProp ? String(state.props[d.autoProp] || '') : '';
         const pifPatch = isIso(state.pifPatch) ? state.pifPatch : '';
+        // Already following PIF: "PIF" stays the choice even while config.toml still holds PIF's previous date (it is
+        // brought in step on its own). While PIF has no date at all, the one kept in config.toml is shown.
+        const follow = d.file === 'cfg' && !!(state.patchFollow || {})[d.key];
+        const pifDate = pifPatch || (follow && isIso(initial) ? initial : '');
         let iso = isIso(initial) ? initial : '';
-        let mode = isIso(initial)
+        let mode = follow ? 'pif' : isIso(initial)
           ? (initial === fifth ? 'fifth' : (pifPatch && initial === pifPatch ? 'pif' : 'custom'))
           : (initial === 'latest' ? 'latest' : 'auto');
+        follows = () => mode === 'pif';
+        // What the PIF choice means now: the provider and file the date is from (is it PIF Inject or the Fork?), and
+        // whether it is kept in step. A file in the provider's own folder is named alone, one under /data/adb in full.
+        const pifCue = () => {
+          const f = state.pifPatchFrom || {}, mod = ((state.pif && state.pif.mods) || []).find((x) => x.id === f.id);
+          const name = mod ? pifShort(mod) : (f.id || 'PIF');
+          const file = /\/modules(_update)?\/[^/]+\/[^/]+$/.test(f.src || '') ? f.src.split('/').pop() : (f.src || '?');
+          if (!pifPatch) return t('cue.pifNone', { date: isIso(pifDate) ? fmtDate(pifDate) : '?' });
+          if (mod && mod.variant === 'inject' && state.pif.inject === 'scriptonly') return t('cue.pifScriptOnly', { name, file });
+          if (!f.live) return t('cue.pifNext', { name, file });
+          return t(follow ? 'cue.pif' : 'cue.pifSave', { name, file });
+        };
         cueEl = h('small', { class: 'cue' });
         const disp = h('input', { type: 'text', class: 'pick-input date-disp', inputmode: 'numeric', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: fmtDate('2026-01-05') });
         const native = h('input', { type: 'date', class: 'date-native', 'aria-label': t('pick.custom') });
         const calBtn = h('span', { class: 'date-cal', role: 'button', 'aria-label': t('pick.custom') }, h('span', { class: 'date-cal-ico', 'aria-hidden': 'true' }, '📅'), native);
         const entry = h('div', { class: 'date-entry' }, disp, calBtn);
-        // PIF is always offered; when PIF has no usable patch (not installed, or none configured) its button is greyed
-        // and a tap just explains why, rather than hiding the option and leaving people guessing where it went.
-        const modes = [['auto', 'pick.auto'], ['latest', 'pick.latest'], ['fifth', 'pick.fifth'], ['pif', 'pick.pif'], ['custom', 'pick.custom']];
-        const btns = modes.map(([m, k]) => h('button', { type: 'button', class: 'btn small' + (m === 'pif' && !pifPatch ? ' off' : '') }, t(k)));
-        const shownFor = (mo) => mo === 'auto' ? autoPrev : mo === 'latest' ? '' : mo === 'fifth' ? fifth : mo === 'pif' ? pifPatch : iso;
+        // PIF is always offered, right after Auto; when PIF has no usable patch (not installed, or none configured) its
+        // button is greyed and a tap just explains why, rather than hiding the option and leaving people guessing where
+        // it went.
+        const modes = [['auto', 'pick.auto'], ['pif', 'pick.pif'], ['latest', 'pick.latest'], ['fifth', 'pick.fifth'], ['custom', 'pick.custom']];
+        const btns = modes.map(([m, k]) => h('button', { type: 'button', class: 'btn small' + (m === 'pif' && !pifDate ? ' off' : '') }, t(k)));
+        const shownFor = (mo) => mo === 'auto' ? autoPrev : mo === 'latest' ? '' : mo === 'fifth' ? fifth : mo === 'pif' ? pifDate : iso;
         const sync = () => {
           btns.forEach((b, i) => b.classList.toggle('primary', modes[i][0] === mode));
           disp.readOnly = mode !== 'custom';
@@ -595,10 +647,10 @@
           const shown = shownFor(mode);
           if (mode !== 'custom') disp.value = isIso(shown) ? fmtDate(shown) : '';
           native.value = isIso(shown) ? shown : (isIso(fifth) ? fifth : '');
-          cueEl.textContent = cueFor(d, mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : (isIso(shown) ? shown : fifth));
+          cueEl.textContent = mode === 'pif' ? pifCue() : cueFor(d, mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : (isIso(shown) ? shown : fifth));
         };
         modes.forEach(([m], i) => btns[i].addEventListener('click', () => {
-          if (m === 'pif' && !pifPatch) { toast(t((state.pif && state.pif.mods && state.pif.mods.length) ? 'pick.pifNoneSet' : 'pick.pifMissing')); return; }
+          if (m === 'pif' && !pifDate) { toast(t((state.pif && state.pif.mods && state.pif.mods.length) ? 'pick.pifNoneSet' : 'pick.pifMissing')); return; }
           const prevShown = shownFor(mode);
           mode = m;
           if (m === 'custom') { if (!isIso(iso)) iso = isIso(prevShown) ? prevShown : fifth; disp.value = fmtDate(iso); }
@@ -611,7 +663,7 @@
         if (mode === 'custom') disp.value = fmtDate(iso);
         sync();
         ctrl = h('div', { class: 'pick datepick' }, h('div', { class: 'actions' }, ...btns), entry);
-        getVal = () => (mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : mode === 'fifth' ? fifth : mode === 'pif' ? pifPatch : iso);
+        getVal = () => (mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : mode === 'fifth' ? fifth : mode === 'pif' ? pifDate : iso);
         wrapper = 'div';
       } else {
         cur = T.get(text, d.section, d.key);
@@ -647,7 +699,7 @@
       } else {
         parent.appendChild(h(wrapper, { class: 'field' }, h('span', { class: 'lbl' }, label, missingTxt), ctrl, cueEl, hint ? h('small', {}, hint) : null));
       }
-      ctrls.push({ d, ctrl, cur, missing, label, getVal, defVal });
+      ctrls.push({ d, ctrl, cur, missing, label, getVal, defVal, follows });
     });
 
     const save = h('button', { class: 'btn primary' }, t('btn.save'));
@@ -688,7 +740,13 @@
         else inj = T.set(inj, c.d.section, c.d.key, lit);
         changed++;
       }
-      if (!changed) { toast(t('toast.nothingChanged')); return; }
+      // Patch dates whose choice is "PIF" follow PIF's date from this save on (patch_sync.sh set, below). Choosing PIF,
+      // or leaving it, is a change even when the date itself stays the same.
+      const fc = ctrls.filter((c) => c.follows);
+      const followWant = fc.filter((c) => c.follows()).map((c) => c.d.key).sort();
+      const followHave = fc.map((c) => c.d.key).filter((k) => (state.patchFollow || {})[k]).sort();
+      const followChanged = followWant.join(' ') !== followHave.join(' ');
+      if (!changed && !followChanged) { toast(t('toast.nothingChanged')); return; }
       const jobs = [];
       if (cfg !== state.cfg) jobs.push(['cfg', CFG, cfg]);
       if (inj !== state.inj) jobs.push(['inj', INJ, inj]);
@@ -699,6 +757,13 @@
       const bad = wr.findIndex((r) => !r.ok);
       if (bad !== -1) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(wr[bad]) })); return; }
       if (needReboot) state.needReboot = true;
+      if (followChanged || followWant.length) {
+        // which dates follow PIF now, recorded from config.toml as just written (keys of other forms are kept)
+        const keys = Object.keys(state.patchFollow || {}).filter((k) => !fc.some((c) => c.d.key === k)).concat(followWant);
+        const f = await shParts([['set', 'sh ' + q(PATCH_SH) + ' set ' + keys.join(' ')], ['follow', 'cat ' + q(PATCH_FOLLOW) + ' 2>/dev/null; true']]);
+        if (f.follow && f.follow.ok) state.patchFollow = followOf(f.follow.out);
+        if (!changed) changed = 1;
+      }
       // remember which telephony values were typed here (see the Device tab), so they keep showing as typed
       const tel = ctrls.filter((c) => c.d.section === 'device' && c.d.prop === '');
       if (tel.length) {
@@ -1510,6 +1575,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // "More" rows are open, the output of each provider's last action, and when updates were last checked.
   const pifUi = { busy: '', act: '', more: {}, out: {}, checkedAt: 0 };
   const PIF_KIND = { active: 'ok', restart: 'info', inactive: 'info', missing: 'warn', paused: 'info' };
+  // Is PIF Inject really injecting? pif_check.sh's PIF_INJECT: its own script-only switch (set in its WebUI, not by a hot
+  // swap) or a failed last injection (its own status line) leave it loaded and "on", but Play Integrity gets nothing
+  // from it. The note for that provider, or ''.
+  const pifInjNote = (m) => (m && m.variant === 'inject' && m.loaded && !m.paused && state.pif &&
+    ['scriptonly', 'failed'].includes(state.pif.inject) ? t('pif.inj.' + state.pif.inject) : '');
   // What the provider list (pif_check.sh) means, worked out once for every card that shows it:
   //   hot      PIF Inject and Play Integrity Fork on a manager that can keep both: they are switched live (pif_pick.sh)
   //   run      the ones at work right now: loaded at boot and not paused
@@ -1556,6 +1626,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         // why a restart is needed is said for every provider: with two installed, "to be removed" must not go unseen
         if (m.status === 'restart') rows.push(h('p', { class: 'note' }, t('pif.r.' + m.reason)));
         else if (m.status === 'inactive' && !many) rows.push(h('p', { class: 'note' }, t('pif.d.disabled')));
+        // PIF Inject switched on and loaded, yet not injecting: its own script-only switch, or its last try failed
+        if (pifInjNote(m)) rows.push(h('p', { class: 'note warn' }, pifInjNote(m)));
       });
     }
     if (p.conflict) rows.push(h('p', { class: 'note warn' }, t('pif.conflict', { ids: p.conflict.split(' ').join(', ') })));
@@ -1754,6 +1826,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         v.restart.forEach((m) => subs.push(pifShort(m) + ': ' + t('pif.r.' + m.reason)));
       } else if (v.run.length) subs.push(v.run[0].version);
       else { kind = 'dim'; glyph = 'inactive'; title = t('pi.h.off'); subs = [t('pi.h.offSub')]; }
+      const ni = pifInjNote(v.run.find((m) => m.variant === 'inject'));
+      if (ni) { subs.push(ni); if (kind === 'ok') kind = 'warn'; }
     }
     const g = h('span', { class: 'hero-glyph', 'aria-hidden': 'true' });
     g.innerHTML = GLYPH[glyph] || GLYPH.error;

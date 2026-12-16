@@ -63,12 +63,13 @@ snapshot() {
   add "OMK: $(sh "$D/omk_check.sh" 2>/dev/null | grep -E '^(OMK_|MFR_)' | tr '\n' ' ')"
   add "$(tee_line)"
   add "link: $(sh "$D/link.sh" status 2>/dev/null | grep -E '^(LINK_|TA_)' | tr '\n' ' ')"
-  add "play integrity: $(sh "$D/pif_check.sh" 2>/dev/null | grep -E '^(PIF_STATUS|PIF_ID|PIF_VARIANT|PIF_PICK|PIF_CONFLICT|PIF_PATCH|PIF_PATCH_SRC|PIF_MOD|ZYGISK_)' | tr '\n' ' ')"
+  add "play integrity: $(sh "$D/pif_check.sh" 2>/dev/null | grep -E '^(PIF_STATUS|PIF_ID|PIF_VARIANT|PIF_PICK|PIF_CONFLICT|PIF_PATCH=|PIF_PATCH_SRC|PIF_PATCH_ID|PIF_PATCH_LIVE|PIF_INJECT|PIF_MOD|ZYGISK_)' | tr '\n' ' ')"
+  add "patch dates following PIF: $(sh "$D/patch_sync.sh" state 2>/dev/null | tr '\n' ' ')"
   sb=$( (pm has-feature android.hardware.strongbox_keystore 2>/dev/null || cmd package has-feature android.hardware.strongbox_keystore 2>/dev/null) | head -n 1)
   add "strongbox feature: ${sb:-unknown}"
   add "omk files (names and sizes only):"
   [ -d "$CFGDIR" ] && ls -l "$CFGDIR" 2>/dev/null | sed 's/^/  /' >> "$LOG" || add "  (no $CFGDIR)"
-  for f in update.log tee_setup.log; do
+  for f in update.log tee_setup.log patch_sync.log; do
     [ -s "$HOME_DIR/$f" ] && { add "last of $f:"; tail -n 6 "$HOME_DIR/$f" | sed 's/^/  /' >> "$LOG"; }
   done
   add "=== end ==="

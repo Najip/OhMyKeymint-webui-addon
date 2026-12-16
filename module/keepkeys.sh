@@ -28,9 +28,10 @@
 # installed again): the first fix runs for it once more. Kept in keepkeys_done: the fingerprint and who set the
 # setting last (addon or user). Never the seed itself.
 #
-# This is the only change this module ever makes to config.toml outside the WebUI's own writes, and it is as small
-# as it can be: on that one line the word true becomes false, and only when the line is already there (OMK writes it
-# itself). Nothing is added, no other line is touched, the secret seeds are copied as they are and never shown.
+# This is the only change this module makes to config.toml without being asked (the other one outside the WebUI's own
+# writes, patch_sync.sh, keeps the patch dates the user set to "PIF" on PIF's date), and it is as small as it can be:
+# on that one line the word true becomes false, and only when the line is already there (OMK writes it itself).
+# Nothing is added, no other line is touched, the secret seeds are copied as they are and never shown.
 # Switching it off deletes nothing.
 ADB="${OMK_TEST_ADB:-/data/adb}"
 CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"

@@ -2,6 +2,8 @@
 # Adds newly installed apps to OMK's "scoop" list (injector.toml) while the switch in the
 # Targets tab is on. It only looks at the package list when Android changes it, and it never
 # adds an app that was already installed before (the first run just records what exists).
+# The same loop keeps the Trust tab's patch dates on PIF's date while their choice is "PIF" (patch_sync.sh), so that
+# needs no second process: one stat of a few files per look, and nothing at all while no date follows PIF.
 #   sh autotarget.sh start|stop|restart|status|scan|run
 MODDIR="${0%/*}"
 PATH="$PATH:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk"
@@ -14,6 +16,8 @@ KNOWN="$HOME_DIR/auto_known.list"     # third-party apps seen at the last look
 SKIP="$HOME_DIR/auto_skip.list"       # apps the user switched off in the Targets tab (written by the WebUI): a reinstall keeps them off
 LOG="$HOME_DIR/auto_target.log"       # "<epoch> <package>" per app added
 PIDF="$HOME_DIR/autotarget.pid"
+FOLLOW="$HOME_DIR/patch_follow"       # patch dates that follow PIF (patch_sync.sh)
+PSYNC="$MODDIR/patch_sync.sh"
 PKGLIST="${OMK_TEST_PKGLIST:-/data/system/packages.list}"
 EXCL="$MODDIR/exclude.list"
 INTERVAL="${OMK_TEST_INTERVAL:-20}"
@@ -168,12 +172,22 @@ run() {
   mkdir -p "$HOME_DIR" && echo $$ > "$PIDF"
   trap 'drop_pid; exit 0' TERM INT HUP
   [ -n "$OMK_TEST_PKGLIST" ] || until [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; do sleep 5; done
-  last=""
+  last=""; pw=""; ps=""
   while :; do
     [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] && { drop_pid; exit 0; }
     m=$(stat -c %Y "$PKGLIST" 2>/dev/null)
     [ -n "$m" ] || m=$(( $(date +%s) / 300 ))           # no package list to watch: look every 5 minutes
     if [ "$m" != "$last" ]; then scan && last="$m"; fi
+    # Patch dates that follow PIF: when a file that decides PIF's date (or config.toml) changed since the last look,
+    # bring config.toml in step. The first look after the start (boot, hot install) always syncs once.
+    if [ -f "$FOLLOW" ] && [ -f "$PSYNC" ]; then
+      [ -n "$pw" ] || pw=$(sh "$PSYNC" watch 2>/dev/null)
+      s=$(stat -c '%n %i %s %y' $pw 2>/dev/null)
+      if [ "$s" != "$ps" ]; then
+        sh "$PSYNC" sync monitor >/dev/null 2>&1
+        pw=$(sh "$PSYNC" watch 2>/dev/null); ps=$(stat -c '%n %i %s %y' $pw 2>/dev/null)   # its write, and new providers
+      fi
+    else pw=""; ps=""; fi
     sleep "$INTERVAL" &
     wait $!
   done

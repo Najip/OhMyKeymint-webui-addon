@@ -210,6 +210,71 @@ written the key. After a recorded edit the user's later choice stands for as lon
 The same function, parametrised by key, withdraws an option that an erroneously published test build may have set.
 It is not used for anything else.
 
+### 4.5 Patch dates that follow the Play Integrity provider
+
+The provider spoofs a security patch in the processes of Play services (the `Build.VERSION.SECURITY_PATCH` field and
+the `ro.build.version.security_patch` property); OMK attests its own patch levels and, for a dated `security_patch`,
+sets that property itself. The two have to agree, and the provider's date changes with every new print (its WebUI,
+its action, an update, a switch to the other provider). Play Integrity Fork's own `autopif4.sh` leaves OMK to be set
+by hand. Every patch date of the Trust tab (`security_patch`, `os_patchlevel`, `vendor_patchlevel`,
+`boot_patchlevel`) therefore has the preset **PIF**, which, once saved, *follows* the provider's date.
+
+*Source* (`pif_check.sh`, `PIF_PATCH`). Let *W* be the providers at work: loaded at this boot (section 7), not paused
+by a hot swap, and not in a script-only mode of their own (PIF Inject's `/data/adb/pif_script_only` when the addon did
+not set it, Play Integrity Fork's `scripts-only-mode`). The source provider is the pick if it is in *W*, else the
+summarised provider if it is in *W*, else the first of *W*; with *W* empty it is the summarised provider and
+`PIF_PATCH_LIVE=0`. The file is the first existing one of that provider's own search order, the order its companion
+uses; when that file sets no date the provider spoofs none, and no other file is consulted:
+
+| Provider (by variant; `playintegrityfix` without `migrate.sh` counts as KOWX712 / chiteroman) | Search order |
+| --- | --- |
+| Play Integrity Fork (osm0sis), either id | `<dir>/custom.pif.prop`, `custom.pif.json`, `pif.prop`, `pif.json` |
+| PIF Inject, `-inject-s` (the bundled `<dir>/pif.prop` exists) | `/data/adb/pif.prop`, `<dir>/pif.prop` |
+| KOWX712 / chiteroman, JSON builds | `/data/adb/pif.json`, `<dir>/custom.pif.json`, `<dir>/pif.json` |
+| any other | `<dir>` only, in the Fork's order, then `custom.pif`, `pif.custom` |
+
+`<dir>` is the live module folder, or `modules_update/<id>` while only a staged first install exists. The files in
+`/data/adb` are read by the KOWX712 / chiteroman builds alone, so a print PIF Inject left there is never taken for the
+date of Play Integrity Fork while the Fork is at work. That was the defect fixed here: the earlier lookup took the
+newest of a fixed list that included `/data/adb/pif.prop` for every provider and omitted `custom.pif.prop`. The date is
+the uncommented `SECURITY_PATCH` field, else the uncommented `*.security_patch` property (a `.json` is split at `,`,
+`{` and `}` first, so a one-line file reads the same; lines starting with `#`, `//` or `"//` do not count), and must
+be `YYYY-MM-DD`. `PIF_PATCH_SRC`, `PIF_PATCH_ID` and `PIF_PATCH_LIVE` name the file and provider for the page and the
+debug log; `PIF_PATCH_WATCH` lists the search paths of every installed provider plus `/data/adb/pif_script_only` and
+the pick file.
+
+*PIF Inject's state* (`PIF_INJECT`): `paused` (hot swap), `scriptonly` (its own switch), `off` (not loaded at this
+boot), else `failed` when its live `module.prop` description carries its own failure status (`Injection failed`), else
+`injecting`; empty when it is not installed. The Play Integrity status and the Main card add a warning while PIF
+Inject is loaded and switched on but `scriptonly` or `failed`, because the manager shows it as on either way.
+
+*Follow state.* *S* = `/data/adb/omk_control/patch_follow`, a set of lines `key=last`, where *last* is the date this
+addon wrote last or saw in step. After a save the page calls `patch_sync.sh set k₁ … kₙ` with the keys whose choice is
+**PIF**; each is recorded with its value as just written if that value is a date. No key removes *S*.
+
+*Synchronisation* (`patch_sync.sh sync`). Let *p* be `PIF_PATCH` (∅ if not a valid date: month 01–12, day 01–31, as
+OMK's `is_security_patch_date`). For each (*k*, *l*) ∈ *S*, with *c* the value of *k* in `[trust]` under the reading
+of section 4.4 (one hit, one quoted value: `auto`, `latest`, a date, or for `boot_patchlevel` up to ten digits):
+
+1. *c* not such a value: untouched, still followed (`odd`);
+2. *p* ≠ ∅ and *c* = *p*: in step, whoever wrote it; *l* := *p*;
+3. *l* ≠ ∅ and *c* ≠ *l*: another writer chose *c* (a hand edit, a restored backup, another tool); *k* leaves *S*;
+4. *p* ≠ ∅: *k* is written to *p*; *l* := *p*;
+5. otherwise unchanged (`nopif`).
+
+All writes of one run form a single edit: **(I-9)** the result equals the file as read, except for the quoted values of the
+written keys inside `[trust]`; comments, other lines and line endings stay byte for byte; a backup precedes it; the new
+text is never shorter (a ten-character date replaces a value of at most ten characters), so it goes over the old one
+without truncation as in (I-6), and is re-read and answered by restoring the backup on any difference. **(I-10)** The
+follower never contends with another writer: rule 3 ends following on the first value it did not write, unless that
+value is already the provider's date. OMK applies patch levels on reload (section 4.2), so no restart follows. Runs are
+serialised by a lock directory holding the owner's pid; a lock whose pid is gone is taken over at once.
+
+*Triggers.* (a) The page, whenever it has read `pif_check.sh` (opening, refresh, a provider switch or install), if a
+followed key differs from *p*. (b) The new-app monitor (section 8): on its first look after start (boot, hot install)
+and whenever `stat -c '%n %i %s %y'` over `PIF_PATCH_WATCH` ∪ {`config.toml`} differs from the previous look, i.e.
+within one interval (20 s) of a new print. That is one `stat` per look while *S* is non-empty and nothing otherwise.
+
 ## 5. WebUI binding to the Oh My Keymint card
 
 A root manager opens `<module dir>/webroot` for the card of that module. OMK ships no WebUI. `link.sh` can place a
@@ -388,7 +453,8 @@ recorded in a change list, and are reversible until the next boot. Nothing is ev
 
 | Method | Subject | What it establishes |
 | --- | --- | --- |
-| Fixture tests (27 files, run in CI) | every script, the TOML helpers, version ordering, i18n completeness | Stated behaviour on constructed inputs, including failure injection (unwritable file, a write that fails midway) |
+| Fixture tests (28 files, run in CI) | every script, the TOML helpers, version ordering, i18n completeness | Stated behaviour on constructed inputs, including failure injection (unwritable file, a write that fails midway) |
+| Fixture tests of section 4.5 | the patch source and the follower | The source provider and file for both providers in hot-swap states, script-only modes, a pick not yet loaded, the Fork's and KOWX712's file formats (commented, one-line JSON, first-file-wins); the follower's rules 1–5, (I-9) on a file with comments, secrets and a CRLF line, a stale lock, and the monitor following a new print. Also run under mksh, BusyBox ash and toybox tools |
 | Fixture tests against a modelled manager | keeping two providers (section 7) | With the installer and the boot order of KernelSU / APatch and of Magisk modelled after their sources, and Play Integrity Fork's removal marker reproduced: both providers survive repeated boots where that is achievable, a provider that is not loaded never displaces the running one before a boot, and an update never enables or removes a provider |
 | Differential testing | the edit of section 4.4 | For randomly generated files, the script's state, result and backup equal those of an independent reference implementation written in another language. Thousands of files per run, in two shells |
 | Differential testing against the previous revision | the built-in rewrites of section 3.2 | For randomly generated module sets, the optimised scripts print byte-identical output to the pipelines they replaced |
@@ -424,6 +490,9 @@ What this does **not** establish is listed next.
   following boot. Uninstalling the addon restores the plain state first (`pif_pick.sh release`); switching it off cannot. A
   marker written by Play Integrity Fork's installer when it is updated from the module manager is likewise outside
   the addon's reach until the WebUI is opened. On Magisk the two providers cannot be loaded side by side at all.
+- **(L-9) Following PIF sees only the files of section 4.5.** A provider that keeps its print anywhere else is not
+  followed, and a change is seen within one monitor interval, not at once. The follower relies on the new-app monitor
+  running; with the addon switched off in the manager, dates catch up when the WebUI is next opened.
 
 ## 12. References
 
