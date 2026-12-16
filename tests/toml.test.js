@@ -38,4 +38,11 @@ let cfg = `[trust]\nos_version = 15\nsecurity_patch = "auto"\nvb_hash = "random"
 assert.strictEqual(T.getRaw(cfg,'trust','os_version'),'15');
 let c2 = T.set(cfg,'trust','security_patch',T.quote('latest')); assert.strictEqual(T.get(c2,'trust','security_patch'),'latest');
 assert.strictEqual(T.get(c2,'device','brand'),'Google');
+// control chars and single-quoted TOML strings
+const esc = T.quote('a\nb\rc\td\\e"f');
+assert.ok(!/[\r\n\t]/.test(esc), 'quote escapes control chars');
+assert.strictEqual(T.unquote(esc), 'a\nb\rc\td\\e"f');
+const sq = "[main]\nlog_level = 'warn' # comment\n[filter]\ndeny_packages = ['com.a.one', \"com.b.two\"]\n";
+assert.strictEqual(T.get(sq, 'main', 'log_level'), 'warn');
+assert.deepStrictEqual(T.getArray(sq, 'filter', 'deny_packages'), ['com.a.one', 'com.b.two']);
 console.log('ok'); 

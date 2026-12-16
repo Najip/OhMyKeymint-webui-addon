@@ -8,7 +8,7 @@
 
   // "v1.2.3", "1.2", "v1.2.3-pre.4" -> { n: [1,2,3], pre: 'pre.4' }; null when it is not a version.
   function parse(v) {
-    var m = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?/.exec(String(v == null ? '' : v).trim());
+    var m = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(String(v == null ? '' : v).trim());
     return m ? { n: [+m[1], +m[2], +(m[3] || 0)], pre: m[4] || '' } : null;
   }
 
@@ -198,8 +198,16 @@
   function pifCanaryLog(body, upstream) {
     var m = /<!-- history:start -->([\s\S]*?)<!-- history:end -->/.exec(String(body || ''));
     if (!m) return [];
-    var base = ('https://github.com/' + String(upstream || '') + '/').toLowerCase();
-    var own = function (u) { return u && String(u).toLowerCase().indexOf(base) === 0 && !/[\s"'<>]/.test(u) ? String(u) : ''; };
+    var up = String(upstream || '').trim().toLowerCase();
+    var basePath = up ? '/' + up + '/' : '';
+    var own = function (u) {
+      if (!u || !basePath || /[\s"'<>]/.test(u)) return '';
+      try {
+        var p = new URL(String(u));
+        if (p.protocol !== 'https:' || p.hostname.toLowerCase() !== 'github.com') return '';
+        return p.pathname.toLowerCase().indexOf(basePath) === 0 ? String(u) : '';
+      } catch (e) { return ''; }
+    };
     var plain = function (s) {
       return String(s).replace(/\[([^\]]*)\]\(([^)\s]*)\)/g, '$1').replace(/`/g, '')
         .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
