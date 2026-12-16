@@ -23,7 +23,7 @@ HOME_DIR="$ADB/omk_control"
 LOG="$HOME_DIR/debug.log"
 FLAG="$HOME_DIR/debug_log"
 MODS="$ADB/modules"
-D="${0%/*}"
+D="${0%/*}"; [ "$D" = "$0" ] && D=.
 CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 
 stamp() { date '+%Y-%m-%d %H:%M:%S' 2>/dev/null; }
@@ -33,7 +33,7 @@ prop() { { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${
 gp() { command -v getprop >/dev/null 2>&1 && getprop "$1" 2>/dev/null; }
 add() { mkdir -p "$HOME_DIR" 2>/dev/null; chmod 700 "$HOME_DIR" 2>/dev/null; printf '%s\n' "$*" >> "$LOG"; }
 # keeps the log small: the newest 1500 lines once it grows past about 200 KB
-trim() { [ -f "$LOG" ] && [ "$(wc -c < "$LOG" 2>/dev/null)" -gt 200000 ] && { tail -n 1500 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"; }; return 0; }
+trim() { [ -f "$LOG" ] || return 0; _sz=$(wc -c < "$LOG" 2>/dev/null | tr -d ' '); case "$_sz" in ''|*[!0-9]*) return 0 ;; esac; [ "$_sz" -gt 200000 ] && { tail -n 1500 "$LOG" > "$LOG.tmp" && mv -f "$LOG.tmp" "$LOG" || rm -f "$LOG.tmp"; }; return 0; }
 
 root_manager() {
   for k in "$ADB/ksud" "$ADB/ksu/bin/ksud"; do
@@ -107,7 +107,8 @@ export_log() {
     # ways from this shell (the one the WebUI uses), and what this shell has (user, groups, environment, DNS, network).
     echo "--- downloader test (from this WebUI's root shell) ---"
     _to=""; command -v timeout >/dev/null 2>&1 && _to="timeout 20"
-    _url=https://github.com; _out=/data/local/tmp/omk_dltest.html
+    _tmp="$HOME_DIR/tmp"; mkdir -p "$_tmp" 2>/dev/null && chmod 700 "$HOME_DIR" "$_tmp" 2>/dev/null
+    _url=https://github.com; _out="$_tmp/omk_dltest.$$.html"
     echo "id: $(id 2>&1)"
     echo "groups: $(grep -i '^groups' /proc/self/status 2>/dev/null | cut -f2-)"
     echo "env:"; env 2>/dev/null | grep -E '^(PATH|CLASSPATH|BOOTCLASSPATH|DEX2OATBOOTCLASSPATH|SYSTEMSERVERCLASSPATH|ANDROID_[A-Z_]*|LD_[A-Z_]*|ASH_STANDALONE|TMPDIR|HOME|SHELL|MAGISK[A-Z_]*|KSU[A-Z_]*|APATCH[A-Z_]*)=' | sed 's/^/  /'
@@ -154,7 +155,7 @@ export_log() {
         [ -f "$_lf" ] || continue
         _any=1
         echo "  [$(basename "$_lf")] $(wc -c < "$_lf" 2>/dev/null) bytes, newest 120 lines:"
-        tail -n 120 "$_lf" 2>/dev/null | sed 's/^/    /'
+        tail -n 120 "$_lf" 2>/dev/null | grep -v -i -E 'seed|secret|nonce|private' | sed 's/^/    /'
       done
       [ "$_any" = 0 ] && echo "  (logs folder is empty)"
     else
@@ -164,7 +165,7 @@ export_log() {
     echo ""
     echo "--- logcat since boot, filtered (OMK, keystore, root manager, Zygisk, Play Integrity), last 400 lines ---"
     if [ -n "$OMK_TEST_LOGCAT" ]; then cat "$OMK_TEST_LOGCAT"; else logcat -d -b main,system,crash -v threadtime 2>/dev/null; fi \
-      | grep -iE 'omk|ohmykeymint|keymint|keystore|ksud|kernelsu|apatch|magisk|zygisk|playintegrity|pif|omk_control' | tail -n 400
+      | grep -iE 'omk|ohmykeymint|keymint|keystore|ksud|kernelsu|apatch|magisk|zygisk|playintegrity|pif|omk_control' | grep -v -i -E 'seed|secret|nonce|private' | tail -n 400
     echo ""
     echo "--- state files ---"
     for n in install_state link_omk link_after_omk debug_log self_update.note; do [ -e "$HOME_DIR/$n" ] && echo "$n: $(cat "$HOME_DIR/$n" 2>/dev/null | head -n 3 | tr '\n' ' ')"; done
@@ -191,7 +192,7 @@ case "$1" in
   status)   echo "DBG_ON=$([ -f "$FLAG" ] && echo 1 || echo 0)"; echo "DBG_LINES=$( [ -f "$LOG" ] && wc -l < "$LOG" || echo 0)" ;;
   snapshot) snapshot; echo "DBG_RESULT=ok" ;;
   clear)    rm -f "$LOG"; echo "DBG_RESULT=ok" ;;
-  log)      [ -f "$FLAG" ] && { shift; t="$1"; shift; add "$(stamp) $t: $*"; trim; }; echo "DBG_RESULT=ok" ;;
+  log)      [ -f "$FLAG" ] && [ $# -ge 2 ] && { shift; t="$1"; shift; add "$(stamp) $t: $*"; trim; }; echo "DBG_RESULT=ok" ;;
   report)
     snapshot
     echo "VERSION=$(prop version "$MODS/omk_control/module.prop")"

@@ -30,7 +30,14 @@ OURS_DIR="$MODS/omk_control"
 WEBUI="$OURS_DIR/webui"
 WEBROOT="$OURS_DIR/webroot"
 HOME_DIR="$ADB/omk_control"
-dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"; return 0; }
+dlog() {
+  [ -f "$HOME_DIR/debug_log" ] || return 0
+  printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"
+  _sz=$(wc -c < "$HOME_DIR/debug.log" 2>/dev/null | tr -d ' ')
+  case "$_sz" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.tmp" && mv -f "$HOME_DIR/debug.log.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.tmp"; }
+  return 0
+}
 ST="$HOME_DIR/link"
 FLAG="$HOME_DIR/link_omk"
 W="$OMK/webroot"
@@ -179,12 +186,18 @@ on() {
     tricky|link) readlink "$W" > "$ST/orig_target"; echo link > "$ST/orig_kind" ;;
     dir) rm -rf "$ST/orig_dir"; mv "$W" "$ST/orig_dir" || { echo "LINK_RESULT=failed"; return 1; }; echo dir > "$ST/orig_kind" ;;
   esac
+  _restore_orig() {
+    case "$k" in
+      dir) [ -d "$ST/orig_dir" ] && [ ! -e "$W" ] && mv "$ST/orig_dir" "$W" ;;
+      tricky|link) _ot=$(cat "$ST/orig_target" 2>/dev/null); [ -n "$_ot" ] && [ ! -e "$W" ] && ln -s "$_ot" "$W" ;;
+    esac
+  }
   # our files into webui, then the link (undone if it cannot be made)
-  to_webui || { echo "LINK_RESULT=failed"; return 1; }
+  to_webui || { _restore_orig; echo "LINK_RESULT=failed"; return 1; }
   rm -f "$W"
   if ! ln -s "$WEBUI" "$W"; then
     to_webroot
-    [ "$k" = dir ] && [ -d "$ST/orig_dir" ] && mv "$ST/orig_dir" "$W"
+    _restore_orig
     echo "LINK_RESULT=failed"; return 1
   fi
   echo 1 > "$FLAG"

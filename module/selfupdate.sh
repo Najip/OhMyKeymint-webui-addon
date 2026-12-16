@@ -26,10 +26,19 @@
 #           such a zip is refused (UPD_RESULT=clash) and nothing is installed.
 # Prints UPD_RESULT=... lines (after install also UPD_APPLY=hot|reboot); the installer's own output is in /data/adb/omk_control/update.log.
 ADB="${OMK_TEST_ADB:-/data/adb}"
-TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
 HOME_DIR="$ADB/omk_control"
+TMPD="${OMK_TEST_TMP:-$HOME_DIR/tmp}"
+D="${0%/*}"; [ "$D" = "$0" ] && D=.
+safe_id() { case "$1" in ''|.|..|-*|*[!A-Za-z0-9._-]*) return 1 ;; esac; return 0; }
 # $2 may be several lines (a step's answer): they are joined here, and only while the debug log is on
-dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$HOME_DIR/debug.log"; return 0; }
+dlog() {
+  [ -f "$HOME_DIR/debug_log" ] || return 0
+  printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$HOME_DIR/debug.log"
+  _sz=$(wc -c < "$HOME_DIR/debug.log" 2>/dev/null | tr -d ' ')
+  case "$_sz" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.tmp" && mv -f "$HOME_DIR/debug.log.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.tmp"; }
+  return 0
+}
 LIVE="$ADB/modules/omk_control"
 ZIP="$TMPD/omk_control_update.zip"
 LOG="$HOME_DIR/update.log"
@@ -55,7 +64,7 @@ PIF_WANT=""
 # (bin/dl.jar, source in tools/dl): it runs with Android's app_process and uses the phone's own HTTPS stack and
 # certificates. Then curl, then the busybox of the root manager (KernelSU, APatch, Magisk) and a wget on the PATH.
 # On failure DL_ERR says what each one answered.
-DL_JAR="${DL_JAR:-${0%/*}/bin/dl.jar}"
+DL_JAR="${DL_JAR:-$D/bin/dl.jar}"
 DL_APP="${DL_APP:-/system/bin/app_process}"
 dl_tools() {
   [ -f "$DL_JAR" ] && [ -x "$DL_APP" ] && echo dex
@@ -71,18 +80,18 @@ dl_get() {  # url out [accept]: 0 when the file arrived and is not empty
     rm -f "$2"
     [ -n "$DL_LOG" ] && echo "  trying ${_t##*/}..." >> "$DL_LOG"
     case "$_t" in
-      dex)  _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1)
+      dex)  _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1); _rc=$?
             # A name lookup can fail once (network just woke up or switched): wait 2 s and try once more.
-            if [ ! -s "$2" ] && printf '%s' "$_e" | grep -q 'UnknownHostException'; then
+            if { [ "$_rc" -ne 0 ] || [ ! -s "$2" ]; } && printf '%s' "$_e" | grep -q 'UnknownHostException'; then
               [ -n "$DL_LOG" ] && echo "  dex: name lookup failed, trying again in 2 s..." >> "$DL_LOG"
               sleep 2; rm -f "$2"
-              _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1)
+              _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1); _rc=$?
             fi ;;
-      curl) _e=$(curl -fsSL --connect-timeout 15 --max-time 180 ${3:+-H "Accept: $3"} -o "$2" "$1" 2>&1) ;;
-      wget) _e=$(wget -q -T 30 -O "$2" "$1" 2>&1) ;;
-      *)    _e=$("$_t" wget -q -T 30 -O "$2" "$1" 2>&1) ;;
+      curl) _e=$(curl -fsSL --proto =https --proto-redir =https --connect-timeout 15 --max-time 180 ${3:+-H "Accept: $3"} -o "$2" -- "$1" 2>&1); _rc=$? ;;
+      wget) _e=$(wget -q -T 30 -O "$2" -- "$1" 2>&1); _rc=$? ;;
+      *)    _e=$("$_t" wget -q -T 30 -O "$2" -- "$1" 2>&1); _rc=$? ;;
     esac
-    [ -s "$2" ] && { [ -n "$DL_LOG" ] && echo "  ${_t##*/}: ok" >> "$DL_LOG"; return 0; }
+    [ "$_rc" -eq 0 ] && [ -s "$2" ] && { [ -n "$DL_LOG" ] && echo "  ${_t##*/}: ok" >> "$DL_LOG"; return 0; }
     DL_ERR="$DL_ERR${DL_ERR:+; }${_t##*/}: $(printf '%s' "$_e" | grep -v '^DL_OK' | tail -n 1 | cut -c1-80)"
     [ -n "$DL_LOG" ] && echo "  ${_t##*/} failed: $(printf '%s' "$_e" | grep -v '^DL_OK' | tail -n 1 | cut -c1-120)" >> "$DL_LOG"
   done
@@ -139,17 +148,20 @@ is_pif() {
 # Canary forks. Safe characters only (it is passed on to a shell).
 url_ok() {
   case "$1" in *[!A-Za-z0-9._/:+-]*) return 1 ;; esac
+  _rest=${1#https://}
+  [ "$_rest" != "$1" ] || return 1
+  case "$_rest" in *//*|*../*|*/..|..|*/./*|*/.) return 1 ;; esac
   if [ "$WHAT" = pif ]; then
     case "$1" in
-      https://github.com/KOWX712/PlayIntegrityFix/releases/download/*.zip|https://github.com/Najip/PlayIntegrityFix/releases/download/Canary/*.zip)
+      https://github.com/KOWX712/PlayIntegrityFix/releases/download/*/*.zip|https://github.com/Najip/PlayIntegrityFix/releases/download/Canary/*.zip)
         PIF_WANT=" playintegrityfix " ;;
-      https://github.com/osm0sis/PlayIntegrityFork/releases/download/*.zip|https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/*.zip)
+      https://github.com/osm0sis/PlayIntegrityFork/releases/download/*/*.zip|https://github.com/Najip-dev/PlayIntegrityFork/releases/download/Canary/*.zip)
         PIF_WANT=" playintegrityfix playintegrityfork " ;;
       *) return 1 ;;
     esac
     return 0
   fi
-  case "$1" in "$BASE"*.zip) return 0 ;; esac
+  case "$1" in "$BASE"*/*.zip) return 0 ;; esac
   [ "$WHAT" = omk ] && case "$1" in https://github.com/Najip/OhMyKeymint/releases/download/Canary/*.zip) return 0 ;; esac
   return 1
 }
@@ -163,7 +175,7 @@ manager() {
 
 fetch() {
   url_ok "$1" || { echo "UPD_RESULT=badurl"; return 1; }
-  rm -f "$ZIP" "$ZIP.part"; mkdir -p "$TMPD" "$HOME_DIR"
+  rm -f "$ZIP" "$ZIP.part" "$ZIP.sha256"; mkdir -p "$TMPD" "$HOME_DIR" && chmod 700 "$HOME_DIR" "$TMPD" 2>/dev/null
   { echo "- Downloading ${1##*/}"; echo "  from ${1%/*}"; } > "$PROG"
   [ -n "$(dl_tools)" ] || { echo "! No downloader found on this phone" >> "$PROG"; echo "UPD_RESULT=nodownloader"; return 1; }
   DL_LOG="$PROG"
@@ -171,6 +183,7 @@ fetch() {
   echo "- Downloaded $(wc -c < "$ZIP" 2>/dev/null | tr -d ' ') bytes" >> "$PROG"
   # Compare with the SHA-256 GitHub publishes for this file (passed in by the WebUI), when there is one.
   want=$(printf '%s' "$2" | sed 's/^sha256://' | tr 'A-F' 'a-f')
+  got=""
   if [ ${#want} -eq 64 ] && [ -z "$(printf '%s' "$want" | tr -d '0-9a-f')" ]; then
     got=$(sha_of "$ZIP")
     if [ -z "$got" ]; then echo "  (no sha256sum on this phone: checksum not checked)" >> "$PROG"
@@ -182,17 +195,29 @@ fetch() {
     fi
   fi
   is_ours "$ZIP" || { rm -f "$ZIP"; echo "! The file is not $OURS_TXT (wrong or damaged zip)" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
+  [ -n "$got" ] || got=$(sha_of "$ZIP" 2>/dev/null)
+  [ -n "$got" ] && ( umask 077; printf '%s\n' "$got" > "$ZIP.sha256" )
   echo "- Checked: it is $OURS_TXT" >> "$PROG"
   echo "UPD_ZIP=$ZIP"; echo "UPD_RESULT=ok"
 }
 
 install_zip() {
   z="${1:-$ZIP}"
-  is_ours "$z" || { echo "! The file is not $OURS_TXT" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
+  if [ "$z" = "$ZIP" ] && [ -f "$ZIP.sha256" ]; then
+    _exp=$(head -n 1 "$ZIP.sha256" 2>/dev/null)
+    _got=$(sha_of "$z" 2>/dev/null)
+    if [ -n "$_exp" ] && [ -n "$_got" ] && [ "$_got" != "$_exp" ]; then
+      rm -f "$ZIP" "$ZIP.sha256"
+      echo "! The downloaded file changed before install and was deleted" >> "$PROG"
+      echo "UPD_RESULT=badhash"; return 1
+    fi
+  fi
+  is_ours "$z" || { [ "$z" = "$ZIP" ] && rm -f "$ZIP.sha256"; echo "! The file is not $OURS_TXT" >> "$PROG"; echo "UPD_RESULT=badzip"; return 1; }
   [ "$WHAT" = omk ] && { install_omk "$z"; return; }
   [ "$WHAT" = pif ] && { install_pif "$z" "$2" "$3"; return; }
   m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
+  trap 'rm -f "$HOME_DIR/auto_update" "$HOME_DIR/update.rc"; exit 130' INT TERM HUP
   : > "$HOME_DIR/auto_update"
   rm -f "$HOME_DIR/install_state" "$HOME_DIR/update.rc"
   echo "- Installing with ${m%% *}" >> "$PROG"
@@ -200,7 +225,8 @@ install_zip() {
   { $m "$z" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
   rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
   rm -f "$HOME_DIR/auto_update"
-  [ "$z" = "$ZIP" ] && rm -f "$ZIP"
+  trap - INT TERM HUP
+  [ "$z" = "$ZIP" ] && rm -f "$ZIP" "$ZIP.sha256"
   if [ $rc -eq 0 ]; then
     # customize.sh of the new version says how it ended: hot (live now) or reboot. If it did not say, a pending
     # manager marker on the live module means the install is only finished at the next boot.
@@ -229,7 +255,7 @@ install_omk() {
   keep_prev omk oh_my_keymint
   { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
   rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
-  [ "$1" = "$ZIP" ] && rm -f "$ZIP"
+  [ "$1" = "$ZIP" ] && rm -f "$ZIP" "$ZIP.sha256"
   if [ "$rc" -eq 0 ]; then
     _why=$(omk_live)
     if [ -z "$_why" ]; then
@@ -261,7 +287,8 @@ omk_live() {
     if [ -f "$_on/$_f" ] || [ -f "$_ol/$_f" ]; then cmp -s "$_on/$_f" "$_ol/$_f" || { echo boot; return 0; }; fi
   done
   _pid=$(cat "$_os/keymint-daemon.pid" 2>/dev/null)
-  [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null || { echo stopped; return 0; }
+  case "$_pid" in ''|0|*[!0-9]*) echo stopped; return 0 ;; esac
+  kill -0 "$_pid" 2>/dev/null || { echo stopped; return 0; }
   cp -af "$_on/." "$_ol/" 2>/dev/null || { echo copy; return 0; }
   rm -rf "$_on"; rm -f "$_ol/update"
   echo "- Its boot parts are unchanged: applied live" >> "$PROG"
@@ -292,7 +319,7 @@ install_pif() {
   _zp=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r')
   _new=$(printf '%s\n' "$_zp" | sed -n 's/^id=//p' | head -n 1)
   _name=$(printf '%s\n' "$_zp" | sed -n 's/^name=//p' | head -n 1)
-  _pick="${0%/*}/pif_pick.sh"; _chk="${0%/*}/pif_check.sh"
+  _pick="$D/pif_pick.sh"; _chk="$D/pif_check.sh"
   # The id in the zip is the id of another provider that is installed (Play Integrity Fork up to v19 uses PIF Inject's
   # id): the manager would put the new one in its place. Only when that was asked for.
   if [ -f "$ADB/modules/$_new/module.prop" ] && [ "$3" != replace ]; then
@@ -300,7 +327,7 @@ install_pif() {
     if [ "$_kz" != "$_ki" ] && [ "$_kz" != other ] && [ "$_ki" != other ]; then
       _in=$(sed -n 's/^name=//p' "$ADB/modules/$_new/module.prop" | tr -d '\r' | head -n 1)
       echo "! ${_name:-This build} uses the module id of $_in ($_new): installing it would replace that one. Nothing was installed" >> "$PROG"
-      [ "$1" = "$ZIP" ] && rm -f "$ZIP"
+      [ "$1" = "$ZIP" ] && rm -f "$ZIP" "$ZIP.sha256"
       echo "UPD_DETAIL=$_in"; echo "UPD_RESULT=clash"; return 1
     fi
   fi
@@ -328,7 +355,7 @@ install_pif() {
   done
   { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
   rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
-  [ "$1" = "$ZIP" ] && rm -f "$ZIP"
+  [ "$1" = "$ZIP" ] && rm -f "$ZIP" "$ZIP.sha256"
   if [ "$rc" -eq 0 ]; then
     if [ "$3" != switch ]; then
       for _i in $_safe; do
@@ -436,16 +463,22 @@ keep_prev() {
   else rm -rf "$_pd.new"; fi
   return 0
 }
-prev_info() { [ -f "$HOME_DIR/prev/$1/info" ] && [ -f "$HOME_DIR/prev/$1/mod/module.prop" ] && cat "$HOME_DIR/prev/$1/info"; return 0; }
+prev_info() {
+  case "$1" in omk|pif) ;; *) return 1 ;; esac
+  [ -f "$HOME_DIR/prev/$1/info" ] && [ -f "$HOME_DIR/prev/$1/mod/module.prop" ] && cat "$HOME_DIR/prev/$1/info"
+  return 0
+}
 # Revert: the kept copy is staged the way the manager stages an install (modules_update/<id> and the module's update
 # marker), the version it replaces is kept in its place (so Revert again undoes it), then it is applied live or at the
 # next boot exactly like an update. $1 omk|pif, $2 the installed id.
 revert() {
+  case "$1" in omk|pif) ;; *) echo "UPD_RESULT=noprev"; return 1 ;; esac
+  if [ -n "$2" ] && ! safe_id "$2"; then echo "UPD_RESULT=failed"; return 1; fi
   _pd="$HOME_DIR/prev/$1"
   # read, never sourced: the version text comes from a module.prop
   PREV_ID=$(sed -n 's/^PREV_ID=//p' "$_pd/info" 2>/dev/null | head -n 1)
   PREV_VERSION=$(sed -n 's/^PREV_VERSION=//p' "$_pd/info" 2>/dev/null | head -n 1)
-  case "$PREV_ID" in *[!A-Za-z0-9._-]*) PREV_ID="" ;; esac
+  safe_id "$PREV_ID" || PREV_ID=""
   [ -n "$PREV_ID" ] && [ -f "$_pd/mod/module.prop" ] || { echo "UPD_RESULT=noprev"; return 1; }
   mkdir -p "$HOME_DIR"
   echo "- Reverting to $PREV_VERSION" > "$PROG"
@@ -460,7 +493,7 @@ revert() {
   _hold="$PREV_ID"; _hver="$PREV_VERSION"
   keep_prev "$1" "${2:-$PREV_ID}"
   if [ "$1" = omk ]; then _why=$(omk_live)
-  else pif_swap "${2:-$_hold}" "$_hold"; _why=$(pif_live "${2:-$_hold}" "$_hold"); [ -f "${0%/*}/pif_pick.sh" ] && sh "${0%/*}/pif_pick.sh" sync kick; fi
+  else pif_swap "${2:-$_hold}" "$_hold"; _why=$(pif_live "${2:-$_hold}" "$_hold"); [ -f "$D/pif_pick.sh" ] && sh "$D/pif_pick.sh" sync kick; fi
   echo "- Reverted to $_hver" >> "$PROG"
   if [ -z "$_why" ]; then echo "- Done: live now, no reboot needed" >> "$PROG"; echo "UPD_APPLY=hot"
   else echo "- It starts at the next reboot" >> "$PROG"; echo "UPD_APPLY=reboot"; echo "UPD_WHY=$_why"; fi
@@ -505,8 +538,8 @@ pif_swap() {
 case "$1" in
   pif-fetch)   r=$(fetch "$2" "$3"); echo "$r"; dlog pif-update "fetch -> $r" ;;
   pif-revert)  r=$(revert pif "$2"); echo "$r"; dlog pif-update "revert -> $r" ;;
-  pif-use)     shift; r=$(sh "${0%/*}/pif_pick.sh" use "$@"); echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "use $* -> $r" ;;
-  pif-keep)    r=$(sh "${0%/*}/pif_pick.sh" keep "$2"); echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "keep $2 -> $r" ;;
+  pif-use)     shift; r=$(sh "$D/pif_pick.sh" use "$@"); echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "use $* -> $r" ;;
+  pif-keep)    r=$(sh "$D/pif_pick.sh" keep "$2"); echo "$r"; case "$r" in *PICK_RESULT=ok*) echo "UPD_RESULT=ok" ;; esac; dlog pif-update "keep $2 -> $r" ;;
   omk-revert)  r=$(revert omk oh_my_keymint); echo "$r"; dlog omk-update "revert -> $r" ;;
   prev)        prev_info "$2" ;;
   pif-install) r=$(install_zip "$2" "$3" "$4"); echo "$r"; dlog pif-update "install -> $r" ;;
@@ -517,8 +550,12 @@ case "$1" in
   remove)  [ -d "$LIVE" ] && : > "$LIVE/remove" && echo "UPD_RESULT=ok" || echo "UPD_RESULT=failed" ;;
   keep)    rm -f "$LIVE/remove"; echo "UPD_RESULT=ok" ;;
   tools)   dl_tools ;;
-  # A generic download helper: the same downloader chain and checksum tool. The caller checks the address and the file.
-  dl)      if dl_get "$2" "$3"; then echo "UPD_RESULT=ok"; else echo "UPD_DETAIL=$DL_ERR"; echo "UPD_RESULT=nodownload"; fi ;;
+  # A generic download helper: the same downloader chain and checksum tool. HTTPS only; output must not start with "-".
+  dl)
+    case "$2" in https://*) ;; *) echo "UPD_RESULT=badurl"; exit 1 ;; esac
+    case "$2" in *[!A-Za-z0-9._/:+?%=\&-]*) echo "UPD_RESULT=badurl"; exit 1 ;; esac
+    case "$3" in ''|-*) echo "UPD_RESULT=badurl"; exit 1 ;; esac
+    if dl_get "$2" "$3"; then echo "UPD_RESULT=ok"; else echo "UPD_DETAIL=$DL_ERR"; echo "UPD_RESULT=nodownload"; fi ;;
   sha)     sha_of "$2" ;;
   *)       echo "usage: selfupdate.sh fetch <url> | install [zip] | remove | keep" ;;
 esac

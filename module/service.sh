@@ -3,7 +3,7 @@
 # (2) refresh the status shown in the module manager once OMK has had time to start,
 # (3) record the boot state of the Play Integrity provider, (4) start the small monitor that adds newly installed apps
 # to the target list (autotarget.sh, switched on/off in the Targets tab). The module has no mounts and no native code.
-MODDIR="${0%/*}"
+MODDIR="${0%/*}"; [ "$MODDIR" = "$0" ] && MODDIR=.
 [ -f "$MODDIR/link.sh" ] && sh "$MODDIR/link.sh" sync >/dev/null 2>&1
 # Play Integrity providers kept together (hot swap): the picked one takes over and the other is paused, and the removal
 # marker one provider's boot script puts on the other is taken off again. Before the snapshot below. See pif_pick.sh.

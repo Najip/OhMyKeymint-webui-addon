@@ -11,7 +11,8 @@ out="OhMyKeymint-webui-addon-${ver}.zip"
 rm -f "$out"
 chmod 755 module/customize.sh module/uninstall.sh module/META-INF/com/google/android/update-binary
 # Action button (health check): in the zip only while .github/action-button says "on"
+rm -f module/action.sh
+trap 'rm -f module/action.sh' EXIT
 [ "$(head -n 1 .github/action-button 2>/dev/null)" = on ] && cp extras/action.sh module/action.sh
 (cd module && zip -r9 "../$out" . -x '*.DS_Store')
-rm -f module/action.sh
 echo "Built $out"

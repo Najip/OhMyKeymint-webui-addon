@@ -3,7 +3,7 @@
 # Targets tab is on. It only looks at the package list when Android changes it, and it never
 # adds an app that was already installed before (the first run just records what exists).
 #   sh autotarget.sh start|stop|restart|status|scan|run
-MODDIR="${0%/*}"
+MODDIR="${0%/*}"; [ "$MODDIR" = "$0" ] && MODDIR=.
 PATH="$PATH:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk"
 ADB="${OMK_TEST_ADB:-/data/adb}"
 CFG="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
@@ -77,7 +77,9 @@ END {
 }'
 
 log() { printf '%s %s\n' "$(date +%s)" "$1" >> "$LOG"
-  [ "$(wc -l < "$LOG" 2>/dev/null)" -gt 200 ] && { tail -n 100 "$LOG" > "$LOG.tmp" && mv -f "$LOG.tmp" "$LOG"; }
+  _lc=$(wc -l < "$LOG" 2>/dev/null | tr -d ' ')
+  case "$_lc" in ''|*[!0-9]*) _lc=0 ;; esac
+  [ "$_lc" -gt 200 ] && { tail -n 100 "$LOG" > "$LOG.tmp" && mv -f "$LOG.tmp" "$LOG" || rm -f "$LOG.tmp"; }
   return 0; }
 
 enabled() { [ "$(cat "$FLAG" 2>/dev/null)" != "0" ]; }
@@ -100,7 +102,7 @@ is_xposed() {
 # One look at the installed apps. Returns 1 only when a write failed and should be retried.
 scan() {
   mkdir -p "$HOME_DIR/backup" && chmod 700 "$HOME_DIR" "$HOME_DIR/backup" 2>/dev/null
-  cur="$HOME_DIR/auto_cur.tmp"; new="$HOME_DIR/auto_new.tmp"; add="$HOME_DIR/auto_add.tmp"; have="$HOME_DIR/auto_have.tmp"
+  cur="$HOME_DIR/auto_cur.$$.tmp"; new="$HOME_DIR/auto_new.$$.tmp"; add="$HOME_DIR/auto_add.$$.tmp"; have="$HOME_DIR/auto_have.$$.tmp"
   list_pkgs > "$cur"
   [ -s "$cur" ] || { rm -f "$cur"; return 0; }          # package manager not ready: keep what we know
   if [ ! -f "$KNOWN" ]; then mv -f "$cur" "$KNOWN"; return 0; fi   # first look: only record
@@ -121,7 +123,7 @@ scan() {
   done < "$new"
   if [ ! -s "$add" ]; then mv -f "$cur" "$KNOWN"; rm -f "$new" "$add" "$have"; return 0; fi
 
-  T="$INJ.incoming.tmp"
+  T="$INJ.incoming.$$.tmp"
   ok=0
   if awk -v mode=add -v addf="$add" "$AWK_PROG" "$INJ" > "$T" 2>/dev/null; then
     # Check the result before it replaces anything: every old and new entry present, same tables.
@@ -154,7 +156,15 @@ running() {
 }
 
 stop() {
-  if running; then kill "$(cat "$PIDF")" 2>/dev/null; fi
+  if running; then
+    _p=$(cat "$PIDF" 2>/dev/null)
+    kill "$_p" 2>/dev/null
+    _w=0
+    while [ "$_w" -lt 10 ] && kill -0 "$_p" 2>/dev/null; do
+      sleep 0.1 2>/dev/null || { sleep 1; break; }
+      _w=$((_w + 1))
+    done
+  fi
   rm -f "$PIDF"
 }
 
@@ -166,7 +176,8 @@ drop_pid() { [ "$(cat "$PIDF" 2>/dev/null)" = "$$" ] && rm -f "$PIDF"; return 0;
 run() {
   running && exit 0
   mkdir -p "$HOME_DIR" && echo $$ > "$PIDF"
-  trap 'drop_pid; exit 0' TERM INT HUP
+  SPID=""
+  trap '[ -n "$SPID" ] && kill "$SPID" 2>/dev/null; drop_pid; exit 0' TERM INT HUP
   [ -n "$OMK_TEST_PKGLIST" ] || until [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; do sleep 5; done
   last=""
   while :; do
@@ -175,7 +186,9 @@ run() {
     [ -n "$m" ] || m=$(( $(date +%s) / 300 ))           # no package list to watch: look every 5 minutes
     if [ "$m" != "$last" ]; then scan && last="$m"; fi
     sleep "$INTERVAL" &
-    wait $!
+    SPID=$!
+    wait "$SPID"
+    SPID=""
   done
 }
 

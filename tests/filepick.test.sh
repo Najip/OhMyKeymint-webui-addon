@@ -78,6 +78,11 @@ chk "read: a folder or a missing file is no file" '[ "$(fp read "$SD/Download/Te
 dd if=/dev/zero of="$SD/Download/big.xml" bs=1024 count=1025 2>/dev/null
 chk "read: over 1 MB is refused" '[ "$(fp read "$SD/Download/big.xml" | val READ)" = toobig ]'
 chk "nothing outside was touched" '[ "$(cat "$T/outside/secret.xml")" = "$KB" ] && [ "$(ls "$T/outside")" = secret.xml ]'
+mkdir -p "$SD/android/data/com.priv" "$SD/Android/OBB/com.priv"
+echo "$KB" > "$SD/android/data/com.priv/secret.xml"
+echo "$KB" > "$SD/Android/OBB/com.priv/secret.xml"
+chk "case-variant android/data is refused" '[ "$(fp read "$SD/android/data/com.priv/secret.xml" | val READ)" = outside ]'
+chk "case-variant Android/OBB is refused" '[ "$(fp read "$SD/Android/OBB/com.priv/secret.xml" | val READ)" = outside ]'
 
 # --- a folder with very many files still lists in one go
 mkdir -p "$SD/Download/many"; i=0; while [ $i -lt 1200 ]; do : > "$SD/Download/many/f$i.xml"; i=$((i + 1)); done

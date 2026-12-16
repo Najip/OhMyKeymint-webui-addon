@@ -95,8 +95,18 @@ run() {
     # a quick sanity check: keymint does not start when config.toml cannot be parsed
     n=0
     while IFS= read -r l || [ -n "$l" ]; do
-      n=$((n + 1)); c=$(printf '%s' "${l%%#*}" | tr -cd '"' | wc -c)
-      [ $((c % 2)) -eq 1 ] && echo "  odd number of quotes on line $n: $l"
+      n=$((n + 1)); inq=0; esc=0; _s=$l
+      while [ -n "$_s" ]; do
+        _c=${_s%"${_s#?}"}; _s=${_s#?}
+        if [ $inq -eq 1 ]; then
+          if [ $esc -eq 1 ]; then esc=0
+          elif [ "$_c" = '\' ]; then esc=1
+          elif [ "$_c" = '"' ]; then inq=0; fi
+        else
+          case "$_c" in '"') inq=1 ;; '#') break ;; esac
+        fi
+      done
+      [ $inq -eq 1 ] && echo "  odd number of quotes on line $n"
     done < "$CFG"
     grep -q "$(printf '\r')" "$CFG" && echo "  Windows line endings (CR) found"
   else

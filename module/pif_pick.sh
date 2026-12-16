@@ -32,7 +32,8 @@ PICK="$HOME_DIR/pif_pick"; SO="$ADB/pif_script_only"; SO_OURS="$HOME_DIR/pif_so_
 PAUSED=classes.dex.omkpause
 SNAP="$HOME_DIR/boot_modules.txt"
 
-safe_id() { case "$1" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac; [ -d "$MODS/$1" ] || [ -d "$UPD/$1" ]; }
+D="${0%/*}"; [ "$D" = "$0" ] && D=.
+safe_id() { case "$1" in ''|.|..|-*|*[!A-Za-z0-9._-]*) return 1 ;; esac; [ -d "$MODS/$1" ] || [ -d "$UPD/$1" ]; }
 prop_of() { if [ -f "$UPD/$1/module.prop" ]; then echo "$UPD/$1/module.prop"; else echo "$MODS/$1/module.prop"; fi; }
 # inject | fork | other, from name / author (the same rules as pif_check.sh)
 kind() {
@@ -56,7 +57,10 @@ keep2() {
 loaded() {
   _b=$(cat "${OMK_TEST_BOOTID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null)
   if [ -n "$_b" ] && [ -f "$SNAP" ] && [ "$(sed -n 's/^#boot=//p' "$SNAP" | head -n 1)" = "$_b" ]; then
-    grep -q "^$1|[^|]*|1\$" "$SNAP"; return
+    while IFS='|' read -r _si _sn _se; do
+      [ "$_si" = "$1" ] && [ "$_se" = 1 ] && return 0
+    done < "$SNAP"
+    return 1
   fi
   [ -d "$MODS/$1/zygisk" ] && [ ! -f "$MODS/$1/disable" ] && [ ! -f "$MODS/$1/remove" ]
 }
@@ -80,7 +84,7 @@ resume() {
 }
 kick() { for _p in com.google.android.gms.unstable com.android.vending; do killall "$_p" >/dev/null 2>&1 || pkill -f "$_p" >/dev/null 2>&1; done; }
 # every installed provider (live or staged), as pif_check.sh finds them
-all_ids() { sh "${0%/*}/pif_check.sh" 2>/dev/null | sed -n 's/^PIF_MOD=\([^|]*\)|.*/\1/p'; }
+all_ids() { sh "$D/pif_check.sh" 2>/dev/null | sed -n 's/^PIF_MOD=\([^|]*\)|.*/\1/p'; }
 # 1 when that provider is paused now (a copy that is only staged counts by its staged files, as in pif_check.sh)
 is_paused() {
   case "$(kind "$1")" in
@@ -93,6 +97,7 @@ is_paused() {
 
 case "$1" in
   use)
+    [ $# -ge 2 ] || { echo "PICK_RESULT=bad"; exit 0; }
     keep="$2"; shift 2
     safe_id "$keep" || { echo "PICK_RESULT=bad"; exit 0; }
     # hot: a pair of PIF Inject and Play Integrity Fork on a manager that keeps both. One provider alone has nothing to
@@ -146,7 +151,7 @@ case "$1" in
     fi
     keep=$(head -n 1 "$PICK")
     ids=$(all_ids)
-    if ! printf '%s\n' "$ids" | grep -qx "$keep"; then
+    if ! printf '%s\n' "$ids" | grep -qxF -- "$keep"; then
       # the picked one is gone: nothing stays paused
       for i in $ids; do resume "$i"; done; rm -f "$PICK"
       [ "$2" = kick ] && kick

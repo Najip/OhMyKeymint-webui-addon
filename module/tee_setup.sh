@@ -22,10 +22,19 @@
 #             really is that module and installs it. Nothing else is changed.
 # Prints TEE_RESULT=ok|<reason>. Details of the installer run: /data/adb/omk_control/tee_setup.log
 ADB="${OMK_TEST_ADB:-/data/adb}"
-TMPD="${OMK_TEST_TMP:-/data/local/tmp}"
 HOME_DIR="$ADB/omk_control"
+TMPD="${OMK_TEST_TMP:-$HOME_DIR/tmp}"
+D="${0%/*}"; [ "$D" = "$0" ] && D=.
+safe_id() { case "$1" in ''|.|..|-*|*[!A-Za-z0-9._-]*) return 1 ;; esac; return 0; }
 # $2 may be several lines (a script's answer): they are joined here, and only while the debug log is on
-dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$HOME_DIR/debug.log"; return 0; }
+dlog() {
+  [ -f "$HOME_DIR/debug_log" ] || return 0
+  printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$HOME_DIR/debug.log"
+  _sz=$(wc -c < "$HOME_DIR/debug.log" 2>/dev/null | tr -d ' ')
+  case "$_sz" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.tmp" && mv -f "$HOME_DIR/debug.log.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.tmp"; }
+  return 0
+}
 MODS="$ADB/modules"
 LINKSH="$MODS/omk_control/link.sh"
 LOG="$HOME_DIR/tee_setup.log"
@@ -124,7 +133,8 @@ scan() {
   for d in "$MODS"/*/; do
     d="${d%/}"; [ -f "$d/module.prop" ] || continue
     [ -f "$d/remove" ] && continue
-    propv id "$d/module.prop"; id=$PV; [ -n "$id" ] || id="${d##*/}"
+    id="${d##*/}"
+    safe_id "$id" || continue
     propv name "$d/module.prop"; name=$PV
     en=1; [ -f "$d/disable" ] && en=0
     if ! famv "$d" "$id" "$name"; then
@@ -147,8 +157,9 @@ disable_ids() {
   [ -n "$ids" ] || ids=$(printf '%s\n' "$found" | sed -n 's/^TEE_OTHER=\([^|]*\)|[^|]*|[^|]*|1$/\1/p')
   n=0; ta=0
   for id in $ids; do
+    safe_id "$id" || continue
     # only what scan found; the id is never used as a path outside the modules directory
-    printf '%s\n' "$found" | grep -q -e "^TEE_OTHER=$id|" -e "^TEE_KB=$id|" || continue
+    printf '%s\n' "$found" | grep -qF -e "TEE_OTHER=$id|" -e "TEE_KB=$id|" || continue
     [ -d "$MODS/$id" ] || continue
     : > "$MODS/$id/disable" && n=$((n + 1))
     is_tricky "$(family "$MODS/$id" "$id" "$(prop name "$MODS/$id/module.prop")")" && ta=1
@@ -169,7 +180,7 @@ manager() {
 # (bin/dl.jar, source in tools/dl): it runs with Android's app_process and uses the phone's own HTTPS stack and
 # certificates. Then curl, then the busybox of the root manager (KernelSU, APatch, Magisk) and a wget on the PATH.
 # On failure DL_ERR says what each one answered.
-DL_JAR="${DL_JAR:-${0%/*}/bin/dl.jar}"
+DL_JAR="${DL_JAR:-$D/bin/dl.jar}"
 DL_APP="${DL_APP:-/system/bin/app_process}"
 dl_tools() {
   [ -f "$DL_JAR" ] && [ -x "$DL_APP" ] && echo dex
@@ -185,18 +196,18 @@ dl_get() {  # url out [accept]: 0 when the file arrived and is not empty
     rm -f "$2"
     [ -n "$DL_LOG" ] && echo "  trying ${_t##*/}..." >> "$DL_LOG"
     case "$_t" in
-      dex)  _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1)
+      dex)  _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1); _rc=$?
             # A name lookup can fail once (network just woke up or switched): wait 2 s and try once more.
-            if [ ! -s "$2" ] && printf '%s' "$_e" | grep -q 'UnknownHostException'; then
+            if { [ "$_rc" -ne 0 ] || [ ! -s "$2" ]; } && printf '%s' "$_e" | grep -q 'UnknownHostException'; then
               [ -n "$DL_LOG" ] && echo "  dex: name lookup failed, trying again in 2 s..." >> "$DL_LOG"
               sleep 2; rm -f "$2"
-              _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1)
+              _e=$(CLASSPATH="$DL_JAR" "$DL_APP" /system/bin najip.dl.Main "$1" "$2" "${3:-*/*}" 2>&1); _rc=$?
             fi ;;
-      curl) _e=$(curl -fsSL --connect-timeout 15 --max-time 180 ${3:+-H "Accept: $3"} -o "$2" "$1" 2>&1) ;;
-      wget) _e=$(wget -q -T 30 -O "$2" "$1" 2>&1) ;;
-      *)    _e=$("$_t" wget -q -T 30 -O "$2" "$1" 2>&1) ;;
+      curl) _e=$(curl -fsSL --proto =https --proto-redir =https --connect-timeout 15 --max-time 180 ${3:+-H "Accept: $3"} -o "$2" -- "$1" 2>&1); _rc=$? ;;
+      wget) _e=$(wget -q -T 30 -O "$2" -- "$1" 2>&1); _rc=$? ;;
+      *)    _e=$("$_t" wget -q -T 30 -O "$2" -- "$1" 2>&1); _rc=$? ;;
     esac
-    [ -s "$2" ] && { [ -n "$DL_LOG" ] && echo "  ${_t##*/}: ok" >> "$DL_LOG"; return 0; }
+    [ "$_rc" -eq 0 ] && [ -s "$2" ] && { [ -n "$DL_LOG" ] && echo "  ${_t##*/}: ok" >> "$DL_LOG"; return 0; }
     DL_ERR="$DL_ERR${DL_ERR:+; }${_t##*/}: $(printf '%s' "$_e" | grep -v '^DL_OK' | tail -n 1 | cut -c1-80)"
     [ -n "$DL_LOG" ] && echo "  ${_t##*/} failed: $(printf '%s' "$_e" | grep -v '^DL_OK' | tail -n 1 | cut -c1-120)" >> "$DL_LOG"
   done
@@ -231,8 +242,17 @@ from_releases_api() {
   url=$(printf '%s\n' "$_urls" | grep -i -- '-release-' | head -n 1); [ -n "$url" ] || url=$(printf '%s\n' "$_urls" | head -n 1)
 }
 
+sha_of() {
+  for _s in sha256sum /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do
+    case "$_s" in sha256sum) command -v sha256sum >/dev/null 2>&1 || continue; _h=$(sha256sum "$1" 2>/dev/null) ;;
+      *) [ -x "$_s" ] || continue; _h=$("$_s" sha256sum "$1" 2>/dev/null) ;; esac
+    _h=${_h%% *}; [ ${#_h} -eq 64 ] && { echo "$_h"; return 0; }
+  done
+  return 1
+}
+
 fetch() {
-  rm -f "$ZIP"; mkdir -p "$TMPD"
+  rm -f "$ZIP" "$ZIP.sha256"; mkdir -p "$HOME_DIR" "$TMPD" && chmod 700 "$HOME_DIR" "$TMPD" 2>/dev/null
   url=""; tag=""
   if [ -n "$OMK_TEST_API_FILE" ]; then
     from_releases_api "$(cat "$OMK_TEST_API_FILE" 2>/dev/null)"
@@ -242,32 +262,43 @@ fetch() {
     [ -n "$(dl_tools)" ] || { echo "TEE_RESULT=nodownloader"; return 1; }
     # 1) the module's own update.json first: the same pointer the manager and the WebUI's "check updates" read.
     if [ -n "$UPDATE_JSON" ]; then
-      j="$TMPD/omk_update.json"; rm -f "$j"
+      j="$TMPD/omk_update.$$.json"; rm -f "$j"
       if dl_get "$UPDATE_JSON" "$j" application/json; then from_update_json "$(cat "$j" 2>/dev/null)"; fi
       rm -f "$j"
     fi
     # 2) fall back to the releases API only when update.json could not be read or carried no zipUrl.
     if [ -z "$url" ]; then
-      t="$TMPD/omk_release.json"; rm -f "$t"; dl_get "$API" "$t" application/vnd.github+json; rel=$(cat "$t" 2>/dev/null); rm -f "$t"
+      t="$TMPD/omk_release.$$.json"; rm -f "$t"; dl_get "$API" "$t" application/vnd.github+json; rel=$(cat "$t" 2>/dev/null); rm -f "$t"
       [ -n "$rel" ] || { [ -n "$DL_ERR" ] && echo "TEE_DETAIL=$DL_ERR"; echo "TEE_RESULT=noapi"; return 1; }
       from_releases_api "$rel"
     fi
   fi
   [ -n "$url" ] || { echo "TEE_RESULT=noasset"; return 1; }
-  case "$url" in "$BASE"*) ;; *) echo "TEE_RESULT=badurl"; return 1 ;; esac
+  case "$url" in "$BASE"*/*.zip) ;; *) echo "TEE_RESULT=badurl"; return 1 ;; esac
   case "$url" in *[!A-Za-z0-9._/:+%-]*) echo "TEE_RESULT=badurl"; return 1 ;; esac
+  _url_l=$(printf '%s' "${url#https://}" | tr 'A-Z' 'a-z')
+  case "$_url_l" in *//*|*../*|*/..|..|*/./*|*/.|*%2e*|*%2f*) echo "TEE_RESULT=badurl"; return 1 ;; esac
   if [ -n "$OMK_TEST_DL" ]; then cp -f "$OMK_TEST_DL" "$ZIP"; else download "$url" "$ZIP"; fi
   [ -s "$ZIP" ] || { rm -f "$ZIP"; [ -n "$DL_ERR" ] && echo "TEE_DETAIL=$DL_ERR"; echo "TEE_RESULT=nodownload"; return 1; }
   is_original "$ZIP" || { rm -f "$ZIP"; echo "TEE_RESULT=badzip"; return 1; }
+  _got=$(sha_of "$ZIP" 2>/dev/null)
+  [ -n "$_got" ] && ( umask 077; printf '%s\n' "$_got" > "$ZIP.sha256" )
   echo "TEE_TAG=$tag"; echo "TEE_URL=$url"; echo "TEE_RESULT=ok"
 }
 
 install_zip() {
-  is_original "$ZIP" || { echo "TEE_RESULT=badzip"; return 1; }
+  if [ -f "$ZIP.sha256" ]; then
+    _exp=$(head -n 1 "$ZIP.sha256" 2>/dev/null)
+    _got=$(sha_of "$ZIP" 2>/dev/null)
+    if [ -n "$_exp" ] && [ -n "$_got" ] && [ "$_got" != "$_exp" ]; then
+      rm -f "$ZIP" "$ZIP.sha256"; echo "TEE_RESULT=badzip"; return 1
+    fi
+  fi
+  is_original "$ZIP" || { rm -f "$ZIP.sha256"; echo "TEE_RESULT=badzip"; return 1; }
   m=$(manager); [ -n "$m" ] || { echo "TEE_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
   $m "$ZIP" > "$LOG" 2>&1; rc=$?
-  rm -f "$ZIP"
+  rm -f "$ZIP" "$ZIP.sha256"
   if [ $rc -eq 0 ]; then echo "TEE_RESULT=ok"; else echo "TEE_RESULT=failed"; return 1; fi
 }
 

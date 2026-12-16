@@ -44,13 +44,32 @@ _WS=$(printf ' \t\r\v\f')   # what sed's [[:space:]] matches on a line
 # One line out. printf is a separate program in Android's own shell (mksh, the WebUI's shell), started once per call;
 # its print is built in. Every other shell here (busybox ash, dash) has printf built in.
 if [ -n "$KSH_VERSION" ]; then putl() { print -r -- "$1"; }; else putl() { printf '%s\n' "$1"; }; fi
+# Count net '[' minus ']' outside quotes and before '#'. Sets _AD.
+arr_delta() {
+  _AD=0; _q=""; _e=0; _s=$1
+  while [ -n "$_s" ]; do
+    _c=${_s%"${_s#?}"}; _s=${_s#?}
+    if [ -n "$_q" ]; then
+      if [ $_e -eq 1 ]; then _e=0
+      elif [ "$_q" = '"' ] && [ "$_c" = '\' ]; then _e=1
+      elif [ "$_c" = "$_q" ]; then _q=""; fi
+    else
+      case "$_c" in
+        '"'|"'") _q=$_c ;;
+        '#') break ;;
+        '[') _AD=$((_AD + 1)) ;;
+        ']') _AD=$((_AD - 1)) ;;
+      esac
+    fi
+  done
+}
 scan() {
   sec=""; skip=0; in_arr=0; arr_keep=1
   while IFS= read -r line || [ -n "$line" ]; do
     t=${line#"${line%%[!$_WS]*}"}                       # without the blanks in front
-    if [ $in_arr = 1 ]; then
+    if [ $in_arr -gt 0 ]; then
       [ $arr_keep = 1 ] && putl "$line" >&3
-      case "$t" in "]"*) in_arr=0 ;; esac
+      case "$t" in *[\[\]]*) arr_delta "$t"; in_arr=$((in_arr + _AD)); [ $in_arr -lt 0 ] && in_arr=0 ;; esac
       continue
     fi
     case "$t" in
@@ -66,10 +85,9 @@ scan() {
     case "$t" in *=*) key=${key%"${key##*[!$_WS]}"} ;; esac
     key=${key#\"}; key=${key%\"}
     keep=1; allowed "$sec" "$key" || { keep=0; echo "${sec:+$sec.}$key"; }
-    # the value: after the first "=" and its blanks, without a comment
+    # the value: after the first "=" and its blanks
     case "$t" in *=*) v=${t#*=}; v=${v#"${v%%[!$_WS]*}"} ;; *) v=$t ;; esac
-    v=${v%%#*}
-    case "$v" in "["*) case "$v" in *"]"*) ;; *) in_arr=1; arr_keep=$keep ;; esac ;; esac
+    case "$v" in "["*) arr_delta "$v"; if [ $_AD -gt 0 ]; then in_arr=$_AD; arr_keep=$keep; fi ;; esac
     [ $keep = 1 ] && putl "$line" >&3
   done 3> "$2" < "$1"
 }
@@ -88,7 +106,7 @@ restart_all() {
   return 0
 }
 
-TMP="${OMK_TEST_TMP:-$HOME_DIR}/.guard_inj.tmp"
+TMP="${OMK_TEST_TMP:-$HOME_DIR}/.guard_inj.$$.tmp"
 check() {
   st=$(omk_state)
   case "$st" in
@@ -96,9 +114,7 @@ check() {
     fork|unverified) echo "GUARD_STATE=fork"; return 0 ;;
   esac
   [ -r "$INJ" ] || { echo "GUARD_STATE=noconfig"; return 0; }
-  mkdir -p "${TMP%/*}" 2>/dev/null
-  bad=$(scan "$INJ" "$TMP" | tr '\n' ' ' | sed 's/ $//')
-  rm -f "$TMP"
+  bad=$(scan "$INJ" /dev/null | tr '\n' ' ' | sed 's/ $//')
   if [ -n "$bad" ]; then echo "GUARD_STATE=fixable"; else echo "GUARD_STATE=ok"; fi
   echo "GUARD_UNKNOWN=$bad"
   echo "GUARD_LOG=$(last_log_error)"
@@ -115,11 +131,16 @@ fix() {
   mkdir -p "${TMP%/*}" 2>/dev/null
   bad=$(scan "$INJ" "$TMP" | tr '\n' ' ' | sed 's/ $//')
   if [ -z "$bad" ]; then rm -f "$TMP"; echo "GUARD_FIXED="; echo "GUARD_RESULT=ok"; return 0; fi
+  [ -s "$TMP" ] || { rm -f "$TMP"; echo "GUARD_RESULT=failed"; return 1; }
   # the backup is named like the WebUI's, so it shows in Tools > Backups and can be restored there
   mkdir -p "$BK" && chmod 700 "$HOME_DIR" "$BK" 2>/dev/null
-  cp "$INJ" "$BK/injector.toml.$(date -u +%Y-%m-%dT%H-%M-%S-000Z)" || { rm -f "$TMP"; echo "GUARD_RESULT=nobackup"; return 1; }
+  _bk="$BK/injector.toml.$(date -u +%Y-%m-%dT%H-%M-%S-000Z)"
+  cp "$INJ" "$_bk" || { rm -f "$TMP"; echo "GUARD_RESULT=nobackup"; return 1; }
   # into the existing file: its owner, mode and SELinux label stay as OMK needs them
-  cat "$TMP" > "$INJ" || { rm -f "$TMP"; echo "GUARD_RESULT=failed"; return 1; }
+  if ! cat "$TMP" > "$INJ"; then
+    cat "$_bk" > "$INJ" 2>/dev/null
+    rm -f "$TMP"; echo "GUARD_RESULT=failed"; return 1
+  fi
   rm -f "$TMP"
   restart_all
   echo "GUARD_FIXED=$bad"
@@ -135,7 +156,7 @@ case "$1" in
     if [ -n "$f" ]; then
       mkdir -p "$HOME_DIR"
       echo "$(date '+%Y-%m-%d %H:%M:%S') removed from injector.toml (OMK rejects them):$f" >> "$HOME_DIR/guard.log"
-      tail -n 20 "$HOME_DIR/guard.log" > "$HOME_DIR/guard.log.tmp" && mv -f "$HOME_DIR/guard.log.tmp" "$HOME_DIR/guard.log"
+      tail -n 20 "$HOME_DIR/guard.log" > "$HOME_DIR/guard.log.tmp" && mv -f "$HOME_DIR/guard.log.tmp" "$HOME_DIR/guard.log" || rm -f "$HOME_DIR/guard.log.tmp"
     fi
     printf '%s\n' "$r" ;;
   scan) [ -f "$2" ] && [ -n "$3" ] || { echo "usage: omk_guard.sh scan FILE OUT"; exit 2; }; scan "$2" "$3" ;;  # used by the tests

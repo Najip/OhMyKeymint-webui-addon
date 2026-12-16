@@ -29,27 +29,43 @@ host() {
   return 1
 }
 
+safe_id() {
+  case "$1" in ''|.|..|-*|*[!A-Za-z0-9._-]*) return 1 ;; esac
+  return 0
+}
+
 case "$1" in
   probe)
+    [ $# -ge 3 ] || { echo "usage: crosswebui.sh probe VERID NOTEFILE ID... | open ID NAME"; exit 2; }
     verid=$2; note=$3; shift 3
     # First: is there a WebUI to open at all? Only then ask Android which app is in front. That question (dumpsys) is
     # the slow part of this probe, and without something to open its answer is not used. Same lines as before.
-    M="$ADB/modules/$verid"; there=""; ver=""; open=""
-    if [ -f "$M/module.prop" ] && [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ]; then
-      there=1
-      ver=$(sed -n 's/^version=//p' "$M/module.prop" | head -n 1 | tr -d '\r')
-      for id in "$@"; do
-        if [ -f "$ADB/modules/$id/webroot/index.html" ] && [ ! -e "$ADB/modules/$id/disable" ]; then open=$id; break; fi
-      done
+    there=""; ver=""; open=""
+    if safe_id "$verid"; then
+      M="$ADB/modules/$verid"
+      if [ -f "$M/module.prop" ] && [ ! -e "$M/disable" ] && [ ! -e "$M/remove" ]; then
+        there=1
+        ver=$(sed -n 's/^version=//p' "$M/module.prop" | head -n 1 | tr -d '\r')
+        for id in "$@"; do
+          safe_id "$id" || continue
+          if [ -f "$ADB/modules/$id/webroot/index.html" ] && [ ! -e "$ADB/modules/$id/disable" ]; then open=$id; break; fi
+        done
+      fi
     fi
     if [ -n "$open" ]; then echo "HOST=$(host)"; else echo "HOST="; fi
     [ -n "$there" ] && echo "VER=$ver"
     [ -n "$open" ] && echo "OPEN=$open"
-    echo "NOTE=$(head -n 1 "$note" 2>/dev/null | tr -d '\r')"
+    _nt=""
+    case "$note" in
+      "$ADB"/*)
+        case "$note" in */../*|*/..|../*) ;; *) [ -f "$note" ] && [ ! -L "$note" ] && _nt=$(head -n 1 "$note" 2>/dev/null | tr -d '\r') ;; esac ;;
+    esac
+    echo "NOTE=$_nt"
     ;;
   open)
     id=$2; name=$3
-    case "$id" in ''|*[!A-Za-z0-9._-]*) echo "FAILED bad id"; exit 1 ;; esac
+    safe_id "$id" || { echo "FAILED bad id"; exit 1; }
+    case "$name" in -*) echo "FAILED bad name"; exit 1 ;; esac
     c=$(host) || { echo "FAILED no WebUI app in front"; exit 1; }
     [ -f "$ADB/modules/$id/webroot/index.html" ] || { echo "FAILED $id has no WebUI"; exit 1; }
     out=$(am start --user current -n "$c" -d "ksu://webui?id=$id" --es id "$id" --es name "$name" \

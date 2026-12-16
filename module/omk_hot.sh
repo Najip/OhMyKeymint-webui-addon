@@ -2,7 +2,7 @@
 # Run by KernelSU right after a hot install (the module went live with no reboot).
 # ksud has already swapped the new files into place; restart what needs them, do any
 # deferred keystore-engine swap, then refresh the module card.
-MODDIR=${0%/*}
+MODDIR=${0%/*}; [ "$MODDIR" = "$0" ] && MODDIR=.
 HOME_DIR=/data/adb/omk_control
 # (Re)start the new-app monitor so the fresh version runs without a reboot.
 [ -f "$MODDIR/autotarget.sh" ] && sh "$MODDIR/autotarget.sh" restart >/dev/null 2>&1

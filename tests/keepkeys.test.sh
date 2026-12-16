@@ -227,7 +227,7 @@ reset; config true; cp "$C" "$T/before"; sh "$K" arm >/dev/null; mkdir -p "$T/bi
 # a stand-in for cat that looks at the config at the moment the new text is about to be written
 cat > "$T/bin/cat" <<FAKE
 #!/bin/sh
-case "\$1" in */.keepkeys.tmp)
+case "\$1" in */.keepkeys.*.tmp|*/.keepkeys.tmp)
   if [ ! -f "$T/seen" ]; then
     : > "$T/seen"; [ -s "$C" ] || : > "$T/was_empty"
     [ -f "$T/break_it" ] && exit 1

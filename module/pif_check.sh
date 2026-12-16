@@ -205,7 +205,8 @@ mprop_name() { mnamev "$1" || return 1; [ -n "$MN" ] && printf '%s\n' "$MN"; ret
 ZY_KNOWN="rezygisk zygisksu brezygisk BreZygisk neozygisk nyazygisk yukizygisk nextzygisk NextZygisk"
 zy_label() { case "$1" in rezygisk) echo ReZygisk ;; zygisksu) echo "Zygisk Next" ;; brezygisk|BreZygisk) echo BreZygisk ;; neozygisk) echo NeoZygisk ;; nyazygisk) echo NyaZygisk ;; yukizygisk) echo YukiZygisk ;; *) echo NextZygisk ;; esac; }
 detect_zygisk_backend() {
-  KSUD="$ADB/ksud"; KSUDIR="$ADB/ksu"
+  KSUD=""; KSUDIR="$ADB/ksu"
+  for _k in "$ADB/ksud" "$KSUDIR/bin/ksud"; do [ -x "$_k" ] && { KSUD="$_k"; break; }; done
   # 1. Built-in NyaZygisk in SukiSU Nova
   if [ -x "$KSUD" ] && [ ! -f "$KSUDIR/zygisk.json" ] && [ ! -f "$KSUDIR/bin/folkzygisk" ]; then
     zs=$("$KSUD" zygisk status 2>/dev/null)
@@ -291,17 +292,26 @@ echo "PIF_PICK=$PICKED"
 # such file can linger (a bundled default, or an old custom.pif a later fetch has replaced), so the newest one wins: that
 # is the config a fetch or apply last wrote, and a stale leftover with an older date loses. A "no"/empty/encoded value
 # matches nothing, so the preset simply stays hidden.
-pp=""; pp_src=""; pp_list=""
-for _d in "$MODS/$PID" "$UPD/$PID" "$ADB"; do
-  for _f in "$_d/custom.pif" "$_d/pif.json" "$_d/pif.prop" "$_d/pif.custom"; do
-    [ -f "$_f" ] && pp_list="$pp_list $_f"
+pp=""; pp_src=""
+set --
+if [ -n "$PID" ] && [ "$en" = 1 ]; then
+  for _d in "$MODS/$PID" "$UPD/$PID"; do
+    for _f in "$_d/custom.pif.prop" "$_d/custom.pif.json" "$_d/custom.pif" "$_d/pif.json" "$_d/pif.prop" "$_d/pif.custom"; do
+      [ -f "$_f" ] && set -- "$@" "$_f"
+    done
   done
+fi
+for _f in "$ADB/custom.pif.prop" "$ADB/custom.pif.json" "$ADB/custom.pif" "$ADB/pif.json" "$ADB/pif.prop" "$ADB/pif.custom"; do
+  [ -f "$_f" ] && set -- "$@" "$_f"
 done
-if [ -n "$pp_list" ]; then
-  for _f in $(ls -t $pp_list 2>/dev/null); do
+if [ $# -gt 0 ]; then
+  _nl=$(printf '\n_'); _nl=${_nl%_}
+  _oifs=$IFS; IFS=$_nl
+  for _f in $(ls -t -- "$@" 2>/dev/null); do
     _v=$(sed -n 's/.*[Ss][Ee][Cc][Uu][Rr][Ii][Tt][Yy]_[Pp][Aa][Tt][Cc][Hh][^0-9]*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' "$_f" 2>/dev/null | head -n 1)
     case "$_v" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) pp="$_v"; pp_src="$_f"; break ;; esac
   done
+  IFS=$_oifs
 fi
 echo "PIF_PATCH=$pp"
 # Which file that date came from, so a wrong/stale patch is easy to trace in the debug log. A path only, never contents.
