@@ -54,6 +54,15 @@ b = [
 [intercept]
 grant = true
 `,
+  inline_close: `version = 1
+scoop = [
+  "com.example.a", # ] not a close
+  "com.example.b"]
+
+[main]
+enabled = true
+attestation_generation_delay_ms = 0
+`,
 };
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'inj-'));
 for (const [name, text] of Object.entries(cases)) {
@@ -64,6 +73,7 @@ for (const [name, text] of Object.entries(cases)) {
   const js = injUnknown(text).sort();
   assert.deepStrictEqual(js, sh, name + ': app.js and omk_guard.sh disagree');
   if (name === 'clean') assert.deepStrictEqual(js, [], 'clean file flagged');
+  else if (name === 'inline_close') assert.deepStrictEqual(js, ['main.attestation_generation_delay_ms']);
   else assert.deepStrictEqual(js, ['[fork_only]', 'extra_top', 'filter.spoof_mode', 'main.attestation_generation_delay_ms'].sort());
 }
 fs.rmSync(tmp, { recursive: true, force: true });

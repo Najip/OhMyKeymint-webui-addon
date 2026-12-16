@@ -81,7 +81,7 @@ disabled=0
 
 running=0
 line1 "$ADB/omk/keymint-daemon.pid"; pid=$L1
-[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && running=1
+case "$pid" in ''|0|*[!0-9]*) ;; *) kill -0 "$pid" 2>/dev/null && running=1 ;; esac
 
 CFGDIR="${OMK_TEST_CFG:-/data/misc/keystore/omk}"
 config=0

@@ -36,6 +36,10 @@ check "not a WebUI app: no host" "$(sh $C probe rkp_mfr_auto "$T/adb/rkp.note" r
 check "not a WebUI app: open refused" "$(sh $C open rkp_mfr_auto RKP)" "FAILED no WebUI"
 echo "  mCurrentFocus=Window{1a2b u0 me.weishu.kernelsu/.ui.webui.WebUIActivity}" > "$T/focus"
 check "bad id refused" "$(sh $C open 'a;b' RKP)" "FAILED bad id"
+check "dot-dot id refused" "$(sh $C open '..' RKP)" "FAILED bad id"
+check "leading dash name refused" "$(sh $C open rkp_mfr_auto '-flag')" "FAILED bad name"
+echo "secret" > "$T/outside.note"
+nocheck "note outside adb is not read" "$(sh $C probe rkp_mfr_auto "$T/outside.note" rkp_mfr_auto)" "secret"
 : > "$T/adb/modules/rkp_mfr_auto/disable"; nocheck "disabled: nothing to open" "$(sh $C probe rkp_mfr_auto "$T/adb/rkp.note" rkp_mfr_auto)" "OPEN="; rm "$T/adb/modules/rkp_mfr_auto/disable"
 # the addon while linked to the OMK card: its own folder has webui/, the OMK card has the webroot
 mkdir -p "$T/adb/modules/omk_control/webui" "$T/adb/modules/oh_my_keymint/webroot"; printf 'version=v0.2.0\n' > "$T/adb/modules/omk_control/module.prop"; : > "$T/adb/modules/oh_my_keymint/webroot/index.html"

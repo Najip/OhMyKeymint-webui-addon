@@ -22,36 +22,55 @@
       }
       return v.slice(0, i + 1);
     }
+    if (v[0] === "'") {
+      const i = v.indexOf("'", 1);
+      return i >= 0 ? v.slice(0, i + 1) : v;
+    }
     const h = v.indexOf('#');
     return (h >= 0 ? v.slice(0, h) : v).trim();
   }
 
+  function unescBasic(s) {
+    return s.replace(/\\(?:(["\\bfnrt])|u([0-9a-fA-F]{4}))/g, (_, c, u) => {
+      if (u) return String.fromCharCode(parseInt(u, 16));
+      return c === 'n' ? '\n' : c === 'r' ? '\r' : c === 't' ? '\t' : c === 'b' ? '\b' : c === 'f' ? '\f' : c;
+    });
+  }
+
   function unquote(v) {
-    if (v.length >= 2 && v[0] === '"' && v[v.length - 1] === '"') {
-      return v.slice(1, -1).replace(/\\(["\\])/g, '$1');
-    }
+    if (v.length >= 2 && v[0] === '"' && v[v.length - 1] === '"') return unescBasic(v.slice(1, -1));
+    if (v.length >= 2 && v[0] === "'" && v[v.length - 1] === "'") return v.slice(1, -1);
     return v;
   }
 
   function quote(s) {
-    return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+    return '"' + String(s).replace(/[\\"\x00-\x1f\x7f]/g, (c) => {
+      if (c === '\\') return '\\\\';
+      if (c === '"') return '\\"';
+      if (c === '\n') return '\\n';
+      if (c === '\r') return '\\r';
+      if (c === '\t') return '\\t';
+      if (c === '\b') return '\\b';
+      if (c === '\f') return '\\f';
+      return '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0');
+    }) + '"';
   }
 
   // Scan an array value that may span lines, ignoring comments.
   function scanArray(lines, li, ci) {
-    let depth = 0, inStr = false, out = '';
+    let depth = 0, inStr = '', out = '';
     while (li < lines.length) {
       const L = lines[li];
       for (; ci < L.length; ci++) {
         const c = L[ci];
         if (inStr) {
           out += c;
-          if (c === '\\') { ci++; out += L[ci] || ''; }
-          else if (c === '"') inStr = false;
+          if (inStr === '"' && c === '\\') { ci++; out += L[ci] || ''; }
+          else if (c === inStr) inStr = '';
           continue;
         }
         if (c === '#') break;
-        if (c === '"') { inStr = true; out += c; continue; }
+        if (c === '"' || c === "'") { inStr = c; out += c; continue; }
         if (c === '[') depth++;
         if (c === ']') depth--;
         out += c;
@@ -102,9 +121,9 @@
     const r = getRaw(text, section, key);
     if (r === null) return null;
     const out = [];
-    const re = /"((?:[^"\\]|\\.)*)"/g;
+    const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'/g;
     let m;
-    while ((m = re.exec(r))) out.push(m[1].replace(/\\(["\\])/g, '$1'));
+    while ((m = re.exec(r))) out.push(m[1] !== undefined ? unescBasic(m[1]) : m[2]);
     return out;
   }
 

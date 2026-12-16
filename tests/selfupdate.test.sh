@@ -242,5 +242,13 @@ chk "omk live: restart not taken -> reboot" 'printf "%s\n" "$O" | grep -qx "UPD_
 rm -f "$OS/restart.all"; kill "$DPID" 2>/dev/null; wait "$DPID" 2>/dev/null
 O=$(OMK_TEST_MANAGER="$T/bin/mgrstage" OMK_RESTART_WAIT=1 R omk-install "$T/omk2.zip")
 chk "omk live: OMK not running -> reboot" 'printf "%s\n" "$O" | grep -qx "UPD_WHY=stopped"'
+# Security hardening regressions
+chk "url traversal with .. refused" '[ "$(val "$(R fetch https://github.com/Najip/OhMyKeymint-webui-addon/releases/download/../../other/repo/a.zip)")" = badurl ]'
+chk "pif-revert refuses .. id" '[ "$(val "$(R pif-revert ..)")" = failed ]'
+mkdir -p "$T/adb/omk_control/prev/other/mod"; echo "PREV_ID=leak" > "$T/adb/omk_control/prev/other/info"; : > "$T/adb/omk_control/prev/other/mod/module.prop"
+chk "prev refuses traversal/unknown kind" '[ -z "$(R prev ../prev/other)" ] && [ -z "$(R prev other)" ]'
+FAKE_ZIP="$T/good.zip" PATH="$T/bin:$PATH" R fetch "$GOOD" >/dev/null
+printf 'tampered' >> "$T/tmp/omk_control_update.zip"
+chk "install refuses zip modified after fetch" '[ "$(val "$(R install)")" = badhash ] && [ ! -f "$T/tmp/omk_control_update.zip" ]'
 rm -rf "$T"
 exit $fail

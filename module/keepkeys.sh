@@ -39,7 +39,7 @@ HOME_DIR="$ADB/omk_control"
 BK="$HOME_DIR/backup"
 FLAG="$HOME_DIR/${KK_FLAG:-keepkeys_pending}"
 DONE="$HOME_DIR/keepkeys_done"
-TMP="${OMK_TEST_TMP:-$HOME_DIR}/.keepkeys.tmp"
+TMP="${OMK_TEST_TMP:-$HOME_DIR}/.keepkeys.$$.tmp"
 # KK_KEY: the same switch for one other true/false setting of [main] (customize.sh uses it to take back the option of a
 # feature that went out by mistake); KK_FLAG keeps that apart from this script's own flag.
 KEY=${KK_KEY:-retire_stale_keybox_bound_keys}
@@ -88,7 +88,7 @@ state() { [ -r "$CFG" ] || { echo noconfig; return 0; }; walk "$CFG"; echo "$KK_
 logline() {
   mkdir -p "$HOME_DIR" 2>/dev/null
   echo "$(date '+%Y-%m-%d %H:%M:%S') $1" >> "$HOME_DIR/guard.log"
-  tail -n 20 "$HOME_DIR/guard.log" > "$HOME_DIR/guard.log.tmp" 2>/dev/null && mv -f "$HOME_DIR/guard.log.tmp" "$HOME_DIR/guard.log"
+  tail -n 20 "$HOME_DIR/guard.log" > "$HOME_DIR/guard.log.$$.tmp" 2>/dev/null && mv -f "$HOME_DIR/guard.log.$$.tmp" "$HOME_DIR/guard.log" || rm -f "$HOME_DIR/guard.log.$$.tmp"
 }
 
 apply() {
@@ -101,18 +101,22 @@ apply() {
   esac
   mkdir -p "${TMP%/*}" "$BK" 2>/dev/null; chmod 700 "$HOME_DIR" "$BK" 2>/dev/null
   # the copy holds OMK's secrets for a moment: readable by root only, in a folder only root can enter
+  trap 'rm -f "$TMP" "$TMP.a" "$TMP.b"; exit 130' INT TERM HUP
   ( umask 077; : > "$TMP" ) 2>/dev/null
   walk "$CFG" "$TMP"
   # the copy must be the same file with that one word changed, or nothing is written
   walk "$TMP"
-  if [ "$KK_STATE" != off ] || [ ! -s "$TMP" ] ||
-     [ "$(grep -v "$KEY" "$CFG" 2>/dev/null)" != "$(grep -v "$KEY" "$TMP" 2>/dev/null)" ] ||
-     [ "$(grep -c "$KEY" "$CFG" 2>/dev/null)" != "$(grep -c "$KEY" "$TMP" 2>/dev/null)" ]; then
-    rm -f "$TMP"; echo "KEEP_RESULT=failed"; return 1
+  _ca="$TMP.a"; _cb="$TMP.b"
+  ( umask 077; grep -v -- "$KEY" "$CFG" > "$_ca" 2>/dev/null; grep -v -- "$KEY" "$TMP" > "$_cb" 2>/dev/null )
+  _same=0; cmp -s "$_ca" "$_cb" && _same=1
+  rm -f "$_ca" "$_cb"
+  if [ "$KK_STATE" != off ] || [ ! -s "$TMP" ] || [ "$_same" != 1 ] ||
+     [ "$(grep -c -- "$KEY" "$CFG" 2>/dev/null)" != "$(grep -c -- "$KEY" "$TMP" 2>/dev/null)" ]; then
+    rm -f "$TMP"; trap - INT TERM HUP; echo "KEEP_RESULT=failed"; return 1
   fi
   # the backup is named like the WebUI's, so it shows in Tools > Backups and can be restored there
   _bk="$BK/config.toml.$(date -u +%Y-%m-%dT%H-%M-%S-000Z)"
-  cp "$CFG" "$_bk" 2>/dev/null && [ -s "$_bk" ] || { rm -f "$TMP" "$_bk"; echo "KEEP_RESULT=failed"; return 1; }
+  cp "$CFG" "$_bk" 2>/dev/null && [ -s "$_bk" ] || { rm -f "$TMP" "$_bk"; trap - INT TERM HUP; echo "KEEP_RESULT=failed"; return 1; }
   chmod 600 "$_bk" 2>/dev/null
   # Into the existing file, so its owner, mode and SELinux label stay as OMK needs them, and written over the old
   # text without emptying the file first ("1<>" opens it as it is; the new text is longer, so nothing old is left
@@ -120,11 +124,12 @@ apply() {
   # an empty one, which it would take for a first start and fill with new secrets.
   cat "$TMP" 1<> "$CFG" 2>/dev/null
   walk "$CFG"
-  if [ "$KK_STATE" != off ] || [ "$(cat "$CFG" 2>/dev/null)" != "$(cat "$TMP" 2>/dev/null)" ]; then
+  if [ "$KK_STATE" != off ] || ! cmp -s "$CFG" "$TMP"; then
     cat "$_bk" > "$CFG" 2>/dev/null     # put the file back exactly as it was
-    rm -f "$TMP"; echo "KEEP_RESULT=failed"; return 1
+    rm -f "$TMP"; trap - INT TERM HUP; echo "KEEP_RESULT=failed"; return 1
   fi
   rm -f "$TMP" "$FLAG"
+  trap - INT TERM HUP
   logline "switched $KEY off in config.toml (${1:-apply})"
   echo "KEEP_RESULT=switched"
 }
@@ -133,9 +138,16 @@ apply() {
 # config, so another seed means another install. The seed line goes straight from the file into the hash program:
 # it is never put in a variable, on a command line or in a file. Only 16 characters of the hash are kept.
 #   none    this config has no such line (yet)      nohash  no hash program here: every config counts as the same
+hash_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum 2>/dev/null && return 0; fi
+  for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do
+    [ -x "$_b" ] && "$_b" sha256sum 2>/dev/null && return 0
+  done
+  md5sum 2>/dev/null
+}
 fp() {
   _h=$(sed -n '/^[[:space:]]*\[crypto\]/,/^[[:space:]]*\[/{/^[[:space:]]*root_kek_seed[[:space:]]*=/p;}' "$CFG" 2>/dev/null |
-       { sha256sum 2>/dev/null || md5sum 2>/dev/null; } | cut -c1-16)
+       hash_stdin | cut -c1-16)
   case "$_h" in
     "") echo nohash ;;
     e3b0c44298fc1c14|d41d8cd98f00b204) echo none ;;     # the hash of nothing at all
@@ -145,7 +157,7 @@ fp() {
 done_for_this() { [ -f "$DONE" ] && [ "$(sed -n 's/^fp=//p' "$DONE" 2>/dev/null | head -n 1)" = "$(fp)" ]; }
 mark() {  # addon|user
   mkdir -p "$HOME_DIR" 2>/dev/null
-  { echo "fp=$(fp)"; echo "by=$1"; } > "$DONE.tmp" 2>/dev/null && mv -f "$DONE.tmp" "$DONE" 2>/dev/null
+  { echo "fp=$(fp)"; echo "by=$1"; } > "$DONE.$$.tmp" 2>/dev/null && mv -f "$DONE.$$.tmp" "$DONE" 2>/dev/null || rm -f "$DONE.$$.tmp"
 }
 
 first() {

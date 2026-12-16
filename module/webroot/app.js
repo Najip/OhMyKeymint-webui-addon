@@ -95,11 +95,11 @@
         return;
       }
       const cb = 'cb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-      window[cb] = (errno, stdout, stderr) => {
-        delete window[cb];
-        resolve({ ok: Number(errno) === 0, code: Number(errno), out: stdout || '', err: stderr || '' });
-      };
-      try { ksu.exec(cmd, '{}', cb); } catch (e) { delete window[cb]; resolve({ ok: false, out: '', err: String(e) }); }
+      let settled = false;
+      const done = (res) => { if (settled) return; settled = true; clearTimeout(tm); delete window[cb]; resolve(res); };
+      const tm = setTimeout(() => done({ ok: false, code: -1, out: '', err: 'timeout' }), 180000);
+      window[cb] = (errno, stdout, stderr) => done({ ok: Number(errno) === 0, code: Number(errno), out: stdout || '', err: stderr || '' });
+      try { ksu.exec(cmd, '{}', cb); } catch (e) { done({ ok: false, out: '', err: String(e) }); }
     });
   }
 
@@ -138,7 +138,9 @@
       const m = o.match(/^RC=(\d+)/m);
       if (!m && !/^GONE/m.test(o) && ++blind < 20) continue;
       const rc = m ? parseInt(m[1], 10) : 1;
-      const res = await sh('B=' + q(base) + '; cat "$B.out" 2>/dev/null; echo "@@BGERR@@"; cat "$B.err" 2>/dev/null; rm -f "$B.out" "$B.err" "$B.rc" "$B.pid"');
+      const done = !!m || /^GONE/m.test(o);
+      const clean = done ? '; rm -f "$B.out" "$B.err" "$B.rc" "$B.pid"' : '; kill -0 "$(cat "$B.pid" 2>/dev/null)" 2>/dev/null || rm -f "$B.out" "$B.err" "$B.rc" "$B.pid"';
+      const res = await sh('B=' + q(base) + '; cat "$B.out" 2>/dev/null; echo "@@BGERR@@"; cat "$B.err" 2>/dev/null' + clean);
       // the manager trims the last newline of an answer: with nothing after the marker (no error text) there is none
       const parts = String(res.out || '').split(/@@BGERR@@\n?/);
       return { ok: !!m && rc === 0, out: parts[0] || '', err: (parts[1] || '') + (/^GONE/m.test(o) ? ' (stopped)' : '') };
@@ -177,11 +179,12 @@
       try { good = !!(await check()); } catch (e) { good = false; }
     }
     if (good) {
-      noteErr(label + ': reported a failure (' + errOf(r) + ', out: ' + String(r.out || '').trim().slice(0, 120) + ') but the change is in place: counted as saved');
+      noteErr(label + ': reported a failure (' + errOf(r) + ') but the change is in place: counted as saved');
       return { ok: true, code: 0, out: r.out || '', err: '', verified: true };
     }
     return Object.assign({}, r, { err: errOf(r, label) });
   }
+  const tmpTag = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   // true when the file holds exactly this text
   const fileIs = async (path, text) => { const f = await readFile(path); return f.ok && sameText(f.text, text); };
   // A small write (a flag, a settings file): checkCmd is a test that holds when the change is in place.
@@ -191,12 +194,12 @@
   async function writeFile(path, text) {
     // OMK generates its secrets when it first creates these files; never create them from here.
     if ((path === CFG && !state.cfgOk) || (path === INJ && !state.injOk)) return { ok: false, out: '', err: t('err.waitFirstStart') };
-    const base = path.split('/').pop();
+    const base = path.split('/').pop(), tmp = path + '.' + tmpTag() + '.new', bk = BK + '/' + base + '.' + stamp();
     const r = await sh(
-      'mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
-      '[ -f ' + q(path) + ' ] && cp ' + q(path) + ' ' + q(BK + '/' + base + '.' + stamp()) + '; ' +
-      "echo '" + b64(text) + "' | base64 -d > " + q(path + '.new') + ' && ' +
-      'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + pruneCmd(base) + '; (exit $rc)');
+      'T=' + q(tmp) + '; P=' + q(path) + '; B=' + q(bk) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + ' && ' +
+      'if [ -f "$P" ]; then ( umask 077; cp "$P" "$B" ) && chmod 600 "$B"; fi && ' +
+      '( umask 077; echo ' + q(b64(text)) + ' | base64 -d > "$T" ) && [ -s "$T" ] && ' +
+      '{ cat "$T" > "$P" || { [ -s "$B" ] && cat "$B" > "$P" 2>/dev/null; false; }; }; rc=$?; rm -f "$T"' + pruneCmd(base) + '; (exit $rc)');
     return confirmed(r, base, () => fileIs(path, text));
   }
 
@@ -204,14 +207,15 @@
   // for keyboxes. Keeps owner/SELinux label of the old file and backs it up first.
   // sameAs: a file the result must equal (a restored backup); a reported failure then counts only when they differ.
   async function atomicReplace(dest, fillCmd, sameAs) {
-    const name = dest.split('/').pop();
+    const name = dest.split('/').pop(), tmp = dest + '.incoming.' + tmpTag() + '.tmp', ref = dest === KB_SB ? KB_TEE : '';
     const r = await sh(
-      'T=' + q(dest + '.incoming.tmp') + '; D=' + q(dest) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
-      '( ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
-      'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + '; chmod "$(stat -c %a "$D")" "$T"; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
+      'T=' + q(tmp) + '; D=' + q(dest) + '; R=' + q(ref) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + ' && ' +
+      '( umask 077; { ' + fillCmd + '; } > "$T" ) && chmod 600 "$T" && { ' +
+      'if [ -f "$D" ]; then ( umask 077; cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + ' ) && chmod "$(stat -c %a "$D")" "$T" && chown "$(stat -c %u:%g "$D")" "$T" && { chcon --reference="$D" "$T" 2>/dev/null; true; }; ' +
+      'elif [ -n "$R" ] && [ -f "$R" ]; then chmod "$(stat -c %a "$R")" "$T" 2>/dev/null; chown "$(stat -c %u:%g "$R")" "$T" 2>/dev/null; chcon --reference="$R" "$T" 2>/dev/null; true; fi && ' +
       'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"' + pruneCmd(name) + '; (exit $rc)');
     if (!sameAs) return r;
-    return confirmed(r, name, async () => /^@@SAME@@$/m.test((await sh('[ -s ' + q(sameAs) + ' ] && [ "$(sha256sum < ' + q(sameAs) + ')" = "$(sha256sum < ' + q(dest) + ')" ] && echo @@SAME@@')).out || ''));
+    return confirmed(r, name, async () => /^@@SAME@@$/m.test((await sh('[ -s ' + q(sameAs) + ' ] && cmp -s ' + q(sameAs) + ' ' + q(dest) + ' && echo @@SAME@@')).out || ''));
   }
 
   // ---------- tiny DOM helper ----------
@@ -246,8 +250,11 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.className = ''; toastCode = ''; }, ms || (code ? 9000 : 3200));
   }
+  const scrubUrl = (s) => String(s || '').replace(/https?:\/\/[^\s"'<>]+/gi, (u) => {
+    try { const p = new URL(u); return p.protocol + '//' + p.host + '/...'; } catch (e) { return '[url]'; }
+  });
   // every error toast also goes into the saved log (developer options), so a report shows what the user saw
-  const toastErr = (code, msg) => { noteErr(code + ' ' + msg); toast(msg, true, 9000, code); };
+  const toastErr = (code, msg) => { noteErr(code + ' ' + scrubUrl(msg)); toast(msg, true, 9000, code); };
   // ---- Error codes: every failure has one, and each points to its own section of docs/troubleshooting.md.
   const UPD_CODE = { badurl: 'UPD-01', nodownloader: 'UPD-02', nodownload: 'UPD-03', badhash: 'UPD-04', badzip: 'UPD-05', nomanager: 'UPD-06', failed: 'UPD-07', clash: 'UPD-10' };
   const INS_CODE = { badurl: 'INS-01', nodownloader: 'INS-02', noapi: 'INS-03', noasset: 'INS-04', nodownload: 'INS-05', badzip: 'INS-06', nomanager: 'INS-07', failed: 'INS-08' };
@@ -289,9 +296,11 @@
     return b;
   }
 
+  const httpsOk = (u) => /^https:\/\/[^\s"'<>]+$/.test(String(u || ''));
   function openExternal(url) {
-    const u = String(url).replace(/'/g, '%27');
-    return sh("am start -a android.intent.action.VIEW -d '" + u + "' >/dev/null 2>&1 || /system/bin/am start -a android.intent.action.VIEW -d '" + u + "' >/dev/null 2>&1")
+    if (!httpsOk(url)) return Promise.resolve();
+    const u = String(url);
+    return sh('am start -a android.intent.action.VIEW -d ' + q(u) + ' >/dev/null 2>&1 || /system/bin/am start -a android.intent.action.VIEW -d ' + q(u) + ' >/dev/null 2>&1')
       .then((r) => { if (!r.ok) { try { window.open(u, '_blank'); } catch (e) { /* ignore */ } } });
   }
 
@@ -362,7 +371,11 @@
     const ae = document.activeElement;
     const typing = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
     const unsaved = Array.from(document.querySelectorAll('.unsaved')).some((e) => e.textContent);
-    if ((typing || unsaved) && (tries || 0) < 20) { softTimer = setTimeout(() => softRender((tries || 0) + 1), 1500); return; }
+    const overlay = !!document.querySelector('.fp-overlay, .repo-overlay');
+    if (typing || unsaved || overlay) {
+      if ((tries || 0) < 20) softTimer = setTimeout(() => softRender((tries || 0) + 1), 1500);
+      return;
+    }
     render();
   }
 
@@ -382,7 +395,13 @@
     const g = (k) => p[k] || { ok: false, out: '' };
     if (/^KEEP_RESULT=switched$/m.test(g('kk').out || '')) setTimeout(() => toast(t('retire.firstDone'), false, 9000), 800);
     state.telUser = kvOf(g('tel').out);
-    state.prefs = kvOf(g('prefs').out);
+    state.prefs = {};
+    String(g('prefs').out || '').split('\n').forEach((l) => {
+      const k = l.indexOf('=');
+      if (k <= 0) return;
+      const key = l.slice(0, k), val = l.slice(k + 1).replace(/\r/g, '');
+      state.prefs[key] = key === 'datesep' ? val : val.trim();
+    });
     state.expAck = String(g('exp').out || '').trim() === '1';
     state.pifAck = String(g('pifack').out || '').trim() === '1';
     state.omkAck = String(g('omkack').out || '').trim() === '1';
@@ -485,18 +504,33 @@
   };
   function injUnknown(text) {
     const out = [];
+    const delta = (s) => {
+      let d = 0, q = '', e = false;
+      for (let i = 0; i < s.length; i++) {
+        const c = s[i];
+        if (q) {
+          if (e) e = false;
+          else if (q === '"' && c === '\\') e = true;
+          else if (c === q) q = '';
+        } else if (c === '"' || c === "'") q = c;
+        else if (c === '#') break;
+        else if (c === '[') d++;
+        else if (c === ']') d--;
+      }
+      return d;
+    };
     let sec = '', skip = false, depth = 0;
     String(text).replace(/\r/g, '').split('\n').forEach((line) => {
       const l = line.replace(/^\s+/, '');
-      if (depth > 0) { depth += (l.split('[').length - 1) - (l.split(']').length - 1); return; }
+      if (depth > 0) { depth = Math.max(0, depth + delta(l)); return; }
       if (!l || l[0] === '#') return;
       const hd = l.match(/^\[([^\]]*)\]/);
       if (hd) { sec = hd[1].replace(/\s/g, ''); skip = !Object.prototype.hasOwnProperty.call(INJ_ALLOWED, sec) || sec === ''; if (skip) out.push('[' + sec + ']'); return; }
       if (skip) return;
       const key = l.replace(/\s*=.*$/, '').replace(/^"|"$/g, '');
       if (!(INJ_ALLOWED[sec] || []).includes(key)) out.push((sec ? sec + '.' : '') + key);
-      const v = l.replace(/^[^=]*=\s*/, '').replace(/#.*$/, '');
-      if (v.startsWith('[')) depth = (v.split('[').length - 1) - (v.split(']').length - 1);
+      const v = l.replace(/^[^=]*=\s*/, '');
+      if (v.startsWith('[')) depth = Math.max(0, delta(v));
     });
     return out;
   }
@@ -518,6 +552,9 @@
 
   function buildForm(defs, extraFooter) {
     const box = h('div', { class: 'form' });
+    const formDirty = h('span', { class: 'unsaved', style: 'display:none' });
+    box.addEventListener('input', () => { formDirty.textContent = '1'; });
+    box.addEventListener('change', () => { formDirty.textContent = '1'; });
     const ctrls = [];
     let parent = box;
     defs.forEach((d) => {
@@ -575,9 +612,10 @@
         const autoPrev = d.autoProp ? String(state.props[d.autoProp] || '') : '';
         const pifPatch = isIso(state.pifPatch) ? state.pifPatch : '';
         let iso = isIso(initial) ? initial : '';
+        let rawVal = (initial && !isIso(initial) && initial !== 'auto' && initial !== 'latest') ? String(initial) : '';
         let mode = isIso(initial)
           ? (initial === fifth ? 'fifth' : (pifPatch && initial === pifPatch ? 'pif' : 'custom'))
-          : (initial === 'latest' ? 'latest' : 'auto');
+          : (rawVal ? 'custom' : (initial === 'latest' ? 'latest' : 'auto'));
         cueEl = h('small', { class: 'cue' });
         const disp = h('input', { type: 'text', class: 'pick-input date-disp', inputmode: 'numeric', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: fmtDate('2026-01-05') });
         const native = h('input', { type: 'date', class: 'date-native', 'aria-label': t('pick.custom') });
@@ -601,17 +639,18 @@
           if (m === 'pif' && !pifPatch) { toast(t((state.pif && state.pif.mods && state.pif.mods.length) ? 'pick.pifNoneSet' : 'pick.pifMissing')); return; }
           const prevShown = shownFor(mode);
           mode = m;
-          if (m === 'custom') { if (!isIso(iso)) iso = isIso(prevShown) ? prevShown : fifth; disp.value = fmtDate(iso); }
+          if (m !== 'custom') rawVal = '';
+          if (m === 'custom') { if (!isIso(iso) && !rawVal) iso = isIso(prevShown) ? prevShown : fifth; disp.value = isIso(iso) ? fmtDate(iso) : rawVal; }
           sync();
           if (m === 'custom') disp.focus();
         }));
-        disp.addEventListener('input', () => { if (mode === 'custom') iso = parseDate(disp.value); });
-        disp.addEventListener('change', () => { if (mode !== 'custom') return; iso = parseDate(disp.value); if (iso) disp.value = fmtDate(iso); sync(); });
-        native.addEventListener('change', () => { if (!native.value) return; iso = native.value; mode = 'custom'; disp.value = fmtDate(iso); sync(); });
-        if (mode === 'custom') disp.value = fmtDate(iso);
+        disp.addEventListener('input', () => { if (mode === 'custom') { iso = parseDate(disp.value); rawVal = iso ? '' : disp.value.trim(); } });
+        disp.addEventListener('change', () => { if (mode !== 'custom') return; const p = parseDate(disp.value); if (p) { iso = p; rawVal = ''; disp.value = fmtDate(iso); } else { iso = ''; rawVal = disp.value.trim(); } sync(); });
+        native.addEventListener('change', () => { if (!native.value) return; rawVal = ''; iso = native.value; mode = 'custom'; disp.value = fmtDate(iso); sync(); });
+        if (mode === 'custom') disp.value = isIso(iso) ? fmtDate(iso) : rawVal;
         sync();
         ctrl = h('div', { class: 'pick datepick' }, h('div', { class: 'actions' }, ...btns), entry);
-        getVal = () => (mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : mode === 'fifth' ? fifth : mode === 'pif' ? pifPatch : iso);
+        getVal = () => (mode === 'auto' ? 'auto' : mode === 'latest' ? 'latest' : mode === 'fifth' ? fifth : mode === 'pif' ? pifPatch : (iso || rawVal));
         wrapper = 'div';
       } else {
         cur = T.get(text, d.section, d.key);
@@ -707,17 +746,21 @@
         if (JSON.stringify(next) !== JSON.stringify(state.telUser || {})) {
           const lines = Object.keys(next).filter((k) => /^[a-z0-9]+$/.test(k) && /^[0-9A-Fa-f]{1,20}$/.test(next[k])).map((k) => k + '=' + next[k]);
           const want = lines.join('\n');
-          const w = await confirmed(await sh(lines.length ? "printf '%s\\n' " + lines.map(q).join(' ') + ' > ' + q(TEL_USER) + '; chmod 600 ' + q(TEL_USER) : 'rm -f ' + q(TEL_USER)),
+          const tmpTel = TEL_USER + '.' + tmpTag() + '.tmp';
+          const w = await confirmed(await sh(lines.length
+            ? 'mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ( umask 077; printf \'%s\\n\' ' + lines.map(q).join(' ') + ' > ' + q(tmpTel) + ' ) && chmod 600 ' + q(tmpTel) + ' && mv -f ' + q(tmpTel) + ' ' + q(TEL_USER) + '; rc=$?; rm -f ' + q(tmpTel) + '; (exit $rc)'
+            : 'rm -f ' + q(TEL_USER)),
             'telephony_user', async () => (lines.length ? fileIs(TEL_USER, want) : /^@@GONE@@$/m.test((await sh('[ ! -f ' + q(TEL_USER) + ' ] && echo @@GONE@@')).out || '')));
           if (w.ok) state.telUser = next; else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
         }
       }
+      formDirty.textContent = '';
       // without the restart, OMK keeps using the old values until the next reboot
       if (needKeymint && !needReboot && await restart('keymint', true)) toast(t('toast.savedRestarted', { n: changed }));
       else toast(t(needReboot ? 'toast.savedReboot' : 'toast.saved', { n: changed }));
       render();
     }));
-    box.appendChild(h('div', { class: 'actions' }, save, extraFooter || null));
+    box.appendChild(h('div', { class: 'actions' }, save, extraFooter || null, formDirty));
     return box;
   }
 
@@ -819,18 +862,24 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   const appTitle = (a) => a.label || a.pkg;
 
-  let appCache = null; // null = not loaded, [] = loaded (maybe empty)
+  let appCache = null, appLoadGen = 0, appLoadJob = null; // null = not loaded, [] = loaded (maybe empty)
   async function loadApps() {
     if (appCache) return appCache;
-    const r = await sh(APPS_CMD);
-    if (!r.ok && !r.out) return null;
-    appCache = r.out.split('\n').filter(Boolean).map((line) => {
-      const p = line.split('|');
-      return { pkg: p[0], type: p[1] || 'user', installTs: parseInt(p[2] || '0', 10) || 0, usedTs: parseInt(p[3] || '0', 10) || 0 };
-    }).filter((a) => a.pkg);
-    const names = await bg(timed('app names (ksu.getPackagesInfo)', loadLabels(appCache.map((a) => a.pkg))));
-    appCache.forEach((a) => { if (names[a.pkg]) a.label = names[a.pkg]; });
-    return appCache;
+    if (appLoadJob) return appLoadJob;
+    const gen = ++appLoadGen;
+    appLoadJob = (async () => {
+      const r = await sh(APPS_CMD);
+      if (!r.ok && !r.out) return null;
+      const list = r.out.split('\n').filter(Boolean).map((line) => {
+        const p = line.split('|');
+        return { pkg: p[0], type: p[1] || 'user', installTs: parseInt(p[2] || '0', 10) || 0, usedTs: parseInt(p[3] || '0', 10) || 0 };
+      }).filter((a) => a.pkg);
+      const names = await bg(timed('app names (ksu.getPackagesInfo)', loadLabels(list.map((a) => a.pkg))));
+      list.forEach((a) => { if (names[a.pkg]) a.label = names[a.pkg]; });
+      if (gen === appLoadGen) appCache = list;
+      return list;
+    })();
+    try { return await appLoadJob; } finally { if (gen === appLoadGen) appLoadJob = null; }
   }
 
   const appUi = { search: '', showSystem: false, sortKey: 'selected', asc: true };
@@ -881,14 +930,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // writes. A single toggle runs soft (no block) so you can keep tapping; the settle delay then saves only the
     // final on/off state of each app. spin shows for both.
     const setBusy = (on, hard) => { spin.style.display = on ? '' : 'none'; busyEls.forEach((el) => el.classList.toggle('greyed', !!(on && hard))); };
-    const scheduleCommit = () => { clearTimeout(commitTimer); commitTimer = setTimeout(() => runCommit(false), 450); };
+    const scheduleCommit = () => { clearTimeout(commitTimer); commitTimer = setTimeout(() => { commitTimer = null; runCommit(false); }, 450); };
     const markChanged = () => { refreshDirty(); scheduleCommit(); };
     const commitNow = (hard) => { refreshDirty(); clearTimeout(commitTimer); runCommit(hard); };
+    activeTabLeave = () => { if (commitTimer) { clearTimeout(commitTimer); commitTimer = null; runCommit(false); } };
     async function runCommit(hard) {
       if (committing) { pendingCommit = true; return; }
       if (JSON.stringify(list) === baseline) return;
       committing = true; setBusy(true, hard);
-      try { await commit(); } finally {
+      try { await (injCommitChain = injCommitChain.then(() => commit(), () => commit())); } finally {
         committing = false; setBusy(false, hard);
         if (pendingCommit) { pendingCommit = false; scheduleCommit(); }
       }
@@ -897,6 +947,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // through its own work (the deselect scan can take seconds) and the write - then clear. Input is blocked while
     // greyed, so bulk actions can't overlap; a single-toggle soft write already in flight is waited out first.
     async function runBulk(mutate) {
+      clearTimeout(commitTimer); commitTimer = null;
       setBusy(true, true);
       await nextFrame();   // let the greyed/blocked state paint before the scan and the (synchronous) list redraw
       try {
@@ -993,6 +1044,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // added apps since the tab opened, so the file is re-read first and anything it added is kept (extra).
     async function commit() {
       let base = state.inj;
+      const snap = list.slice();
       const fresh = await readFile(INJ);
       let extra = 0;
       let before = JSON.parse(baseline);
@@ -1000,26 +1052,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         before = T.getArray(fresh.text, '', 'scoop') || [];
         base = fresh.text;
         const was = JSON.parse(baseline);
-        (T.getArray(fresh.text, '', 'scoop') || []).forEach((p) => { if (!was.includes(p) && !list.includes(p)) { list.push(p); extra++; } });
+        (T.getArray(fresh.text, '', 'scoop') || []).forEach((p) => { if (!was.includes(p) && !snap.includes(p)) { snap.push(p); if (!list.includes(p)) list.push(p); extra++; } });
       }
-      const next = T.set(base, '', 'scoop', T.arrayLiteral(list, true));
+      const next = T.set(base, '', 'scoop', T.arrayLiteral(snap, true));
       const r = await writeFile(INJ, next);
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
       state.inj = next;
       // Apps whose routing just flipped (added or removed) - managers, this WebUI's host and core Android excluded.
-      const changed = before.concat(list).filter((p, i, a) => a.indexOf(p) === i && before.includes(p) !== list.includes(p)
+      const changed = before.concat(snap).filter((p, i, a) => a.indexOf(p) === i && before.includes(p) !== snap.includes(p)
         && T.PKG_RE.test(p) && !NO_CLOSE.includes(p) && !MANAGER_PKGS.includes(p));
-      const off = before.filter((p) => !list.includes(p) && T.PKG_RE.test(p));
-      const on = list.filter((p) => !before.includes(p));
+      const off = before.filter((p) => !snap.includes(p) && T.PKG_RE.test(p));
+      const on = snap.filter((p) => !before.includes(p));
       if (off.length || on.length) {
         const cur = (await sh('cat ' + q(AUTO_SKIP) + ' 2>/dev/null')).out.split('\n').map((x) => x.trim()).filter((x) => T.PKG_RE.test(x));
         const skip = Array.from(new Set(cur.concat(off))).filter((p) => !on.includes(p));
         const want = skip.join('\n');
-        const w = await confirmed(await sh(skip.length ? "printf '%s\\n' " + skip.map(q).join(' ') + ' > ' + q(AUTO_SKIP) : 'rm -f ' + q(AUTO_SKIP)),
+        const tmpSkip = AUTO_SKIP + '.' + tmpTag() + '.tmp';
+        const w = await confirmed(await sh(skip.length
+          ? 'mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ( umask 077; printf \'%s\\n\' ' + skip.map(q).join(' ') + ' > ' + q(tmpSkip) + ' ) && mv -f ' + q(tmpSkip) + ' ' + q(AUTO_SKIP) + '; rc=$?; rm -f ' + q(tmpSkip) + '; (exit $rc)'
+          : 'rm -f ' + q(AUTO_SKIP)),
           'auto_skip', async () => (skip.length ? fileIs(AUTO_SKIP, want) : /^@@GONE@@$/m.test((await sh('[ ! -f ' + q(AUTO_SKIP) + ' ] && echo @@GONE@@')).out || '')));
         if (!w.ok) toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
       }
-      baseline = JSON.stringify(list);
+      baseline = JSON.stringify(snap);
       refreshDirty();
       if (extra) draw();
       // Make the new routing take hold now: stop each changed app and drop its cache (cache only, never data, so
@@ -1127,7 +1182,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const refreshApps = async (btn) => {
       btn.disabled = true;
       countEl.textContent = t('targets.loading');
-      appCache = null;
+      appCache = null; appLoadGen++; appLoadJob = null;
       const apps = await loadApps();
       btn.disabled = false;
       if (apps === null) { countEl.textContent = t('targets.couldNotList'); appCache = null; return; }
@@ -1279,7 +1334,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // The chosen channel's offer as state.latest (what the card, the Main prompt and the module description show):
   // action is update | switch | current | ahead (or install when OMK is missing); "newer" is what counts as an update
   // (a switch to Canary does, it is built from the newest commit; a switch back to Release does not).
+  let omkSelSeq = 0;
   async function omkSelect() {
+    const seq = ++omkSelSeq;
     const ch = omkChannel(), lt = ch === 'canary' ? state.omkCan : state.omkRel, o = state.omk || {};
     if (!lt || !lt.tag) { state.latest = lt ? Object.assign({ channel: ch }, lt) : null; return; }
     const action = o.status === 'missing' ? 'install' : window.OMKVer.pifAction({ version: o.version, code: o.code }, ch, lt);
@@ -1292,6 +1349,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         if (a) { lt.size = a.size || 0; lt.sha = shaOk(a); }
       } catch (e) { /* only the checksum is skipped; the zip is still checked to be the original OMK */ }
     }
+    if (seq !== omkSelSeq) return;
     state.latest = Object.assign({}, lt, { channel: ch, action, newer, comparable: (o.code || 0) > 0 });
     // "OMK-update" on the card, so it cannot be mistaken for an update of this WebUI ("WebUI-update").
     const note = newer ? '⬆️ OMK-update: ' + lt.tag : '';
@@ -1708,6 +1766,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // on; Cancel does nothing. Afterwards Canary installs go straight on.
   function canaryGate(devs, ackFile, ackName, acked, setAcked, proceed) {
     if (acked) { proceed(); return; }
+    logWinSeq++;
     logWin.title.textContent = t('pif.ch.popTitle');
     logWin.note.textContent = '';
     logWin.body.textContent = '';
@@ -2260,28 +2319,31 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       box.scrollTop = box.scrollHeight;
     };
     sw.addEventListener('change', async () => {
-      const on = sw.checked;
-      await sh('sh ' + q(DBG_SH) + (on ? ' on' : ' off'));
-      // Single log switch: also set OhMyKeymint's own log level (config.toml + injector.toml) to match, and hot-apply it
-      // with a keymint restart so one toggle governs all logging. The restart is hot (no reboot) and does not swap the
-      // WebUI's files, so it will not make this page go stale the way a zip hot-update can.
+      if (sw.disabled) return;
+      sw.disabled = true;
       try {
-        const fresh = await shParts([['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)]]);
-        const cfg0 = (fresh.cfg && fresh.cfg.ok && fresh.cfg.out.trim()) ? fresh.cfg.out : state.cfg;
-        const inj0 = (fresh.inj && fresh.inj.ok && fresh.inj.out.trim()) ? fresh.inj.out : state.inj;
-        const lvl = T.quote(on ? 'debug' : 'off');
-        const cfg1 = cfg0 ? T.set(cfg0, 'main', 'log_level', lvl) : cfg0;
-        const inj1 = inj0 ? T.set(inj0, 'main', 'log_level', lvl) : inj0;
-        // Two separate files, per-file temp in writeFile: write them together, nothing to clobber.
-        const lw = [];
-        if (cfg1 && cfg1 !== state.cfg) lw.push(['cfg', CFG, cfg1]);
-        if (inj1 && inj1 !== state.inj) lw.push(['inj', INJ, inj1]);   // injector re-reads per app, no restart
-        const lr = await Promise.all(lw.map((j) => writeFile(j[1], j[2])));
-        let hotNeeded = false;
-        lw.forEach((j, i) => { if (lr[i].ok) { state[j[0]] = j[2]; if (j[0] === 'cfg') hotNeeded = true; } });
-        if (hotNeeded) await restart('keymint', true);   // config.toml log level applies after a (hot) keymint restart
-      } catch (e) { /* the debug switch itself already applied; OMK's own level is best-effort */ }
-      await load();
+        const on = sw.checked;
+        await sh('sh ' + q(DBG_SH) + (on ? ' on' : ' off'));
+        // Single log switch: also set OhMyKeymint's own log level (config.toml + injector.toml) to match, and hot-apply it
+        // with a keymint restart so one toggle governs all logging. The restart is hot (no reboot) and does not swap the
+        // WebUI's files, so it will not make this page go stale the way a zip hot-update can.
+        try {
+          const fresh = await shParts([['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)]]);
+          const cfg0 = (fresh.cfg && fresh.cfg.ok && fresh.cfg.out.trim()) ? fresh.cfg.out : state.cfg;
+          const inj0 = (fresh.inj && fresh.inj.ok && fresh.inj.out.trim()) ? fresh.inj.out : state.inj;
+          const lvl = T.quote(on ? 'debug' : 'off');
+          const cfg1 = cfg0 ? T.set(cfg0, 'main', 'log_level', lvl) : cfg0;
+          const inj1 = inj0 ? T.set(inj0, 'main', 'log_level', lvl) : inj0;
+          const lw = [];
+          if (cfg1 && cfg1 !== cfg0) lw.push(['cfg', CFG, cfg1]);
+          if (inj1 && inj1 !== inj0) lw.push(['inj', INJ, inj1]);   // injector re-reads per app, no restart
+          const lr = await Promise.all(lw.map((j) => writeFile(j[1], j[2])));
+          let hotNeeded = false;
+          lw.forEach((j, i) => { if (lr[i].ok) { state[j[0]] = j[2]; if (j[0] === 'cfg') hotNeeded = true; } });
+          if (hotNeeded) await restart('keymint', true);   // config.toml log level applies after a (hot) keymint restart
+        } catch (e) { /* the debug switch itself already applied; OMK's own level is best-effort */ }
+        await load();
+      } finally { sw.disabled = false; }
     });
     const capture = h('button', { class: 'btn primary', onclick: async () => { await sh('sh ' + q(DBG_SH) + ' snapshot'); await load(); toast(t('toast.captured')); } }, t('btn.capture'));
     const refresh = h('button', { class: 'btn', onclick: async () => { await load(); toast(t('toast.logRefreshed')); } }, t('btn.refresh'));
@@ -2335,14 +2397,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     document.body.appendChild(wrap);
     return { wrap, title, note, body, actions };
   })();
+  let logWinSeq = 0;
   function logWinOpen(on) {
+    if (!on) logWinSeq++;
     logWin.wrap.style.display = on ? '' : 'none';
     document.querySelectorAll('body > .top, body > .container').forEach((el) => {
       el.classList.toggle('upd-dim', on);
       if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
     });
   }
-  const httpsOk = (u) => /^https:\/\/[^\s"'<>]+$/.test(String(u || ''));
   const extLink = (text, url, cls) => (httpsOk(url) ? h('a', { href: '#', class: cls || 'log-link', onclick: (e) => { e.preventDefault(); openExternal(url); } }, text) : text);
   function mdInline(s) {
     const out = [];
@@ -2380,6 +2443,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // o: { title, note, text | entries (from OMKVer.pifCanaryLog) | pre (plain output), url, loading, failed }
   function openLog(o) {
+    logWinSeq++;
     logWin.title.textContent = o.title;
     logWin.note.textContent = o.note || '';
     logWin.note.style.display = o.note ? '' : 'none';
@@ -2423,6 +2487,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     const base = { title: t('log.title', { name: 'Oh My Keymint ' + ol.tag }), note: t('log.omk'), url: ol.url };
     openLog(Object.assign({ loading: true }, base));
+    const seq = logWinSeq;
     let text = '';
     if (ol.changelog) {
       try { const r = await fetch(ol.changelog + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) text = await r.text(); } catch (e) { /* the release notes below */ }
@@ -2430,7 +2495,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (!text.trim()) {
       try { text = String((await ghJson('https://api.github.com/repos/qwq233/OhMyKeymint/releases/tags/' + encodeURIComponent(ol.tag))).body || ''); } catch (e) { /* shown as failed */ }
     }
-    if (logWin.wrap.style.display === 'none') return;   // closed while loading
+    if (seq !== logWinSeq || logWin.wrap.style.display === 'none') return;   // closed or replaced while loading
     openLog(Object.assign({ text, failed: !text.trim() }, base));
   }
 
@@ -2442,7 +2507,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   const CLOSE_SECS = 8;
   const MANAGER_PKGS = ['me.weishu.kernelsu', 'com.rifsxd.ksunext', 'com.sukisu.nova', 'com.sukisu.ultra', 'com.resukisu.resukisu', 'me.bmax.apatch', 'com.topjohnwu.magisk', 'com.dergoogler.mmrl.wx', 'com.dergoogler.mmrl', 'io.github.a13e300.ksuwebui'];
   const PROG_FILE = HOME + '/update.progress';
-  const ZIP_FILE = '/data/local/tmp/omk_control_update.zip';
+  const ZIP_FILE = HOME + '/tmp/omk_control_update.zip';
   const FAIL_KEY = 'omk_control_upd_failcount';
 
   // ---- Progress: one bar (download 0-60 %, install 60-100 %, then the close countdown) and the live output under it.
@@ -2524,7 +2589,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           again.classList.toggle('locked', left > 0);
           if (left <= 0) stopRetryTimer();
         };
-        stopRetryTimer(); paint(); retryTimer = setInterval(paint, 1000);
+        stopRetryTimer(); paint(); if ((selfUi.retryAt || 0) > Date.now()) retryTimer = setInterval(paint, 1000);
         updWin.actions.appendChild(again);
         updWin.actions.appendChild(closeBtn());
         updWin.notes.appendChild(h('button', { class: 'btn small link-quiet', onclick: reportUpdateBug }, t('prog.reportConn')));
@@ -2603,8 +2668,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (cliFollow.on) { try { c.scrollTo({ top: c.scrollHeight, behavior: LESS_MOTION ? 'auto' : 'smooth' }); } catch (e) { c.scrollTop = c.scrollHeight; } }
   }
 
-  let closeTimer = null;
-  function stopClose() { if (closeTimer) { clearInterval(closeTimer); closeTimer = null; } selfUi.count = 0; }
+  let closeTimer = null, closeDelayTimer = null;
+  function stopClose() {
+    if (closeDelayTimer) { clearTimeout(closeDelayTimer); closeDelayTimer = null; }
+    if (closeTimer) { clearInterval(closeTimer); closeTimer = null; }
+    selfUi.count = 0;
+  }
   async function closeManager() {
     stopClose();
     const r = await sh('dumpsys window 2>/dev/null | grep -m1 mCurrentFocus');
@@ -2659,7 +2728,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   async function installSelfUpdate(sl, kind, fresh) {
     if (selfUi.busy) return;
     kind = kind === 'omk' || kind === 'pif' ? kind : 'self';
-    const ZIP = { omk: '/data/local/tmp/omk_original_update.zip', pif: '/data/local/tmp/omk_pif_update.zip' }[kind] || ZIP_FILE;
+    const ZIP = { omk: HOME + '/tmp/omk_original_update.zip', pif: HOME + '/tmp/omk_pif_update.zip' }[kind] || ZIP_FILE;
     const CMD = kind === 'self' ? '' : kind + '-';
     stopClose(); stopRetryTimer();
     selfUi.busy = true; selfUi.kind = kind; selfUi.updated = ''; selfUi.apply = 'hot'; selfUi.failed = ''; selfUi.conn = false; selfUi.lastSl = sl;
@@ -2761,7 +2830,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       // a provider: the Play Integrity tab refreshes behind the window (finally below); the WebUI stays open
       else if (kind === 'pif') toast(t(selfUi.apply === 'reboot' ? 'pif.inst.doneReboot' : pifOff ? 'pi.done.offBar' : 'pif.inst.liveToast', { tag: sl.tag }), false, 9000);
       else if (selfUi.apply === 'reboot') toast(t('self.doneReboot', { tag: sl.tag }), false, 9000);
-      else { toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000); setTimeout(startClose, 700); }
+      else { toast(t('self.doneHot', { tag: sl.tag, n: CLOSE_SECS }), false, 9000); closeDelayTimer = setTimeout(startClose, 700); }
     } finally {
       done = true; selfUi.busy = false; renderUpdWin();
       if (kind === 'omk' && selfUi.updated) await loadAll();
@@ -2886,7 +2955,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // what was there stays, faded, until its new result comes
     hcs.rows = hcs.rows.map((r) => Object.assign({}, r, { old: true }));
     softRender();
-    await sh('rm -f ' + q(HC_OUT) + '; ( HC_ROWS=1 HC_STEP=' + step + ' sh ' + q(HC_SH) + ' > ' + q(HC_OUT) + '.tmp 2>/dev/null; echo "HC_EXIT=$?" >> ' + q(HC_OUT) +
+    await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; rm -f ' + q(HC_OUT) + ' ' + q(HC_OUT + '.tmp') + '; ( HC_ROWS=1 HC_STEP=' + step + ' sh ' + q(HC_SH) + ' > ' + q(HC_OUT) + '.tmp 2>/dev/null; echo "HC_EXIT=$?" >> ' + q(HC_OUT) +
       '.tmp; mv -f ' + q(HC_OUT) + '.tmp ' + q(HC_OUT) + ' ) </dev/null >/dev/null 2>&1 &');
     let last = '', still = 0;
     for (;;) {
@@ -2894,8 +2963,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const r = await sh('cat ' + q(HC_OUT) + ' 2>/dev/null || cat ' + q(HC_OUT + '.tmp') + ' 2>/dev/null; echo "@@CHANGES"; cat ' + q(HC_CHANGES) + ' 2>/dev/null; true');
       const out = String(r.out || '');
       const k = out.indexOf('@@CHANGES');
-      const body = out.slice(0, k);
-      hcs.changes = out.slice(k + 9).split('\n').map((x) => x.trim()).filter(Boolean);
+      const body = k >= 0 ? out.slice(0, k) : out;
+      if (k >= 0) hcs.changes = out.slice(k + 9).split('\n').map((x) => x.trim()).filter(Boolean);
       if (body !== last) {
         last = body; still = 0;
         const fresh = hcParse(body);
@@ -2910,14 +2979,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // one row again: short enough to run in the background and read once it is done
   async function runHealthRow(n) {
-    hcs.rowBusy = n; hcs.pick = null; render();
+    if (hcs.running) return;
+    hcs.rowBusy = n; hcs.pick = null; if (active === 'health') render();
     try {
       const r = await shBg('HC_ROWS=1 HC_STEP=0 HC_ONLY=' + n + ' sh ' + q(HC_SH) + '; echo "@@CHANGES"; cat ' + q(HC_CHANGES) + ' 2>/dev/null; true');
       const out = String(r.out || ''), k = out.indexOf('@@CHANGES');
-      const row = hcParse(out.slice(0, k))[0];
-      hcs.changes = out.slice(k + 9).split('\n').map((x) => x.trim()).filter(Boolean);
+      const row = hcParse(k >= 0 ? out.slice(0, k) : out)[0];
+      if (k >= 0) hcs.changes = out.slice(k + 9).split('\n').map((x) => x.trim()).filter(Boolean);
       if (row) { hcs.rows[n - 1] = row; hcs.at = Date.now(); }
-    } finally { hcs.rowBusy = 0; render(); }
+    } finally { hcs.rowBusy = 0; if (active === 'health') render(); }
   }
   // A keybox was applied, restored or removed: RKP-Mfr-Auto-Match only reads it at boot or on its Hot Apply, so Hot Apply
   // it right away (in the background, only when it is installed and on), then check the keybox rows and RKP again.
@@ -2929,7 +2999,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     hcRows([4, 5, 11]);
   }
   // rows: the tests a fix can change; only those are checked again afterwards (one after the other)
-  const hcRows = (rows) => rows.reduce((p, n) => p.then(() => runHealthRow(n)), Promise.resolve());
+  let hcRowChain = Promise.resolve();
+  const hcRows = (rows) => {
+    const run = () => rows.reduce((p, n) => p.then(() => runHealthRow(n)), Promise.resolve());
+    hcRowChain = hcRowChain.then(run, run);
+    return hcRowChain;
+  };
   async function hcFix(args, okKey, rows) {
     if (hcs.busy) return;
     hcs.busy = true; render();
@@ -3288,13 +3363,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   ];
   const REPO_KB_URL = 'https://keybox.kowx712.cc';
   const ADDON_KB_URL = 'https://raw.githubusercontent.com/KOWX712/Tricky-Addon-Update-Target-List/keybox/.extra';
-  const KB_NAME_RE = /^[A-Za-z0-9._-]+\.xml$/;
+  const KB_NAME_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*\.xml$/;
 
   // Coerce any text to a safe *.xml basename, or null.
   function kbSafeName(raw) {
     let n = String(raw == null ? '' : raw).trim().split(/[\/\\]/).pop();
     if (!n) return null;
-    n = n.replace(/\.xml$/i, '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '.') + '.xml';
+    n = n.replace(/\.xml$/i, '').replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '.').replace(/^\.+/, '');
+    if (!n) return null;
+    n += '.xml';
     return KB_NAME_RE.test(n) ? n : null;
   }
 
@@ -3344,11 +3421,22 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   // ---- inspect: a small DER reader for the certificate dates and serials (no network, no libraries)
   function derTLV(b, p) {
+    if (p + 2 > b.length) return null;
     const tag = b[p]; let len = b[p + 1], o = p + 2;
-    if (len & 0x80) { const n = len & 0x7f; len = 0; for (let i = 0; i < n; i++) len = len * 256 + b[o + i]; o += n; }
+    if (len & 0x80) {
+      const n = len & 0x7f;
+      if (!n || n > 4 || o + n > b.length) return null;
+      len = 0; for (let i = 0; i < n; i++) len = len * 256 + b[o + i]; o += n;
+    }
+    if (o + len > b.length) return null;
     return { tag, start: o, end: o + len };
   }
-  function derKids(b, t0) { const out = []; let p = t0.start; while (p < t0.end) { const c = derTLV(b, p); out.push(c); p = c.end; } return out; }
+  function derKids(b, t0) {
+    if (!t0) return [];
+    const out = []; let p = t0.start;
+    while (p < t0.end) { const c = derTLV(b, p); if (!c || c.end > t0.end || c.end <= p) break; out.push(c); p = c.end; }
+    return out;
+  }
   function derTime(b, tlv) {
     const s = String.fromCharCode.apply(null, Array.from(b.slice(tlv.start, tlv.end)));
     const m = tlv.tag === 0x17 ? /^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?Z$/.exec(s) : /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?Z$/.exec(s);
@@ -3541,7 +3629,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // opts.onPick(text, name): resolves false when the file was not taken (the picker then stays open);
   // opts.fallback(): opens Android's own picker
+  let fpOpen = false;
   async function openFilePicker(opts) {
+    if (fpOpen) return;
+    fpOpen = true;
+    let closed = false;
     const st = { base: '', dir: '', places: [], items: [], sel: null, all: false, key: 'date', desc: true, found: false, busy: false, shown: FP_SHOWN, q: '' };
     const run = (args) => sh('sh ' + q(FILEPICK) + ' ' + args);
     const kv = (out, k) => { const m = new RegExp('^' + k + '=(.*)$', 'm').exec(String(out || '')); return m ? m[1] : ''; };
@@ -3572,6 +3664,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const remember = () => { if (st.dir) run('save ' + q(st.dir) + ' ' + q(st.key + '-' + (st.desc ? 'desc' : 'asc'))); };
     function close() {
+      if (closed) return;
+      closed = true; fpOpen = false;
       document.removeEventListener('keydown', onKey);
       overlay.remove(); dim(false);
       remember();
@@ -3662,6 +3756,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       note(t('fp.loading')); drawFoot();
       const r = await run('list ' + q(dir) + (st.all ? ' all' : ''));
       st.busy = false;
+      if (closed) return;
       const shown = kv(r.out, 'DIR');
       if (!shown || !/^LIST=ok$/m.test(r.out || '')) { st.items = []; draw(); note(t('fp.failed')); return; }
       st.dir = shown; st.items = fpParse(r.out);
@@ -3673,6 +3768,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       drawPlaces(); drawCrumbs(); note(t('fp.searching')); drawFoot();
       const r = await shBg('sh ' + q(FILEPICK) + ' find');
       st.busy = false;
+      if (closed) return;
       st.items = fpParse(r.out).filter((it) => !it.dir);
       st.items.forEach((it) => { it.kb = true; });
       draw();
@@ -3682,6 +3778,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!it || st.busy) return;
       st.busy = true; drawFoot();
       const r = await run('read ' + q(fullPath(it)));
+      if (closed) return;
       const res = kv(r.out, 'READ');
       let text = null;
       if (res === 'ok') { try { text = fpText(String(r.out).split('@@DATA@@\n')[1] || ''); } catch (e) { text = null; } }
@@ -3694,6 +3791,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       let taken;
       try { taken = await opts.onPick(text, it.name); } catch (e) { taken = false; toastErr('KBX-02', t('keybox.badXml')); }
       st.busy = false;
+      if (closed) return;
       if (taken === false) { st.sel = null; drawList(); drawFoot(); return; }   // not a keybox: the message says so, pick another
       close();
     });
@@ -3708,6 +3806,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     document.addEventListener('keydown', onKey);
     note(t('fp.loading')); drawFoot();
     const w = await run('where');
+    if (closed) return;
     st.base = kv(w.out, 'BASE');
     if (!st.base) {
       // the storage cannot be listed from here: say so and leave Android's picker as the way in
@@ -3795,11 +3894,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     let libLoaded = !!state.libCache, libReadyRes = null; const libReady = new Promise((res) => { libReadyRes = res; });
     if (libLoaded) { libReadyRes(); libReadyRes = null; }
     const kset = { auto: true, limit: 5, expired: true };
-    let fresh = null;   // the keybox that was just added: never cleaned up in the same run
+    const freshSet = new Set();   // keyboxes just added/used in this session: never cleaned up in the same run
     const DIR = { tee: KB_LIB, sb: KB_LIB_SB };
     const SLOT = { tee: KB_SLOTS[0], sb: KB_SLOTS[1] };
 
-    const loadLib = async (skipTidy) => {
+    let libChain = Promise.resolve();
+    const loadLibRaw = async (skipTidy) => {
       const r = await sh('mkdir -p ' + q(KB_LIB) + ' ' + q(KB_LIB_SB) + ' && chmod 700 ' + q(HOME) + ' ' + q(KB_LIB) + ' ' + q(KB_LIB_SB) + '; ' +
         // StrongBox files saved by an earlier version sit in the TEE library: move them to the StrongBox one
         'for f in ' + q(KB_LIB) + '/strongbox-*.xml ' + q(KB_LIB) + '/sb-current.xml; do [ -f "$f" ] && [ ! -e ' + q(KB_LIB_SB) + '/"$(basename "$f")" ] && mv "$f" ' + q(KB_LIB_SB) + '/; done; ' +
@@ -3824,6 +3924,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       drawInUse(); drawLib(teeBox, 'tee'); drawLib(sbBox, 'sb'); syncSettings();
       libLoaded = true; if (libReadyRes) { libReadyRes(); libReadyRes = null; }
     };
+    const loadLib = (skipTidy) => {
+      const run = () => loadLibRaw(skipTidy);
+      libChain = libChain.then(run, run);
+      return libChain;
+    };
 
     // ---- clean-up: runs when this tab loads (there is no background job). Never touches the keybox in use or the one just added.
     // 1) removes keyboxes not applied for more than 30 days, 2) then removes the oldest ones beyond the limit.
@@ -3839,7 +3944,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const kbRemoveAt = (it, now) => Math.max(it.info.until, saneTime(it.mtime, now)) + KB_EXPIRED_KEEP_DAYS * KB_DAY;
     async function tidy() {
       const now = Date.now();
-      const inUse = (it) => kbInUse(it) || (fresh && fresh.slot === it.slot && fresh.name === it.name);
+      const inUse = (it) => kbInUse(it) || freshSet.has(it.slot + '/' + it.name);
       const fromRepo = (it) => /^repo-/.test(it.name);
       const doomed = [], gone = [];
       // a clock that is off must not wipe the library: with a date before 2023 nothing counts as expired here
@@ -3871,16 +3976,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!r.ok) return false;
       if (gone.length) toast(t('keybox.tidiedExp', { n: gone.length }));
       if (doomed.length) toast(t('keybox.tidied', { n: doomed.length }));
-      await loadLib(true);
+      await loadLibRaw(true);
       return true;
     }
     async function saveSettings() {
       const json = JSON.stringify({ auto: kset.auto, limit: kset.limit, expired: kset.expired });
-      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(json)) + ' | base64 -d > ' + q(KB_SET)),
+      const tmp = KB_SET + '.' + tmpTag() + '.tmp';
+      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ( umask 077; echo ' + q(b64(json)) + ' | base64 -d > ' + q(tmp) +
+        ' ) && chmod 600 ' + q(tmp) + ' && mv -f ' + q(tmp) + ' ' + q(KB_SET) + '; rc=$?; rm -f ' + q(tmp) + '; (exit $rc)'),
         'keybox settings', () => fileIs(KB_SET, json));
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); }
       await loadLib();
     }
+    let setSaveTimer = null;
+    const queueSaveSettings = () => { clearTimeout(setSaveTimer); setSaveTimer = setTimeout(() => { saveSettings(); }, 250); };
     // The library sits in a collapsed dropdown; the clean-up switch and the limit are inside it (one setting for both libraries).
     const setUIs = [];
     const sums = {};
@@ -3895,7 +4004,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     function settingsBlock() {
       const cb = h('input', { type: 'checkbox' });
       const exp = h('input', { type: 'checkbox' });
-      exp.addEventListener('change', () => { kset.expired = exp.checked; syncSettings(); saveSettings(); });
+      exp.addEventListener('change', () => { kset.expired = exp.checked; syncSettings(); queueSaveSettings(); });
       // - [ 5 ] +  : themed stepper, only as wide as its number
       const num = h('input', { type: 'text', class: 'step-val', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '2', 'aria-label': t('keybox.limitTitle') });
       const minus = h('button', { type: 'button', class: 'step-btn', 'aria-label': '-' }, '\u2212');
@@ -3904,9 +4013,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const setLimit = (v) => {
         const n = Math.round(Number(v));
         kset.limit = Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : kset.limit;
-        syncSettings(); saveSettings();
+        syncSettings(); queueSaveSettings();
       };
-      cb.addEventListener('change', () => { kset.auto = cb.checked; syncSettings(); saveSettings(); });
+      cb.addEventListener('change', () => { kset.auto = cb.checked; syncSettings(); queueSaveSettings(); });
       num.addEventListener('change', () => setLimit(num.value));
       minus.addEventListener('click', () => setLimit(kset.limit - 1));
       plus.addEventListener('click', () => setLimit(kset.limit + 1));
@@ -3929,9 +4038,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
 
     async function storeKeybox(slot, name, xml) {
-      const dest = DIR[slot] + '/' + name;
-      const r = await sh('mkdir -p ' + q(DIR[slot]) + ' && chmod 700 ' + q(HOME) + ' ' + q(DIR[slot]) + '; echo ' + q(b64(xml)) + ' | base64 -d > ' + q(dest + '.tmp') +
-        ' && chmod 600 ' + q(dest + '.tmp') + ' && mv -f ' + q(dest + '.tmp') + ' ' + q(dest));
+      const dest = DIR[slot] + '/' + name, tmp = dest + '.' + tmpTag() + '.tmp';
+      const r = await sh('mkdir -p ' + q(DIR[slot]) + ' && chmod 700 ' + q(HOME) + ' ' + q(DIR[slot]) + ' && ( umask 077; echo ' + q(b64(xml)) + ' | base64 -d > ' + q(tmp) +
+        ' ) && chmod 600 ' + q(tmp) + ' && mv -f ' + q(tmp) + ' ' + q(dest) + '; rc=$?; rm -f ' + q(tmp) + '; (exit $rc)');
       return confirmed(r, 'keybox library', () => fileIs(dest, xml));
     }
     // Decode, validate and keep a copy in that slot's library. The same name replaces the older copy (so a new download
@@ -3940,18 +4049,20 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       let xml;
       try { xml = kbNormalize(kbAutoDecode(rawText)); } catch (e) { toastErr('KBX-02', (e && e.message) || t('keybox.badXml')); return null; }
       const name = kbSafeName(suggested) || 'keybox.xml';
-      fresh = { slot, name };
+      freshSet.add(slot + '/' + name);
       const r = await storeKeybox(slot, name, xml);
       if (!r.ok) { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r, 'library') })); return null; }
-      await loadLib();
+      await loadLib(true);
       let item = lib[slot].find((x) => x.name === name);
       const dup = item && lib[slot].find((x) => x !== item && x.hash === item.hash);
       // Same keybox already saved: keep the existing file (and its age). But when the new name pins a repository
       // number (repo-<id>.xml) and the old one does not, move the old file onto the pinned name so it stays matched.
       const PIN = /^repo-\d+\.xml$/;
-      if (dup && PIN.test(name) && !PIN.test(dup.name)) { await sh('mv -f ' + q(DIR[slot] + '/' + dup.name) + ' ' + q(DIR[slot] + '/' + name)); await loadLib(); item = lib[slot].find((x) => x.name === name); }
-      else if (dup) { await sh('rm -f ' + q(DIR[slot] + '/' + name)); await loadLib(); item = lib[slot].find((x) => x.name === dup.name); }
-      return item || null;
+      let keepName = name;
+      if (dup && PIN.test(name) && !PIN.test(dup.name)) { await sh('mv -f ' + q(DIR[slot] + '/' + dup.name) + ' ' + q(DIR[slot] + '/' + name)); }
+      else if (dup) { await sh('rm -f ' + q(DIR[slot] + '/' + name)); keepName = dup.name; freshSet.add(slot + '/' + dup.name); }
+      await loadLib();
+      return lib[slot].find((x) => x.name === keepName) || null;
     }
     // Copy a library file over the keybox OMK reads (TEE or StrongBox).
     async function useFor(item, doneMsg) {
@@ -3959,14 +4070,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const curHash = item.slot === 'tee' ? lib.teeHash : lib.sbHash;
       const stamp1 = lib[item.slot].filter((x) => x.hash === curHash || x === item).map((x) => q(DIR[item.slot] + '/' + x.name));
       if (stamp1.length) await sh('touch ' + stamp1.join(' '));
-      fresh = { slot: item.slot, name: item.name };
+      freshSet.add(item.slot + '/' + item.name);
       const dest = SLOT[item.slot].path;
       const r = await atomicReplace(dest, 'cat ' + q(DIR[item.slot] + '/' + item.name));
       if (!r.ok) {
         // The shell can report a failure although the new file is already in place (seen on a phone: an error with no
         // text, while the keybox had changed). What counts is the file: when it is the chosen keybox, it worked.
         const chk = await sh('sha256sum ' + q(dest) + ' 2>/dev/null | cut -d" " -f1');
-        if ((chk.out || '').trim() === item.hash) noteErr('KBX-01 ignored: ' + errOf(r) + ' (out: ' + String(r.out || '').trim().slice(0, 200) + '), but ' + dest + ' is the chosen keybox');
+        if ((chk.out || '').trim() === item.hash) noteErr('KBX-01 ignored: ' + errOf(r) + ', but ' + dest + ' is the chosen keybox');
         else { toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r, item.slot === 'sb' ? 'StrongBox' : 'TEE') })); await loadLib(); return; }
       }
       toast(doneMsg || t('keybox.installed'));
@@ -4148,8 +4259,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     async function saveSources() {
       const json = JSON.stringify(customSrc);
-      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + '; echo ' + q(b64(json)) + ' | base64 -d > ' + q(KB_SRC_FILE + '.tmp') +
-        ' && chmod 600 ' + q(KB_SRC_FILE + '.tmp') + ' && mv -f ' + q(KB_SRC_FILE + '.tmp') + ' ' + q(KB_SRC_FILE)), 'keybox sources', () => fileIs(KB_SRC_FILE, json));
+      const tmp = KB_SRC_FILE + '.' + tmpTag() + '.tmp';
+      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ( umask 077; echo ' + q(b64(json)) + ' | base64 -d > ' + q(tmp) +
+        ' ) && chmod 600 ' + q(tmp) + ' && mv -f ' + q(tmp) + ' ' + q(KB_SRC_FILE) + '; rc=$?; rm -f ' + q(tmp) + '; (exit $rc)'), 'keybox sources', () => fileIs(KB_SRC_FILE, json));
       if (!r.ok) toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) }));
       return r.ok;
     }
@@ -4651,12 +4763,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(h('p', { class: 'note warn' }, t('raw.warn')));
     const sel = h('select', {}, h('option', { value: 'cfg' }, 'config.toml'), h('option', { value: 'inj' }, 'injector.toml'));
     const ta = h('textarea', { rows: '18', class: 'mono', spellcheck: 'false', autocapitalize: 'off' });
+    const rawDirty = h('span', { class: 'unsaved', style: 'display:none' });
+    let taEdited = false;
+    ta.addEventListener('input', () => { taEdited = true; rawDirty.textContent = '1'; });
     // the file as it is now (OMK or another tab may have changed it since the WebUI opened)
     const load = async () => {
       const k = sel.value;
+      taEdited = false; rawDirty.textContent = '';
       ta.value = state[k];
       const f = await readFile(k === 'cfg' ? CFG : INJ);
-      if (f.ok && f.text.trim() && sel.value === k) { state[k] = f.text; ta.value = f.text; }
+      if (f.ok && f.text.trim() && sel.value === k && !taEdited) { state[k] = f.text; ta.value = f.text; }
     };
     sel.addEventListener('change', load); load();
     const save = confirmBtn(t('btn.saveFile'), 'btn primary', async () => {
@@ -4668,12 +4784,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       }
       const r = await writeFile(path, text);
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
-      state[k] = text;
+      state[k] = text; taEdited = false; rawDirty.textContent = '';
       if (k === 'cfg' && await restart('keymint', true)) toast(t('toast.savedRestarted', { n: 1 }));
       else toast(t('toast.saveFileDone'));
     });
     wrap.appendChild(sel); wrap.appendChild(h('div', { style: 'height:8px' })); wrap.appendChild(ta);
-    wrap.appendChild(h('div', { class: 'actions' }, save));
+    wrap.appendChild(h('div', { class: 'actions' }, save, rawDirty));
     return wrap;
   }
 
@@ -4707,7 +4823,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (!rr.ok) { toastErr('CFG-02', t('toast.restoreFailed', { err: errOf(rr) })); return; }
           await loadAll();
           toast(t(kind[0] === 'injector.toml' ? 'toast.restoredLive' : 'toast.restoredRestart', { name: t(kind[2]) }), false, 9000);
-          if (/^keybox/.test(kind[0])) afterKeyboxChange();
+          if (/^keybox/.test(kind[0])) { state.libCache = null; afterKeyboxChange(); }
           render();
         }));
         list.appendChild(row);
@@ -4737,7 +4853,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel + '\npifchannel=' + p.pifchannel + '\nomkchannel=' + p.omkchannel +
       '\ndatefmt=' + p.datefmt + '\ndatesep=' + p.datesep +
       Object.keys(FLAG_DEF).map((k) => '\n' + k + '=' + p[k]).join('');
-    const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + "; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(PREFS)),
+    const tmpPrefs = PREFS + '.' + tmpTag() + '.tmp';
+    const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + " && ( umask 077; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(tmpPrefs) + ' ) && chmod 600 ' + q(tmpPrefs) + ' && mv -f ' + q(tmpPrefs) + ' ' + q(PREFS) + '; rc=$?; rm -f ' + q(tmpPrefs) + '; (exit $rc)'),
       'webui_prefs', () => fileIs(PREFS, body));
     if (!r.ok) noteErr('webui_prefs: not saved (' + r.err + '): the choice may be lost when the WebUI is opened again');
   }
@@ -4877,8 +4994,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       b.addEventListener('click', () => { setDateFmt(code, undefined); dfRefresh(); toast(t('toast.dateFmtUpdated')); });
       dfGrid.appendChild(b);
     });
-    dfSep.addEventListener('input', () => { setDateFmt(undefined, dfSep.value); dfPrev.textContent = fmtDate('2026-01-05'); });
-    dfSep.addEventListener('change', () => { dfSep.value = dateSep(); dfPrev.textContent = fmtDate('2026-01-05'); });
+    let dfSepTimer = null;
+    dfSep.addEventListener('input', () => {
+      const p = Object.assign({}, state.prefs || {});
+      p.datesep = sanitizeSep(dfSep.value);
+      state.prefs = p;
+      dfPrev.textContent = fmtDate('2026-01-05');
+      clearTimeout(dfSepTimer);
+      dfSepTimer = setTimeout(() => { bg(savePrefs()); }, 400);
+    });
+    dfSep.addEventListener('change', () => { clearTimeout(dfSepTimer); setDateFmt(undefined, dfSep.value); dfSep.value = dateSep(); dfPrev.textContent = fmtDate('2026-01-05'); });
     wrap.appendChild(h('div', { class: 'card' }, h('div', { class: 'card-title' }, t('settings.dateFmtCard')),
       h('div', { class: 'setting-desc' }, t('settings.dateFmtDesc')), dfGrid,
       h('div', { class: 'df-sep-row' },
@@ -4916,7 +5041,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   const isLocked = () => !!state.omk && (state.omk.status === 'restart' || state.omk.status === 'missing');
   function greyOut(el) { el.classList.add('greyed'); el.setAttribute('inert', ''); el.setAttribute('aria-disabled', 'true'); }
 
+  let activeTabLeave = null, injCommitChain = Promise.resolve();
   function render() {
+    if (activeTabLeave) { const fn = activeTabLeave; activeTabLeave = null; fn(); }
     const nav = document.getElementById('nav');
     const main = document.getElementById('main');
     const keepX = nav.scrollLeft;
@@ -4975,6 +5102,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     applyTheme(theme);
     applyStaticI18n();
     perfMark('WebUI script started', performance.now());
+    sh('if [ -d ' + q(BG_DIR) + ' ]; then for f in ' + q(BG_DIR) + '/*.pid; do [ -f "$f" ] || continue; b=${f%.pid}; p=$(cat "$f" 2>/dev/null); case "$p" in ""|0|*[!0-9]*) rm -f "$b.out" "$b.err" "$b.rc" "$b.pid" ;; *) kill -0 "$p" 2>/dev/null || rm -f "$b.out" "$b.err" "$b.rc" "$b.pid" ;; esac; done; fi');
     try { await timed('first data (1 root shell: config, version, OMK, link, props)', loadCore()); } finally {
       // The page opens with a "Loading…" notice (index.html); it goes away as soon as the first data is in, or if loading fails.
       const boot = document.getElementById('boot');

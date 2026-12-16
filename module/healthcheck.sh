@@ -42,23 +42,30 @@ rkp_on() { [ -f "$RKPD/post-fs-data.sh" ] && [ ! -f "$RKPD/disable" ] && [ ! -f 
 KEEP_IDS=" oh_my_keymint omk_control rkp_mfr_auto "
 
 if [ "$1" = fix ]; then
-  safe_id() { case "$1" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac; case "$KEEP_IDS" in *" $1 "*) return 1 ;; esac; [ -d "$MODS/$1" ]; }
-  note_off() { mkdir -p "$ADB/omk_control"; grep -qx "off $1" "$CHANGES" 2>/dev/null || echo "off $1" >> "$CHANGES"; }
+  safe_id() { case "$1" in ''|.|..|-*|*[!A-Za-z0-9._-]*) return 1 ;; esac; case "$KEEP_IDS" in *" $1 "*) return 1 ;; esac; [ -d "$MODS/$1" ]; }
+  note_off() { mkdir -p "$ADB/omk_control"; grep -qxF -- "off $1" "$CHANGES" 2>/dev/null || echo "off $1" >> "$CHANGES"; }
   # switch a module back on: drop its "disable" flag (the paths are guarded so an empty name can never reach /)
   flag_on() { rm -f -- "${MODS:?}/${1:?}/disable"; }
   case "$2" in
     omk-on)
       [ -d "$MODS/oh_my_keymint" ] || { echo "FIX=missing"; exit 1; }
-      flag_on oh_my_keymint && { grep -qx "on oh_my_keymint" "$CHANGES" 2>/dev/null || echo "on oh_my_keymint" >> "$CHANGES"; echo "FIX=ok"; } ;;
+      flag_on oh_my_keymint && { mkdir -p "$ADB/omk_control"; grep -qxF -- "on oh_my_keymint" "$CHANGES" 2>/dev/null || echo "on oh_my_keymint" >> "$CHANGES"; echo "FIX=ok"; } ;;
     tee-off)
       safe_id "$3" || { echo "FIX=bad id"; exit 1; }
       r=$(sh "$D/tee_setup.sh" disable "$3" 2>&1)
-      case "$r" in *TEE_DISABLED=[1-9]*) note_off "$3"; echo "FIX=ok" ;; *) echo "FIX=failed: $(printf '%s' "$r" | tail -n 1)"; exit 1 ;; esac ;;
+      case "$r" in
+        *TEE_DISABLED=[1-9]*)
+          note_off "$3"
+          case "$r" in *TEE_TA_DISABLED=1*) note_off TA_utl ;; esac
+          echo "FIX=ok" ;;
+        *) echo "FIX=failed: $(printf '%s' "$r" | tail -n 1)"; exit 1 ;;
+      esac ;;
     pif-keep)
       keep=$3; n=0
+      safe_id "$keep" || { echo "FIX=not an enabled provider"; exit 1; }
       # only the providers pif_check.sh lists as enabled; the kept one must be one of them
       list=$(sh "$D/pif_check.sh" 2>/dev/null | grep -v '^PIF_MOD=.*|1$' | sed -n 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|[^|]*|1|.*/\1/p')
-      printf '%s\n' "$list" | grep -qx "$keep" || { echo "FIX=not an enabled provider"; exit 1; }
+      printf '%s\n' "$list" | grep -qxF -- "$keep" || { echo "FIX=not an enabled provider"; exit 1; }
       for id in $list; do
         [ "$id" = "$keep" ] && continue
         safe_id "$id" || continue
@@ -72,8 +79,10 @@ if [ "$1" = fix ]; then
           [ "$what" = off ] && safe_id "$id" && flag_on "$id" && n=$((n + 1))
         done < "$CHANGES"
         # Tricky Addon goes off together with Tricky Store (tee_setup.sh): back on with it
-        grep -q '^off .*tricky' "$CHANGES" && [ -d "$MODS/tricky_store_addon" ] && flag_on tricky_store_addon
-        grep '^on ' "$CHANGES" > "$CHANGES.tmp"; mv -f "$CHANGES.tmp" "$CHANGES"
+        grep -q '^off .*tricky' "$CHANGES" && [ -d "$MODS/TA_utl" ] && flag_on TA_utl
+        _ct="$CHANGES.$$.tmp"
+        grep '^on ' "$CHANGES" > "$_ct" 2>/dev/null; _grc=$?
+        if [ "$_grc" -le 1 ] && mv -f "$_ct" "$CHANGES"; then :; else rm -f "$_ct"; fi
         [ -s "$CHANGES" ] || : > "$CHANGES"
       fi
       echo "FIX_COUNT=$n"; echo "FIX=ok" ;;

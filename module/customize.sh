@@ -9,13 +9,22 @@ SKIPUNZIP=1
 ADB="${OMK_TEST_ADB:-/data/adb}"
 LIVE_DIR="$ADB/modules/omk_control"
 HOME_DIR="$ADB/omk_control"
-dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"; return 0; }
+dlog() {
+  [ -f "$HOME_DIR/debug_log" ] || return 0
+  printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"
+  _sz=$(wc -c < "$HOME_DIR/debug.log" 2>/dev/null | tr -d ' ')
+  case "$_sz" in ''|*[!0-9]*) return 0 ;; esac
+  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.$$.tmp" && mv -f "$HOME_DIR/debug.log.$$.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.$$.tmp"; }
+  return 0
+}
 
 ui_print "- Installing OhMyKeymint-webui-addon (WebUI for OhMyKeymint)"
 
 # Require the original OhMyKeymint (qwq233/OhMyKeymint) before touching anything.
 # A copy installed a moment ago, even before the reboot, counts as installed.
-OMK_TMP="${TMPDIR:-/data/local/tmp}"
+OMK_TMP="${TMPDIR:-$MODPATH/.tmp}"
+mkdir -p "$OMK_TMP" 2>/dev/null
+[ "$OMK_TMP" = "$MODPATH/.tmp" ] && chmod 700 "$OMK_TMP" 2>/dev/null
 unzip -o "$ZIPFILE" omk_check.sh -d "$OMK_TMP" >&2 || abort "! Failed to read the package"
 OMK_INFO=$(sh "$OMK_TMP/omk_check.sh")
 omk() { printf '%s\n' "$OMK_INFO" | sed -n "s/^OMK_$1=//p" | head -n 1; }
@@ -55,7 +64,7 @@ esac
 
 # Play Integrity provider (PIF Inject by KOWX712, Play Integrity Fork by osm0sis, ...): information only, never blocks the install.
 # Several can be installed; the one that is switched on is the one that counts.
-unzip -o "$ZIPFILE" pif_check.sh -d "$OMK_TMP" >&2 2>/dev/null
+unzip -o "$ZIPFILE" pif_check.sh -d "$OMK_TMP" >/dev/null 2>&1
 if [ -f "$OMK_TMP/pif_check.sh" ]; then
   PIF_INFO=$(sh "$OMK_TMP/pif_check.sh" 2>/dev/null)
   rm -f "$OMK_TMP/pif_check.sh"
@@ -102,9 +111,10 @@ ask_key() {
     KEY="${k:-none}"; return
   fi
   command -v getevent >/dev/null 2>&1 || return
-  KEYF="$OMK_TMP/omk_key.$$"; : > "$KEYF"
+  KEYF="$OMK_TMP/omk_key.$$"; rm -f "$KEYF"; ( umask 077; : > "$KEYF" )
   getevent -ql > "$KEYF" 2>/dev/null &
   GEP=$!
+  trap 'kill "$GEP" 2>/dev/null; rm -f "$KEYF"; exit 130' INT TERM HUP
   ui_print " "
   ui_print " [*] You have $KEY_WAIT seconds, starting now"
   sleep 1
@@ -116,6 +126,7 @@ ask_key() {
     sleep 1; i=$((i - 1))
   done
   kill "$GEP" 2>/dev/null; wait "$GEP" 2>/dev/null; rm -f "$KEYF"
+  trap - INT TERM HUP
   case "$ev" in
     *VOLUMEUP*)   KEY=up ;;
     *VOLUMEDOWN*) KEY=down ;;
@@ -323,10 +334,16 @@ fi
 SRC="${SRC:-$LIVE_DIR}"
 if [ "$HOT_OK" = "1" ] && [ -f "$SRC/link.sh" ]; then
   if [ "$LINK_ACT" = link ]; then
-    case "$(sh "$SRC/link.sh" on 2>/dev/null | sed -n 's/^LINK_RESULT=//p')" in
-      ok) ui_print "- Linked: this WebUI is now also on the OhMyKeymint card" ;;
-      *)  ui_print "! Could not link the WebUI to the OhMyKeymint card (it stays on this module's card)" ;;
-    esac
+    if [ "$HOT_API" = "1" ] && [ ! -f "$LIVE_DIR/webroot/index.html" ] && [ ! -f "$LIVE_DIR/webui/index.html" ]; then
+      # ksud swaps $MODPATH into $LIVE_DIR after customize.sh exits; record the choice so omk_hot.sh links it post-swap.
+      mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR" && echo 1 > "$HOME_DIR/link_omk"
+      ui_print "- Linked: this WebUI will be placed on the OhMyKeymint card once hot install finishes"
+    else
+      case "$(sh "$SRC/link.sh" on 2>/dev/null | sed -n 's/^LINK_RESULT=//p')" in
+        ok) ui_print "- Linked: this WebUI is now also on the OhMyKeymint card" ;;
+        *)  ui_print "! Could not link the WebUI to the OhMyKeymint card (it stays on this module's card)" ;;
+      esac
+    fi
   elif [ "$LINK_ACT" = later ]; then
     :  # tee_setup.sh links it right after OhMyKeymint is installed
   elif [ "$LINK_ACT" = own ]; then
@@ -377,7 +394,7 @@ if [ "$HOT_OK" = "1" ] && [ -f "$SRC/tee_setup.sh" ]; then
       ui_print "- OhMyKeymint will be downloaded and installed right after this install finishes."
       ui_print "  Then the other injector is switched off and you reboot. Progress: Main tab"
       if [ "$MODPATH" = "$LIVE_DIR" ]; then
-        ( sleep 25; sh "$SRC/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1; sh "$SRC/status.sh" ) >/dev/null 2>&1 &
+        ( sleep 25; sh "$SRC/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1; sh "$SRC/status.sh" ) </dev/null >/dev/null 2>&1 &
       fi ;;
   esac
 fi
@@ -429,5 +446,6 @@ if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ] && [ "$HOT_API" = "0" ];
       sh "$LIVE_DIR/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1
       sh "$LIVE_DIR/status.sh"
     fi
-  ) >/dev/null 2>&1 &
+  ) </dev/null >/dev/null 2>&1 &
 fi
+rm -rf "$MODPATH/.tmp" 2>/dev/null

@@ -5,7 +5,7 @@
 ADB="${OMK_TEST_ADB:-/data/adb}"
 LIVE="$ADB/modules/omk_control"
 PROP="$LIVE/module.prop"
-HERE="${0%/*}"
+HERE="${0%/*}"; [ "$HERE" = "$0" ] && HERE=.
 [ -f "$PROP" ] || exit 0
 [ -f "$HERE/omk_check.sh" ] || HERE="$LIVE"
 

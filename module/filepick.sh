@@ -34,9 +34,9 @@ base() {
 # resolves to a path outside of it and is refused here.
 inside() {
   [ -n "$1" ] || return 1
-  _p=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+  _p=$(cd -- "$1" 2>/dev/null && pwd -P) || return 1
   case "$_p" in "$BASE"|"$BASE"/*) ;; *) return 1 ;; esac
-  case "$_p/" in "$BASE"/Android/data/*|"$BASE"/Android/obb/*) return 1 ;; esac
+  case "$_p/" in "$BASE"/[Aa][Nn][Dd][Rr][Oo][Ii][Dd]/[Dd][Aa][Tt][Aa]/*|"$BASE"/[Aa][Nn][Dd][Rr][Oo][Ii][Dd]/[Oo][Bb][Bb]/*) return 1 ;; esac
   printf '%s\n' "$_p"
 }
 telegram_dirs() {

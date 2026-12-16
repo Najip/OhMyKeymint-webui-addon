@@ -12,14 +12,29 @@ case "$0" in */*) SELF="${0%/*}" ;; *) SELF="." ;; esac
 
 # Stop the new-app monitor first (its pid file lives in the folder removed below).
 P=$(cat "$ADB/omk_control/autotarget.pid" 2>/dev/null)
-if [ -n "$P" ] && tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q autotarget; then kill "$P" 2>/dev/null; fi
+case "$P" in
+  ''|0|*[!0-9]*) ;;
+  *)
+    if tr '\0' ' ' < "/proc/$P/cmdline" 2>/dev/null | grep -q autotarget; then
+      kill "$P" 2>/dev/null
+      _w=0
+      while [ "$_w" -lt 10 ] && kill -0 "$P" 2>/dev/null; do
+        sleep 0.1 2>/dev/null || { sleep 1; break; }
+        _w=$((_w + 1))
+      done
+    fi ;;
+esac
 
 # Backups of config and keyboxes (they can hold private keys) and the keybox library.
 rm -rf "$ADB/omk_control"
 
 # Temp files left behind by an interrupted write (only the names this module uses).
-rm -f "$CFG/keybox.xml.incoming.tmp" "$CFG/keybox_strongbox.xml.incoming.tmp" \
-      "$CFG/config.toml.new" "$CFG/injector.toml.new"
+rm -f "$CFG/keybox.xml.incoming.tmp" "$CFG"/keybox.xml.incoming.*.tmp \
+      "$CFG/keybox_strongbox.xml.incoming.tmp" "$CFG"/keybox_strongbox.xml.incoming.*.tmp \
+      "$CFG/config.toml.incoming.tmp" "$CFG"/config.toml.incoming.*.tmp \
+      "$CFG/injector.toml.incoming.tmp" "$CFG"/injector.toml.incoming.*.tmp \
+      "$CFG/config.toml.new" "$CFG"/config.toml.*.new \
+      "$CFG/injector.toml.new" "$CFG"/injector.toml.*.new
 
 # Staging folders left behind by an interrupted hot install.
 rm -rf "$ADB/modules/omk_control"/webroot.new.* "$ADB/modules/omk_control"/webroot.old.* "$ADB/modules/omk_control"/webui.old.*

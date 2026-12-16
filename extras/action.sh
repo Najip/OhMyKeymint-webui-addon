@@ -21,7 +21,7 @@ fi
 [ -n "$OMK_TEST_CLOSE_SECS" ] && exit 0
 CLOSER='sleep "$1"; f=$(dumpsys window 2>/dev/null | grep -m 1 mCurrentFocus)
 case "$f" in
-  *me.weishu.kernelsu/*|*com.rifsxd.ksunext/*|*com.sukisu.ultra/*|*com.topjohnwu.magisk/*|*com.dergoogler.mmrl/*|*com.dergoogler.mmrl.wx/*) input keyevent 4 ;;
+  *me.weishu.kernelsu/*|*com.rifsxd.ksunext/*|*com.sukisu.nova/*|*com.sukisu.ultra/*|*com.resukisu.resukisu/*|*com.topjohnwu.magisk/*|*com.dergoogler.mmrl/*|*com.dergoogler.mmrl.wx/*) input keyevent 4 ;;
 esac'
 # detached, so it keeps running after this script (and the manager's shell for it) has ended
 if command -v setsid >/dev/null 2>&1; then
