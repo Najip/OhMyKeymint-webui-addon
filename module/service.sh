@@ -29,5 +29,5 @@ HC_CHANGES=/data/adb/omk_control/health_changes
   sh "$MODDIR/status.sh"
   sleep 120
   sh "$MODDIR/status.sh"
-) >/dev/null 2>&1 &
+) </dev/null >/dev/null 2>&1 &
 exit 0

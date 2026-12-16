@@ -14,7 +14,7 @@ dlog() {
   printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"
   _sz=$(wc -c < "$HOME_DIR/debug.log" 2>/dev/null | tr -d ' ')
   case "$_sz" in ''|*[!0-9]*) return 0 ;; esac
-  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.tmp" && mv -f "$HOME_DIR/debug.log.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.tmp"; }
+  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.$$.tmp" && mv -f "$HOME_DIR/debug.log.$$.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.$$.tmp"; }
   return 0
 }
 
@@ -111,7 +111,7 @@ ask_key() {
     KEY="${k:-none}"; return
   fi
   command -v getevent >/dev/null 2>&1 || return
-  KEYF="$OMK_TMP/omk_key.$$"; ( umask 077; : > "$KEYF" )
+  KEYF="$OMK_TMP/omk_key.$$"; rm -f "$KEYF"; ( umask 077; : > "$KEYF" )
   getevent -ql > "$KEYF" 2>/dev/null &
   GEP=$!
   trap 'kill "$GEP" 2>/dev/null; rm -f "$KEYF"; exit 130' INT TERM HUP
@@ -394,7 +394,7 @@ if [ "$HOT_OK" = "1" ] && [ -f "$SRC/tee_setup.sh" ]; then
       ui_print "- OhMyKeymint will be downloaded and installed right after this install finishes."
       ui_print "  Then the other injector is switched off and you reboot. Progress: Main tab"
       if [ "$MODPATH" = "$LIVE_DIR" ]; then
-        ( sleep 25; sh "$SRC/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1; sh "$SRC/status.sh" ) >/dev/null 2>&1 &
+        ( sleep 25; sh "$SRC/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1; sh "$SRC/status.sh" ) </dev/null >/dev/null 2>&1 &
       fi ;;
   esac
 fi
@@ -446,5 +446,6 @@ if [ "$HOT_OK" = "1" ] && [ "$MODPATH" != "$LIVE_DIR" ] && [ "$HOT_API" = "0" ];
       sh "$LIVE_DIR/tee_setup.sh" replace > "$HOME_DIR/tee_setup.result" 2>&1
       sh "$LIVE_DIR/status.sh"
     fi
-  ) >/dev/null 2>&1 &
+  ) </dev/null >/dev/null 2>&1 &
 fi
+rm -rf "$MODPATH/.tmp" 2>/dev/null

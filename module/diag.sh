@@ -77,9 +77,9 @@ run() {
   for f in $(ls -1t "$CFGDIR"/logs/* "$ADB"/omk/*.log "$CFGDIR"/*.log 2>/dev/null | head -n 2); do
     [ -f "$f" ] || continue
     echo "--- warnings and errors in $f (last 40)"
-    grep -i -E 'warn|error|fail|revok|invalid|keybox|attest|reject|denied|panic' "$f" 2>/dev/null | grep -v -i -E 'seed|secret|nonce|private' | tail -n 40
+    grep -i -E 'warn|error|fail|revok|invalid|keybox|attest|reject|denied|panic' "$f" 2>/dev/null | grep -v -i -E 'seed|secret|nonce|private|privkey|imei|meid|serial|root_kek|hmac_key|master_key|BEGIN .* KEY|MII[A-Za-z0-9+/]{20}' | tail -n 40
     echo "--- last 40 lines of $f"
-    tail -n 40 "$f" | grep -v -i -E 'seed|secret|nonce|private'
+    tail -n 40 "$f" | grep -v -i -E 'seed|secret|nonce|private|privkey|imei|meid|serial|root_kek|hmac_key|master_key|BEGIN .* KEY|MII[A-Za-z0-9+/]{20}'
   done
 
   sec "Running OMK processes"
@@ -145,7 +145,7 @@ run() {
   echo "newest backups:"; ls -1t "$HOME_DIR/backup" 2>/dev/null | head -n 6 | sed 's/^/  /'
 
   sec "Log (omk / keymint / injector / keystore errors, last 60 lines)"
-  logcat -d 2>/dev/null | grep -i -E 'omk|keymint|injector|keystore|attest' | grep -v -i -E 'TaskSnapshot|seed|secret' | tail -n 80
+  logcat -d 2>/dev/null | grep -i -E 'omk|keymint|injector|keystore|attest' | grep -v -i -E 'TaskSnapshot|seed|secret|nonce|private|privkey|imei|meid|serial|root_kek|hmac_key|master_key|BEGIN .* KEY|MII[A-Za-z0-9+/]{20}' | tail -n 80
 }
 
 mkdir -p "$OUTDIR" 2>/dev/null

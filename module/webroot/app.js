@@ -139,7 +139,8 @@
       if (!m && !/^GONE/m.test(o) && ++blind < 20) continue;
       const rc = m ? parseInt(m[1], 10) : 1;
       const done = !!m || /^GONE/m.test(o);
-      const res = await sh('B=' + q(base) + '; cat "$B.out" 2>/dev/null; echo "@@BGERR@@"; cat "$B.err" 2>/dev/null' + (done ? '; rm -f "$B.out" "$B.err" "$B.rc" "$B.pid"' : ''));
+      const clean = done ? '; rm -f "$B.out" "$B.err" "$B.rc" "$B.pid"' : '; kill -0 "$(cat "$B.pid" 2>/dev/null)" 2>/dev/null || rm -f "$B.out" "$B.err" "$B.rc" "$B.pid"';
+      const res = await sh('B=' + q(base) + '; cat "$B.out" 2>/dev/null; echo "@@BGERR@@"; cat "$B.err" 2>/dev/null' + clean);
       // the manager trims the last newline of an answer: with nothing after the marker (no error text) there is none
       const parts = String(res.out || '').split(/@@BGERR@@\n?/);
       return { ok: !!m && rc === 0, out: parts[0] || '', err: (parts[1] || '') + (/^GONE/m.test(o) ? ' (stopped)' : '') };
@@ -178,11 +179,12 @@
       try { good = !!(await check()); } catch (e) { good = false; }
     }
     if (good) {
-      noteErr(label + ': reported a failure (' + errOf(r) + ', out: ' + String(r.out || '').trim().slice(0, 120) + ') but the change is in place: counted as saved');
+      noteErr(label + ': reported a failure (' + errOf(r) + ') but the change is in place: counted as saved');
       return { ok: true, code: 0, out: r.out || '', err: '', verified: true };
     }
     return Object.assign({}, r, { err: errOf(r, label) });
   }
+  const tmpTag = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   // true when the file holds exactly this text
   const fileIs = async (path, text) => { const f = await readFile(path); return f.ok && sameText(f.text, text); };
   // A small write (a flag, a settings file): checkCmd is a test that holds when the change is in place.
@@ -192,12 +194,12 @@
   async function writeFile(path, text) {
     // OMK generates its secrets when it first creates these files; never create them from here.
     if ((path === CFG && !state.cfgOk) || (path === INJ && !state.injOk)) return { ok: false, out: '', err: t('err.waitFirstStart') };
-    const base = path.split('/').pop();
+    const base = path.split('/').pop(), tmp = path + '.' + tmpTag() + '.new', bk = BK + '/' + base + '.' + stamp();
     const r = await sh(
-      'mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
-      '[ -f ' + q(path) + ' ] && cp ' + q(path) + ' ' + q(BK + '/' + base + '.' + stamp()) + '; ' +
-      "echo '" + b64(text) + "' | base64 -d > " + q(path + '.new') + ' && ' +
-      'cat ' + q(path + '.new') + ' > ' + q(path) + '; rc=$?; rm -f ' + q(path + '.new') + pruneCmd(base) + '; (exit $rc)');
+      'T=' + q(tmp) + '; P=' + q(path) + '; B=' + q(bk) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + ' && ' +
+      'if [ -f "$P" ]; then ( umask 077; cp "$P" "$B" ) && chmod 600 "$B"; fi && ' +
+      '( umask 077; echo ' + q(b64(text)) + ' | base64 -d > "$T" ) && [ -s "$T" ] && ' +
+      '{ cat "$T" > "$P" || { [ -s "$B" ] && cat "$B" > "$P" 2>/dev/null; false; }; }; rc=$?; rm -f "$T"' + pruneCmd(base) + '; (exit $rc)');
     return confirmed(r, base, () => fileIs(path, text));
   }
 
@@ -205,14 +207,15 @@
   // for keyboxes. Keeps owner/SELinux label of the old file and backs it up first.
   // sameAs: a file the result must equal (a restored backup); a reported failure then counts only when they differ.
   async function atomicReplace(dest, fillCmd, sameAs) {
-    const name = dest.split('/').pop();
+    const name = dest.split('/').pop(), tmp = dest + '.incoming.' + tmpTag() + '.tmp', ref = dest === KB_SB ? KB_TEE : '';
     const r = await sh(
-      'T=' + q(dest + '.incoming.tmp') + '; D=' + q(dest) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + '; ' +
-      '( ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
-      'if [ -f "$D" ]; then cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + '; chmod "$(stat -c %a "$D")" "$T"; chown $(stat -c %u:%g "$D") "$T"; chcon --reference="$D" "$T" 2>/dev/null; fi; ' +
+      'T=' + q(tmp) + '; D=' + q(dest) + '; R=' + q(ref) + '; mkdir -p ' + q(BK) + ' && chmod 700 ' + q(HOME) + ' ' + q(BK) + ' && ' +
+      '( umask 077; ' + fillCmd + ' ) > "$T" && chmod 600 "$T" && { ' +
+      'if [ -f "$D" ]; then ( umask 077; cp "$D" ' + q(BK + '/' + name + '.' + stamp()) + ' ) && chmod "$(stat -c %a "$D")" "$T" && chown "$(stat -c %u:%g "$D")" "$T" && { chcon --reference="$D" "$T" 2>/dev/null; true; }; ' +
+      'elif [ -n "$R" ] && [ -f "$R" ]; then chmod "$(stat -c %a "$R")" "$T" 2>/dev/null; chown "$(stat -c %u:%g "$R")" "$T" 2>/dev/null; chcon --reference="$R" "$T" 2>/dev/null; true; fi && ' +
       'mv -f "$T" "$D" && { restorecon "$D" 2>/dev/null; true; }; }; rc=$?; rm -f "$T"' + pruneCmd(name) + '; (exit $rc)');
     if (!sameAs) return r;
-    return confirmed(r, name, async () => /^@@SAME@@$/m.test((await sh('[ -s ' + q(sameAs) + ' ] && [ "$(sha256sum < ' + q(sameAs) + ')" = "$(sha256sum < ' + q(dest) + ')" ] && echo @@SAME@@')).out || ''));
+    return confirmed(r, name, async () => /^@@SAME@@$/m.test((await sh('[ -s ' + q(sameAs) + ' ] && cmp -s ' + q(sameAs) + ' ' + q(dest) + ' && echo @@SAME@@')).out || ''));
   }
 
   // ---------- tiny DOM helper ----------
@@ -247,8 +250,11 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.className = ''; toastCode = ''; }, ms || (code ? 9000 : 3200));
   }
+  const scrubUrl = (s) => String(s || '').replace(/https?:\/\/[^\s"'<>]+/gi, (u) => {
+    try { const p = new URL(u); return p.protocol + '//' + p.host + '/...'; } catch (e) { return '[url]'; }
+  });
   // every error toast also goes into the saved log (developer options), so a report shows what the user saw
-  const toastErr = (code, msg) => { noteErr(code + ' ' + msg); toast(msg, true, 9000, code); };
+  const toastErr = (code, msg) => { noteErr(code + ' ' + scrubUrl(msg)); toast(msg, true, 9000, code); };
   // ---- Error codes: every failure has one, and each points to its own section of docs/troubleshooting.md.
   const UPD_CODE = { badurl: 'UPD-01', nodownloader: 'UPD-02', nodownload: 'UPD-03', badhash: 'UPD-04', badzip: 'UPD-05', nomanager: 'UPD-06', failed: 'UPD-07', clash: 'UPD-10' };
   const INS_CODE = { badurl: 'INS-01', nodownloader: 'INS-02', noapi: 'INS-03', noasset: 'INS-04', nodownload: 'INS-05', badzip: 'INS-06', nomanager: 'INS-07', failed: 'INS-08' };
@@ -546,6 +552,9 @@
 
   function buildForm(defs, extraFooter) {
     const box = h('div', { class: 'form' });
+    const formDirty = h('span', { class: 'unsaved', style: 'display:none' });
+    box.addEventListener('input', () => { formDirty.textContent = '1'; });
+    box.addEventListener('change', () => { formDirty.textContent = '1'; });
     const ctrls = [];
     let parent = box;
     defs.forEach((d) => {
@@ -635,7 +644,7 @@
           sync();
           if (m === 'custom') disp.focus();
         }));
-        disp.addEventListener('input', () => { if (mode === 'custom') { rawVal = ''; iso = parseDate(disp.value); } });
+        disp.addEventListener('input', () => { if (mode === 'custom') { iso = parseDate(disp.value); rawVal = iso ? '' : disp.value.trim(); } });
         disp.addEventListener('change', () => { if (mode !== 'custom') return; const p = parseDate(disp.value); if (p) { iso = p; rawVal = ''; disp.value = fmtDate(iso); } else { iso = ''; rawVal = disp.value.trim(); } sync(); });
         native.addEventListener('change', () => { if (!native.value) return; rawVal = ''; iso = native.value; mode = 'custom'; disp.value = fmtDate(iso); sync(); });
         if (mode === 'custom') disp.value = isIso(iso) ? fmtDate(iso) : rawVal;
@@ -737,17 +746,21 @@
         if (JSON.stringify(next) !== JSON.stringify(state.telUser || {})) {
           const lines = Object.keys(next).filter((k) => /^[a-z0-9]+$/.test(k) && /^[0-9A-Fa-f]{1,20}$/.test(next[k])).map((k) => k + '=' + next[k]);
           const want = lines.join('\n');
-          const w = await confirmed(await sh(lines.length ? "printf '%s\\n' " + lines.map(q).join(' ') + ' > ' + q(TEL_USER) + '; chmod 600 ' + q(TEL_USER) : 'rm -f ' + q(TEL_USER)),
+          const tmpTel = TEL_USER + '.' + tmpTag() + '.tmp';
+          const w = await confirmed(await sh(lines.length
+            ? 'mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ( umask 077; printf \'%s\\n\' ' + lines.map(q).join(' ') + ' > ' + q(tmpTel) + ' ) && chmod 600 ' + q(tmpTel) + ' && mv -f ' + q(tmpTel) + ' ' + q(TEL_USER) + '; rc=$?; rm -f ' + q(tmpTel) + '; (exit $rc)'
+            : 'rm -f ' + q(TEL_USER)),
             'telephony_user', async () => (lines.length ? fileIs(TEL_USER, want) : /^@@GONE@@$/m.test((await sh('[ ! -f ' + q(TEL_USER) + ' ] && echo @@GONE@@')).out || '')));
           if (w.ok) state.telUser = next; else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
         }
       }
+      formDirty.textContent = '';
       // without the restart, OMK keeps using the old values until the next reboot
       if (needKeymint && !needReboot && await restart('keymint', true)) toast(t('toast.savedRestarted', { n: changed }));
       else toast(t(needReboot ? 'toast.savedReboot' : 'toast.saved', { n: changed }));
       render();
     }));
-    box.appendChild(h('div', { class: 'actions' }, save, extraFooter || null));
+    box.appendChild(h('div', { class: 'actions' }, save, extraFooter || null, formDirty));
     return box;
   }
 
@@ -920,11 +933,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const scheduleCommit = () => { clearTimeout(commitTimer); commitTimer = setTimeout(() => runCommit(false), 450); };
     const markChanged = () => { refreshDirty(); scheduleCommit(); };
     const commitNow = (hard) => { refreshDirty(); clearTimeout(commitTimer); runCommit(hard); };
+    activeTabLeave = () => { if (commitTimer) { clearTimeout(commitTimer); commitTimer = null; runCommit(false); } };
     async function runCommit(hard) {
       if (committing) { pendingCommit = true; return; }
       if (JSON.stringify(list) === baseline) return;
       committing = true; setBusy(true, hard);
-      try { await commit(); } finally {
+      try { await (injCommitChain = injCommitChain.then(() => commit(), () => commit())); } finally {
         committing = false; setBusy(false, hard);
         if (pendingCommit) { pendingCommit = false; scheduleCommit(); }
       }
@@ -933,6 +947,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // through its own work (the deselect scan can take seconds) and the write - then clear. Input is blocked while
     // greyed, so bulk actions can't overlap; a single-toggle soft write already in flight is waited out first.
     async function runBulk(mutate) {
+      clearTimeout(commitTimer); commitTimer = null;
       setBusy(true, true);
       await nextFrame();   // let the greyed/blocked state paint before the scan and the (synchronous) list redraw
       try {
@@ -1029,6 +1044,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // added apps since the tab opened, so the file is re-read first and anything it added is kept (extra).
     async function commit() {
       let base = state.inj;
+      const snap = list.slice();
       const fresh = await readFile(INJ);
       let extra = 0;
       let before = JSON.parse(baseline);
@@ -1036,26 +1052,29 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         before = T.getArray(fresh.text, '', 'scoop') || [];
         base = fresh.text;
         const was = JSON.parse(baseline);
-        (T.getArray(fresh.text, '', 'scoop') || []).forEach((p) => { if (!was.includes(p) && !list.includes(p)) { list.push(p); extra++; } });
+        (T.getArray(fresh.text, '', 'scoop') || []).forEach((p) => { if (!was.includes(p) && !snap.includes(p)) { snap.push(p); if (!list.includes(p)) list.push(p); extra++; } });
       }
-      const next = T.set(base, '', 'scoop', T.arrayLiteral(list, true));
+      const next = T.set(base, '', 'scoop', T.arrayLiteral(snap, true));
       const r = await writeFile(INJ, next);
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
       state.inj = next;
       // Apps whose routing just flipped (added or removed) - managers, this WebUI's host and core Android excluded.
-      const changed = before.concat(list).filter((p, i, a) => a.indexOf(p) === i && before.includes(p) !== list.includes(p)
+      const changed = before.concat(snap).filter((p, i, a) => a.indexOf(p) === i && before.includes(p) !== snap.includes(p)
         && T.PKG_RE.test(p) && !NO_CLOSE.includes(p) && !MANAGER_PKGS.includes(p));
-      const off = before.filter((p) => !list.includes(p) && T.PKG_RE.test(p));
-      const on = list.filter((p) => !before.includes(p));
+      const off = before.filter((p) => !snap.includes(p) && T.PKG_RE.test(p));
+      const on = snap.filter((p) => !before.includes(p));
       if (off.length || on.length) {
         const cur = (await sh('cat ' + q(AUTO_SKIP) + ' 2>/dev/null')).out.split('\n').map((x) => x.trim()).filter((x) => T.PKG_RE.test(x));
         const skip = Array.from(new Set(cur.concat(off))).filter((p) => !on.includes(p));
         const want = skip.join('\n');
-        const w = await confirmed(await sh(skip.length ? "printf '%s\\n' " + skip.map(q).join(' ') + ' > ' + q(AUTO_SKIP) : 'rm -f ' + q(AUTO_SKIP)),
+        const tmpSkip = AUTO_SKIP + '.' + tmpTag() + '.tmp';
+        const w = await confirmed(await sh(skip.length
+          ? 'mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ( umask 077; printf \'%s\\n\' ' + skip.map(q).join(' ') + ' > ' + q(tmpSkip) + ' ) && mv -f ' + q(tmpSkip) + ' ' + q(AUTO_SKIP) + '; rc=$?; rm -f ' + q(tmpSkip) + '; (exit $rc)'
+          : 'rm -f ' + q(AUTO_SKIP)),
           'auto_skip', async () => (skip.length ? fileIs(AUTO_SKIP, want) : /^@@GONE@@$/m.test((await sh('[ ! -f ' + q(AUTO_SKIP) + ' ] && echo @@GONE@@')).out || '')));
         if (!w.ok) toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
       }
-      baseline = JSON.stringify(list);
+      baseline = JSON.stringify(snap);
       refreshDirty();
       if (extra) draw();
       // Make the new routing take hold now: stop each changed app and drop its cache (cache only, never data, so
@@ -2300,28 +2319,31 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       box.scrollTop = box.scrollHeight;
     };
     sw.addEventListener('change', async () => {
-      const on = sw.checked;
-      await sh('sh ' + q(DBG_SH) + (on ? ' on' : ' off'));
-      // Single log switch: also set OhMyKeymint's own log level (config.toml + injector.toml) to match, and hot-apply it
-      // with a keymint restart so one toggle governs all logging. The restart is hot (no reboot) and does not swap the
-      // WebUI's files, so it will not make this page go stale the way a zip hot-update can.
+      if (sw.disabled) return;
+      sw.disabled = true;
       try {
-        const fresh = await shParts([['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)]]);
-        const cfg0 = (fresh.cfg && fresh.cfg.ok && fresh.cfg.out.trim()) ? fresh.cfg.out : state.cfg;
-        const inj0 = (fresh.inj && fresh.inj.ok && fresh.inj.out.trim()) ? fresh.inj.out : state.inj;
-        const lvl = T.quote(on ? 'debug' : 'off');
-        const cfg1 = cfg0 ? T.set(cfg0, 'main', 'log_level', lvl) : cfg0;
-        const inj1 = inj0 ? T.set(inj0, 'main', 'log_level', lvl) : inj0;
-        // Two separate files, per-file temp in writeFile: write them together, nothing to clobber.
-        const lw = [];
-        if (cfg1 && cfg1 !== state.cfg) lw.push(['cfg', CFG, cfg1]);
-        if (inj1 && inj1 !== state.inj) lw.push(['inj', INJ, inj1]);   // injector re-reads per app, no restart
-        const lr = await Promise.all(lw.map((j) => writeFile(j[1], j[2])));
-        let hotNeeded = false;
-        lw.forEach((j, i) => { if (lr[i].ok) { state[j[0]] = j[2]; if (j[0] === 'cfg') hotNeeded = true; } });
-        if (hotNeeded) await restart('keymint', true);   // config.toml log level applies after a (hot) keymint restart
-      } catch (e) { /* the debug switch itself already applied; OMK's own level is best-effort */ }
-      await load();
+        const on = sw.checked;
+        await sh('sh ' + q(DBG_SH) + (on ? ' on' : ' off'));
+        // Single log switch: also set OhMyKeymint's own log level (config.toml + injector.toml) to match, and hot-apply it
+        // with a keymint restart so one toggle governs all logging. The restart is hot (no reboot) and does not swap the
+        // WebUI's files, so it will not make this page go stale the way a zip hot-update can.
+        try {
+          const fresh = await shParts([['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)]]);
+          const cfg0 = (fresh.cfg && fresh.cfg.ok && fresh.cfg.out.trim()) ? fresh.cfg.out : state.cfg;
+          const inj0 = (fresh.inj && fresh.inj.ok && fresh.inj.out.trim()) ? fresh.inj.out : state.inj;
+          const lvl = T.quote(on ? 'debug' : 'off');
+          const cfg1 = cfg0 ? T.set(cfg0, 'main', 'log_level', lvl) : cfg0;
+          const inj1 = inj0 ? T.set(inj0, 'main', 'log_level', lvl) : inj0;
+          const lw = [];
+          if (cfg1 && cfg1 !== cfg0) lw.push(['cfg', CFG, cfg1]);
+          if (inj1 && inj1 !== inj0) lw.push(['inj', INJ, inj1]);   // injector re-reads per app, no restart
+          const lr = await Promise.all(lw.map((j) => writeFile(j[1], j[2])));
+          let hotNeeded = false;
+          lw.forEach((j, i) => { if (lr[i].ok) { state[j[0]] = j[2]; if (j[0] === 'cfg') hotNeeded = true; } });
+          if (hotNeeded) await restart('keymint', true);   // config.toml log level applies after a (hot) keymint restart
+        } catch (e) { /* the debug switch itself already applied; OMK's own level is best-effort */ }
+        await load();
+      } finally { sw.disabled = false; }
     });
     const capture = h('button', { class: 'btn primary', onclick: async () => { await sh('sh ' + q(DBG_SH) + ' snapshot'); await load(); toast(t('toast.captured')); } }, t('btn.capture'));
     const refresh = h('button', { class: 'btn', onclick: async () => { await load(); toast(t('toast.logRefreshed')); } }, t('btn.refresh'));
@@ -2977,7 +2999,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     hcRows([4, 5, 11]);
   }
   // rows: the tests a fix can change; only those are checked again afterwards (one after the other)
-  const hcRows = (rows) => rows.reduce((p, n) => p.then(() => runHealthRow(n)), Promise.resolve());
+  let hcRowChain = Promise.resolve();
+  const hcRows = (rows) => {
+    const run = () => rows.reduce((p, n) => p.then(() => runHealthRow(n)), Promise.resolve());
+    hcRowChain = hcRowChain.then(run, run);
+    return hcRowChain;
+  };
   async function hcFix(args, okKey, rows) {
     if (hcs.busy) return;
     hcs.busy = true; render();
@@ -3394,11 +3421,22 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
 
   // ---- inspect: a small DER reader for the certificate dates and serials (no network, no libraries)
   function derTLV(b, p) {
+    if (p + 2 > b.length) return null;
     const tag = b[p]; let len = b[p + 1], o = p + 2;
-    if (len & 0x80) { const n = len & 0x7f; len = 0; for (let i = 0; i < n; i++) len = len * 256 + b[o + i]; o += n; }
+    if (len & 0x80) {
+      const n = len & 0x7f;
+      if (!n || n > 4 || o + n > b.length) return null;
+      len = 0; for (let i = 0; i < n; i++) len = len * 256 + b[o + i]; o += n;
+    }
+    if (o + len > b.length) return null;
     return { tag, start: o, end: o + len };
   }
-  function derKids(b, t0) { const out = []; let p = t0.start; while (p < t0.end) { const c = derTLV(b, p); out.push(c); p = c.end; } return out; }
+  function derKids(b, t0) {
+    if (!t0) return [];
+    const out = []; let p = t0.start;
+    while (p < t0.end) { const c = derTLV(b, p); if (!c || c.end > t0.end || c.end <= p) break; out.push(c); p = c.end; }
+    return out;
+  }
   function derTime(b, tlv) {
     const s = String.fromCharCode.apply(null, Array.from(b.slice(tlv.start, tlv.end)));
     const m = tlv.tag === 0x17 ? /^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?Z$/.exec(s) : /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?Z$/.exec(s);
@@ -3591,7 +3629,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // opts.onPick(text, name): resolves false when the file was not taken (the picker then stays open);
   // opts.fallback(): opens Android's own picker
+  let fpOpen = false;
   async function openFilePicker(opts) {
+    if (fpOpen) return;
+    fpOpen = true;
+    let closed = false;
     const st = { base: '', dir: '', places: [], items: [], sel: null, all: false, key: 'date', desc: true, found: false, busy: false, shown: FP_SHOWN, q: '' };
     const run = (args) => sh('sh ' + q(FILEPICK) + ' ' + args);
     const kv = (out, k) => { const m = new RegExp('^' + k + '=(.*)$', 'm').exec(String(out || '')); return m ? m[1] : ''; };
@@ -3622,6 +3664,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const remember = () => { if (st.dir) run('save ' + q(st.dir) + ' ' + q(st.key + '-' + (st.desc ? 'desc' : 'asc'))); };
     function close() {
+      if (closed) return;
+      closed = true; fpOpen = false;
       document.removeEventListener('keydown', onKey);
       overlay.remove(); dim(false);
       remember();
@@ -3712,6 +3756,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       note(t('fp.loading')); drawFoot();
       const r = await run('list ' + q(dir) + (st.all ? ' all' : ''));
       st.busy = false;
+      if (closed) return;
       const shown = kv(r.out, 'DIR');
       if (!shown || !/^LIST=ok$/m.test(r.out || '')) { st.items = []; draw(); note(t('fp.failed')); return; }
       st.dir = shown; st.items = fpParse(r.out);
@@ -3723,6 +3768,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       drawPlaces(); drawCrumbs(); note(t('fp.searching')); drawFoot();
       const r = await shBg('sh ' + q(FILEPICK) + ' find');
       st.busy = false;
+      if (closed) return;
       st.items = fpParse(r.out).filter((it) => !it.dir);
       st.items.forEach((it) => { it.kb = true; });
       draw();
@@ -3732,6 +3778,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (!it || st.busy) return;
       st.busy = true; drawFoot();
       const r = await run('read ' + q(fullPath(it)));
+      if (closed) return;
       const res = kv(r.out, 'READ');
       let text = null;
       if (res === 'ok') { try { text = fpText(String(r.out).split('@@DATA@@\n')[1] || ''); } catch (e) { text = null; } }
@@ -3744,6 +3791,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       let taken;
       try { taken = await opts.onPick(text, it.name); } catch (e) { taken = false; toastErr('KBX-02', t('keybox.badXml')); }
       st.busy = false;
+      if (closed) return;
       if (taken === false) { st.sel = null; drawList(); drawFoot(); return; }   // not a keybox: the message says so, pick another
       close();
     });
@@ -3758,6 +3806,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     document.addEventListener('keydown', onKey);
     note(t('fp.loading')); drawFoot();
     const w = await run('where');
+    if (closed) return;
     st.base = kv(w.out, 'BASE');
     if (!st.base) {
       // the storage cannot be listed from here: say so and leave Android's picker as the way in
@@ -3926,13 +3975,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     async function saveSettings() {
       const json = JSON.stringify({ auto: kset.auto, limit: kset.limit, expired: kset.expired });
-      const tmp = KB_SET + '.tmp';
-      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && echo ' + q(b64(json)) + ' | base64 -d > ' + q(tmp) +
-        ' && chmod 600 ' + q(tmp) + ' && mv -f ' + q(tmp) + ' ' + q(KB_SET) + '; rc=$?; rm -f ' + q(tmp) + '; (exit $rc)'),
+      const tmp = KB_SET + '.' + tmpTag() + '.tmp';
+      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ( umask 077; echo ' + q(b64(json)) + ' | base64 -d > ' + q(tmp) +
+        ' ) && chmod 600 ' + q(tmp) + ' && mv -f ' + q(tmp) + ' ' + q(KB_SET) + '; rc=$?; rm -f ' + q(tmp) + '; (exit $rc)'),
         'keybox settings', () => fileIs(KB_SET, json));
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: r.err })); }
       await loadLib();
     }
+    let setSaveTimer = null;
+    const queueSaveSettings = () => { clearTimeout(setSaveTimer); setSaveTimer = setTimeout(() => { saveSettings(); }, 250); };
     // The library sits in a collapsed dropdown; the clean-up switch and the limit are inside it (one setting for both libraries).
     const setUIs = [];
     const sums = {};
@@ -3947,7 +3998,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     function settingsBlock() {
       const cb = h('input', { type: 'checkbox' });
       const exp = h('input', { type: 'checkbox' });
-      exp.addEventListener('change', () => { kset.expired = exp.checked; syncSettings(); saveSettings(); });
+      exp.addEventListener('change', () => { kset.expired = exp.checked; syncSettings(); queueSaveSettings(); });
       // - [ 5 ] +  : themed stepper, only as wide as its number
       const num = h('input', { type: 'text', class: 'step-val', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '2', 'aria-label': t('keybox.limitTitle') });
       const minus = h('button', { type: 'button', class: 'step-btn', 'aria-label': '-' }, '\u2212');
@@ -3956,9 +4007,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const setLimit = (v) => {
         const n = Math.round(Number(v));
         kset.limit = Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : kset.limit;
-        syncSettings(); saveSettings();
+        syncSettings(); queueSaveSettings();
       };
-      cb.addEventListener('change', () => { kset.auto = cb.checked; syncSettings(); saveSettings(); });
+      cb.addEventListener('change', () => { kset.auto = cb.checked; syncSettings(); queueSaveSettings(); });
       num.addEventListener('change', () => setLimit(num.value));
       minus.addEventListener('click', () => setLimit(kset.limit - 1));
       plus.addEventListener('click', () => setLimit(kset.limit + 1));
@@ -3981,9 +4032,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
 
     async function storeKeybox(slot, name, xml) {
-      const dest = DIR[slot] + '/' + name, tmp = dest + '.tmp';
-      const r = await sh('mkdir -p ' + q(DIR[slot]) + ' && chmod 700 ' + q(HOME) + ' ' + q(DIR[slot]) + ' && echo ' + q(b64(xml)) + ' | base64 -d > ' + q(tmp) +
-        ' && chmod 600 ' + q(tmp) + ' && mv -f ' + q(tmp) + ' ' + q(dest) + '; rc=$?; rm -f ' + q(tmp) + '; (exit $rc)');
+      const dest = DIR[slot] + '/' + name, tmp = dest + '.' + tmpTag() + '.tmp';
+      const r = await sh('mkdir -p ' + q(DIR[slot]) + ' && chmod 700 ' + q(HOME) + ' ' + q(DIR[slot]) + ' && ( umask 077; echo ' + q(b64(xml)) + ' | base64 -d > ' + q(tmp) +
+        ' ) && chmod 600 ' + q(tmp) + ' && mv -f ' + q(tmp) + ' ' + q(dest) + '; rc=$?; rm -f ' + q(tmp) + '; (exit $rc)');
       return confirmed(r, 'keybox library', () => fileIs(dest, xml));
     }
     // Decode, validate and keep a copy in that slot's library. The same name replaces the older copy (so a new download
@@ -4202,9 +4253,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     }
     async function saveSources() {
       const json = JSON.stringify(customSrc);
-      const tmp = KB_SRC_FILE + '.tmp';
-      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && echo ' + q(b64(json)) + ' | base64 -d > ' + q(tmp) +
-        ' && chmod 600 ' + q(tmp) + ' && mv -f ' + q(tmp) + ' ' + q(KB_SRC_FILE) + '; rc=$?; rm -f ' + q(tmp) + '; (exit $rc)'), 'keybox sources', () => fileIs(KB_SRC_FILE, json));
+      const tmp = KB_SRC_FILE + '.' + tmpTag() + '.tmp';
+      const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && ( umask 077; echo ' + q(b64(json)) + ' | base64 -d > ' + q(tmp) +
+        ' ) && chmod 600 ' + q(tmp) + ' && mv -f ' + q(tmp) + ' ' + q(KB_SRC_FILE) + '; rc=$?; rm -f ' + q(tmp) + '; (exit $rc)'), 'keybox sources', () => fileIs(KB_SRC_FILE, json));
       if (!r.ok) toastErr('KBX-01', t('keybox.installFailed', { err: errOf(r) }));
       return r.ok;
     }
@@ -4706,12 +4757,16 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(h('p', { class: 'note warn' }, t('raw.warn')));
     const sel = h('select', {}, h('option', { value: 'cfg' }, 'config.toml'), h('option', { value: 'inj' }, 'injector.toml'));
     const ta = h('textarea', { rows: '18', class: 'mono', spellcheck: 'false', autocapitalize: 'off' });
+    const rawDirty = h('span', { class: 'unsaved', style: 'display:none' });
+    let taEdited = false;
+    ta.addEventListener('input', () => { taEdited = true; rawDirty.textContent = '1'; });
     // the file as it is now (OMK or another tab may have changed it since the WebUI opened)
     const load = async () => {
       const k = sel.value;
+      taEdited = false; rawDirty.textContent = '';
       ta.value = state[k];
       const f = await readFile(k === 'cfg' ? CFG : INJ);
-      if (f.ok && f.text.trim() && sel.value === k) { state[k] = f.text; ta.value = f.text; }
+      if (f.ok && f.text.trim() && sel.value === k && !taEdited) { state[k] = f.text; ta.value = f.text; }
     };
     sel.addEventListener('change', load); load();
     const save = confirmBtn(t('btn.saveFile'), 'btn primary', async () => {
@@ -4723,12 +4778,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       }
       const r = await writeFile(path, text);
       if (!r.ok) { toastErr('CFG-01', t('toast.writeFailed', { err: errOf(r) })); return; }
-      state[k] = text;
+      state[k] = text; taEdited = false; rawDirty.textContent = '';
       if (k === 'cfg' && await restart('keymint', true)) toast(t('toast.savedRestarted', { n: 1 }));
       else toast(t('toast.saveFileDone'));
     });
     wrap.appendChild(sel); wrap.appendChild(h('div', { style: 'height:8px' })); wrap.appendChild(ta);
-    wrap.appendChild(h('div', { class: 'actions' }, save));
+    wrap.appendChild(h('div', { class: 'actions' }, save, rawDirty));
     return wrap;
   }
 
@@ -4762,7 +4817,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
           if (!rr.ok) { toastErr('CFG-02', t('toast.restoreFailed', { err: errOf(rr) })); return; }
           await loadAll();
           toast(t(kind[0] === 'injector.toml' ? 'toast.restoredLive' : 'toast.restoredRestart', { name: t(kind[2]) }), false, 9000);
-          if (/^keybox/.test(kind[0])) afterKeyboxChange();
+          if (/^keybox/.test(kind[0])) { state.libCache = null; afterKeyboxChange(); }
           render();
         }));
         list.appendChild(row);
@@ -4792,7 +4847,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const body = 'lang=' + p.lang + '\ntheme=' + p.theme + '\nchannel=' + p.channel + '\npifchannel=' + p.pifchannel + '\nomkchannel=' + p.omkchannel +
       '\ndatefmt=' + p.datefmt + '\ndatesep=' + p.datesep +
       Object.keys(FLAG_DEF).map((k) => '\n' + k + '=' + p[k]).join('');
-    const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + "; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(PREFS)),
+    const tmpPrefs = PREFS + '.' + tmpTag() + '.tmp';
+    const r = await confirmed(await sh('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + " && ( umask 077; printf '%s\\n' " + body.split('\n').map(q).join(' ') + ' > ' + q(tmpPrefs) + ' ) && chmod 600 ' + q(tmpPrefs) + ' && mv -f ' + q(tmpPrefs) + ' ' + q(PREFS) + '; rc=$?; rm -f ' + q(tmpPrefs) + '; (exit $rc)'),
       'webui_prefs', () => fileIs(PREFS, body));
     if (!r.ok) noteErr('webui_prefs: not saved (' + r.err + '): the choice may be lost when the WebUI is opened again');
   }
@@ -4979,7 +5035,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   const isLocked = () => !!state.omk && (state.omk.status === 'restart' || state.omk.status === 'missing');
   function greyOut(el) { el.classList.add('greyed'); el.setAttribute('inert', ''); el.setAttribute('aria-disabled', 'true'); }
 
+  let activeTabLeave = null, injCommitChain = Promise.resolve();
   function render() {
+    if (activeTabLeave) { const fn = activeTabLeave; activeTabLeave = null; fn(); }
     const nav = document.getElementById('nav');
     const main = document.getElementById('main');
     const keepX = nav.scrollLeft;
@@ -5038,6 +5096,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     applyTheme(theme);
     applyStaticI18n();
     perfMark('WebUI script started', performance.now());
+    sh('if [ -d ' + q(BG_DIR) + ' ]; then for f in ' + q(BG_DIR) + '/*.pid; do [ -f "$f" ] || continue; b=${f%.pid}; p=$(cat "$f" 2>/dev/null); case "$p" in ""|0|*[!0-9]*) rm -f "$b.out" "$b.err" "$b.rc" "$b.pid" ;; *) kill -0 "$p" 2>/dev/null || rm -f "$b.out" "$b.err" "$b.rc" "$b.pid" ;; esac; done; fi');
     try { await timed('first data (1 root shell: config, version, OMK, link, props)', loadCore()); } finally {
       // The page opens with a "Loading…" notice (index.html); it goes away as soon as the first data is in, or if loading fails.
       const boot = document.getElementById('boot');

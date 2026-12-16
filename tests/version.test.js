@@ -126,6 +126,8 @@ assert.deepStrictEqual(V.pifCanaryLog('no history here', 'KOWX712/PlayIntegrityF
 assert.strictEqual(V.pifCanaryLog(hist, 'someone/else')[0].url, '', 'other repo: no links at all');
 const trav = '<!-- history:start -->\n### 2026-12-12 21:20 UTC · [`9f1c2aa`](https://github.com/KOWX712/PlayIntegrityFix/../../evil/repo/commit/9f1c2aa)\n<!-- history:end -->';
 assert.strictEqual(V.pifCanaryLog(trav, 'KOWX712/PlayIntegrityFix')[0].url, '', 'dot-dot traversal outside repo is dropped');
+const uinfo = '<!-- history:start -->\n### 2026-12-12 21:20 UTC · [`9f1c2aa`](https://evil@github.com:8443/KOWX712/PlayIntegrityFix/commit/9f1c2aa)\n<!-- history:end -->';
+assert.strictEqual(V.pifCanaryLog(uinfo, 'KOWX712/PlayIntegrityFix')[0].url, '', 'userinfo/port URL is dropped');
 // Oh My Keymint: tags differ only by the commit, so Release compares versionCodes
 assert.strictEqual(V.pifAction({ version: '1.3.0-7742865', code: '182' }, 'release', { tag: '1.3.0-9abc123', code: 190 }), 'update');
 assert.strictEqual(V.pifAction({ version: '1.3.0-7742865', code: '182' }, 'release', { tag: '1.3.0-7742865', code: 182 }), 'current');

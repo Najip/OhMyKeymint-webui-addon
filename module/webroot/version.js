@@ -204,8 +204,10 @@
       if (!u || !basePath || /[\s"'<>]/.test(u)) return '';
       try {
         var p = new URL(String(u));
-        if (p.protocol !== 'https:' || p.hostname.toLowerCase() !== 'github.com') return '';
-        return p.pathname.toLowerCase().indexOf(basePath) === 0 ? String(u) : '';
+        if (p.protocol !== 'https:' || p.hostname.toLowerCase() !== 'github.com' || p.username || p.password || p.port) return '';
+        var pathL = p.pathname.toLowerCase();
+        if (pathL.indexOf('%2e') >= 0 || pathL.indexOf('%2f') >= 0) return '';
+        return pathL.indexOf(basePath) === 0 ? String(u) : '';
       } catch (e) { return ''; }
     };
     var plain = function (s) {

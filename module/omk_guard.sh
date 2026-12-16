@@ -156,7 +156,7 @@ case "$1" in
     if [ -n "$f" ]; then
       mkdir -p "$HOME_DIR"
       echo "$(date '+%Y-%m-%d %H:%M:%S') removed from injector.toml (OMK rejects them):$f" >> "$HOME_DIR/guard.log"
-      tail -n 20 "$HOME_DIR/guard.log" > "$HOME_DIR/guard.log.tmp" && mv -f "$HOME_DIR/guard.log.tmp" "$HOME_DIR/guard.log" || rm -f "$HOME_DIR/guard.log.tmp"
+      tail -n 20 "$HOME_DIR/guard.log" > "$HOME_DIR/guard.log.$$.tmp" && mv -f "$HOME_DIR/guard.log.$$.tmp" "$HOME_DIR/guard.log" || rm -f "$HOME_DIR/guard.log.$$.tmp"
     fi
     printf '%s\n' "$r" ;;
   scan) [ -f "$2" ] && [ -n "$3" ] || { echo "usage: omk_guard.sh scan FILE OUT"; exit 2; }; scan "$2" "$3" ;;  # used by the tests

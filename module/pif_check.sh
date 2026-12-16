@@ -45,6 +45,7 @@ ids() {
   for d in "$MODS"/*/ "$UPD"/*/; do
     [ -f "$d/module.prop" ] || continue
     i=${d%/}; i=${i##*/}; f="$d/module.prop"
+    case "$i" in ''|.|..|-*|*[!A-Za-z0-9._-]*) continue ;; esac
     propv name "$f"
     if is_pif "$i" "$PV"; then echo "pif $i"; fi
   done | sort -u
@@ -80,7 +81,7 @@ if [ "$1" = "snapshot" ]; then
       f=$(file_of "$i"); en=0; live_en "$i" && in_place "$i" && en=1
       echo "$i|$(prop versionCode "$f")|$en"
     done
-  } > "$SNAP.tmp" && mv -f "$SNAP.tmp" "$SNAP"
+  } > "$SNAP.$$.tmp" && mv -f "$SNAP.$$.tmp" "$SNAP" || rm -f "$SNAP.$$.tmp"
   exit 0
 fi
 
@@ -116,7 +117,12 @@ eval_module() {
     *[Kk][Oo][Ww][Xx]712*) variant=main ;;
   esac
   status="inactive"; reason=""
-  bl=""; [ "$have_snap" = 1 ] && bl=$(grep "^$m|" "$SNAP" | head -n 1)
+  bl=""
+  if [ "$have_snap" = 1 ]; then
+    while IFS='|' read -r _si _sv _se; do
+      [ "$_si" = "$m" ] && { bl="$_si|$_sv|$_se"; break; }
+    done < "$SNAP"
+  fi
   b_vc=$(echo "$bl" | cut -d'|' -f2); b_en=$(echo "$bl" | cut -d'|' -f3)
   # loaded: it was switched on at boot, so its Zygisk part is in memory now (whatever was switched since). Without a
   # snapshot of this boot that is not known: then one that is switched on and has its zygisk folder in the live
@@ -210,7 +216,7 @@ detect_zygisk_backend() {
   # 1. Built-in NyaZygisk in SukiSU Nova
   if [ -x "$KSUD" ] && [ ! -f "$KSUDIR/zygisk.json" ] && [ ! -f "$KSUDIR/bin/folkzygisk" ]; then
     zs=$("$KSUD" zygisk status 2>/dev/null)
-    if printf '%s\n' "$zs" | grep -qiE '"(enabled|fully_active|zygote_injected)"[[:space:]]*:[[:space:]]*true|^[[:space:]]*(enabled|active)[[:space:]]*:[[:space:]]*(true|yes|on|1)\b'; then
+    if printf '%s\n' "$zs" | grep -qiE '"(enabled|fully_active|zygote_injected)"[[:space:]]*:[[:space:]]*true|^[[:space:]]*(enabled|active)[[:space:]]*:[[:space:]]*(true|yes|on|1)([^A-Za-z0-9_]|$)'; then
       echo "NyaZygisk (built-in)"; return
     fi
   fi
@@ -308,7 +314,7 @@ if [ $# -gt 0 ]; then
   _nl=$(printf '\n_'); _nl=${_nl%_}
   _oifs=$IFS; IFS=$_nl
   for _f in $(ls -t -- "$@" 2>/dev/null); do
-    _v=$(sed -n 's/.*[Ss][Ee][Cc][Uu][Rr][Ii][Tt][Yy]_[Pp][Aa][Tt][Cc][Hh][^0-9]*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' "$_f" 2>/dev/null | head -n 1)
+    _v=$(sed -n '/^[[:space:]]*#/d; s/^[[:space:]"]*'\''*[Ss][Ee][Cc][Uu][Rr][Ii][Tt][Yy]_[Pp][Aa][Tt][Cc][Hh][^0-9]*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p' "$_f" 2>/dev/null | head -n 1)
     case "$_v" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) pp="$_v"; pp_src="$_f"; break ;; esac
   done
   IFS=$_oifs

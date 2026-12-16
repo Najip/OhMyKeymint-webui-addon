@@ -32,7 +32,7 @@ dlog() {
   printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$HOME_DIR/debug.log"
   _sz=$(wc -c < "$HOME_DIR/debug.log" 2>/dev/null | tr -d ' ')
   case "$_sz" in ''|*[!0-9]*) return 0 ;; esac
-  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.tmp" && mv -f "$HOME_DIR/debug.log.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.tmp"; }
+  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.$$.tmp" && mv -f "$HOME_DIR/debug.log.$$.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.$$.tmp"; }
   return 0
 }
 MODS="$ADB/modules"
@@ -135,16 +135,16 @@ scan() {
     [ -f "$d/remove" ] && continue
     id="${d##*/}"
     safe_id "$id" || continue
-    propv name "$d/module.prop"; name=$PV
+    propv name "$d/module.prop"; name=$(printf '%s' "$PV" | tr -d '|')
     en=1; [ -f "$d/disable" ] && en=0
     if ! famv "$d" "$id" "$name"; then
-      kbmod "$id" "$name" && { propv version "$d/module.prop"; putl "TEE_KB=$id|${name:-$id}|$PV|$en"; }
+      kbmod "$id" "$name" && { propv version "$d/module.prop"; _v=$(printf '%s' "$PV" | tr -d '|'); putl "TEE_KB=$id|${name:-$id}|$_v|$en"; }
       continue
     fi
     fam=$FAM
     [ -n "$name" ] || name="$fam"
-    propv version "$d/module.prop"
-    putl "TEE_OTHER=$id|$name|$PV|$en"
+    propv version "$d/module.prop"; _v=$(printf '%s' "$PV" | tr -d '|')
+    putl "TEE_OTHER=$id|$name|$_v|$en"
     [ "$en" = 1 ] && is_tricky "$fam" && ta=1
   done
   # Tricky Addon that goes off together with Tricky Store: installed, still on, and an enabled Tricky Store is there
@@ -159,7 +159,7 @@ disable_ids() {
   for id in $ids; do
     safe_id "$id" || continue
     # only what scan found; the id is never used as a path outside the modules directory
-    printf '%s\n' "$found" | grep -qF -e "TEE_OTHER=$id|" -e "TEE_KB=$id|" || continue
+    printf '%s\n' "$found" | sed -n 's/^TEE_\(OTHER\|KB\)=\([^|]*\)|.*/\2/p' | grep -qxF -- "$id" || continue
     [ -d "$MODS/$id" ] || continue
     : > "$MODS/$id/disable" && n=$((n + 1))
     is_tricky "$(family "$MODS/$id" "$id" "$(prop name "$MODS/$id/module.prop")")" && ta=1

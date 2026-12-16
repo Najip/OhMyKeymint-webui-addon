@@ -51,18 +51,20 @@ public final class Main {
             }
             long total = 0;
             byte[] buf = new byte[65536];
-            InputStream in = c.getInputStream();
-            OutputStream os = new FileOutputStream(part);
+            InputStream in = null;
+            OutputStream os = null;
             try {
+                in = c.getInputStream();
+                os = new FileOutputStream(part);
                 int n;
-                while ((n = in.read(buf)) > 0) {
+                while ((n = in.read(buf)) != -1) {
                     total += n;
-                    if (total > MAX_BYTES) { os.close(); part.delete(); System.err.println("too large"); System.exit(5); }
+                    if (total > MAX_BYTES) { os.close(); os = null; part.delete(); System.err.println("too large"); System.exit(5); }
                     os.write(buf, 0, n);
                 }
             } finally {
-                os.close();
-                in.close();
+                if (os != null) try { os.close(); } catch (Exception ignored) {}
+                if (in != null) try { in.close(); } catch (Exception ignored) {}
                 c.disconnect();
             }
             if (total == 0) { part.delete(); System.err.println("empty"); System.exit(4); }

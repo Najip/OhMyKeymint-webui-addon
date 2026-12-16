@@ -33,7 +33,7 @@ prop() { { while IFS= read -r _l || [ -n "$_l" ]; do case "$_l" in "$1="*) _l=${
 gp() { command -v getprop >/dev/null 2>&1 && getprop "$1" 2>/dev/null; }
 add() { mkdir -p "$HOME_DIR" 2>/dev/null; chmod 700 "$HOME_DIR" 2>/dev/null; printf '%s\n' "$*" >> "$LOG"; }
 # keeps the log small: the newest 1500 lines once it grows past about 200 KB
-trim() { [ -f "$LOG" ] || return 0; _sz=$(wc -c < "$LOG" 2>/dev/null | tr -d ' '); case "$_sz" in ''|*[!0-9]*) return 0 ;; esac; [ "$_sz" -gt 200000 ] && { tail -n 1500 "$LOG" > "$LOG.tmp" && mv -f "$LOG.tmp" "$LOG" || rm -f "$LOG.tmp"; }; return 0; }
+trim() { [ -f "$LOG" ] || return 0; _sz=$(wc -c < "$LOG" 2>/dev/null | tr -d ' '); case "$_sz" in ''|*[!0-9]*) return 0 ;; esac; [ "$_sz" -gt 200000 ] && { tail -n 1500 "$LOG" > "$LOG.$$.tmp" && mv -f "$LOG.$$.tmp" "$LOG" || rm -f "$LOG.$$.tmp"; }; return 0; }
 
 root_manager() {
   for k in "$ADB/ksud" "$ADB/ksu/bin/ksud"; do
@@ -137,7 +137,7 @@ export_log() {
     echo ""
     echo "--- auto target ---"
     echo "monitor: $(sh "$D/autotarget.sh" status 2>/dev/null), switch: $(cat "$HOME_DIR/auto_target" 2>/dev/null || echo on)"
-    [ -s "$HOME_DIR/auto_target.log" ] && tail -n 30 "$HOME_DIR/auto_target.log"
+    [ -s "$HOME_DIR/auto_target.log" ] && echo "auto_target.log entries: $(wc -l < "$HOME_DIR/auto_target.log" 2>/dev/null | tr -d ' ')"
     echo ""
     echo "--- processes (keymint, omk, monitor) ---"
     ps -A -o PID,PPID,USER,NAME 2>/dev/null | grep -iE 'keymint|omk|inotifyd|autotarget' | grep -v grep
@@ -155,7 +155,7 @@ export_log() {
         [ -f "$_lf" ] || continue
         _any=1
         echo "  [$(basename "$_lf")] $(wc -c < "$_lf" 2>/dev/null) bytes, newest 120 lines:"
-        tail -n 120 "$_lf" 2>/dev/null | grep -v -i -E 'seed|secret|nonce|private' | sed 's/^/    /'
+        tail -n 120 "$_lf" 2>/dev/null | grep -v -i -E 'seed|secret|nonce|private|privkey|imei|meid|serial|root_kek|hmac_key|master_key|BEGIN .* KEY|MII[A-Za-z0-9+/]{20}' | sed 's/^/    /'
       done
       [ "$_any" = 0 ] && echo "  (logs folder is empty)"
     else
@@ -165,7 +165,7 @@ export_log() {
     echo ""
     echo "--- logcat since boot, filtered (OMK, keystore, root manager, Zygisk, Play Integrity), last 400 lines ---"
     if [ -n "$OMK_TEST_LOGCAT" ]; then cat "$OMK_TEST_LOGCAT"; else logcat -d -b main,system,crash -v threadtime 2>/dev/null; fi \
-      | grep -iE 'omk|ohmykeymint|keymint|keystore|ksud|kernelsu|apatch|magisk|zygisk|playintegrity|pif|omk_control' | grep -v -i -E 'seed|secret|nonce|private' | tail -n 400
+      | grep -iE 'omk|ohmykeymint|keymint|keystore|ksud|kernelsu|apatch|magisk|zygisk|playintegrity|pif|omk_control' | grep -v -i -E 'seed|secret|nonce|private|privkey|imei|meid|serial|root_kek|hmac_key|master_key|BEGIN .* KEY|MII[A-Za-z0-9+/]{20}' | tail -n 400
     echo ""
     echo "--- state files ---"
     for n in install_state link_omk link_after_omk debug_log self_update.note; do [ -e "$HOME_DIR/$n" ] && echo "$n: $(cat "$HOME_DIR/$n" 2>/dev/null | head -n 3 | tr '\n' ' ')"; done

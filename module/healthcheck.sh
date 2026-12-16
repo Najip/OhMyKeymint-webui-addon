@@ -49,7 +49,7 @@ if [ "$1" = fix ]; then
   case "$2" in
     omk-on)
       [ -d "$MODS/oh_my_keymint" ] || { echo "FIX=missing"; exit 1; }
-      flag_on oh_my_keymint && { grep -qxF -- "on oh_my_keymint" "$CHANGES" 2>/dev/null || echo "on oh_my_keymint" >> "$CHANGES"; echo "FIX=ok"; } ;;
+      flag_on oh_my_keymint && { mkdir -p "$ADB/omk_control"; grep -qxF -- "on oh_my_keymint" "$CHANGES" 2>/dev/null || echo "on oh_my_keymint" >> "$CHANGES"; echo "FIX=ok"; } ;;
     tee-off)
       safe_id "$3" || { echo "FIX=bad id"; exit 1; }
       r=$(sh "$D/tee_setup.sh" disable "$3" 2>&1)
@@ -80,7 +80,9 @@ if [ "$1" = fix ]; then
         done < "$CHANGES"
         # Tricky Addon goes off together with Tricky Store (tee_setup.sh): back on with it
         grep -q '^off .*tricky' "$CHANGES" && [ -d "$MODS/TA_utl" ] && flag_on TA_utl
-        { grep '^on ' "$CHANGES" > "$CHANGES.tmp" || true; } && mv -f "$CHANGES.tmp" "$CHANGES" || rm -f "$CHANGES.tmp"
+        _ct="$CHANGES.$$.tmp"
+        grep '^on ' "$CHANGES" > "$_ct" 2>/dev/null; _grc=$?
+        if [ "$_grc" -le 1 ] && mv -f "$_ct" "$CHANGES"; then :; else rm -f "$_ct"; fi
         [ -s "$CHANGES" ] || : > "$CHANGES"
       fi
       echo "FIX_COUNT=$n"; echo "FIX=ok" ;;

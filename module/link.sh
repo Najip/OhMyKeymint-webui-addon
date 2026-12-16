@@ -35,7 +35,7 @@ dlog() {
   printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"
   _sz=$(wc -c < "$HOME_DIR/debug.log" 2>/dev/null | tr -d ' ')
   case "$_sz" in ''|*[!0-9]*) return 0 ;; esac
-  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.tmp" && mv -f "$HOME_DIR/debug.log.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.tmp"; }
+  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.$$.tmp" && mv -f "$HOME_DIR/debug.log.$$.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.$$.tmp"; }
   return 0
 }
 ST="$HOME_DIR/link"
@@ -88,7 +88,7 @@ dline() { sed -n 's/^description=//p' "$1" | head -n 1; }
 setdesc() {
   [ -f "$OMK_PROP" ] || return 1
   tmp="$OMK_PROP.omk.$$"
-  grep -v '^description=' "$OMK_PROP" > "$tmp" && printf 'description=%s\n' "$1" >> "$tmp" && cat "$tmp" > "$OMK_PROP"
+  grep -v '^description=' "$OMK_PROP" > "$tmp" && printf 'description=%s\n' "$1" >> "$tmp" && { chmod "$(stat -c %a "$OMK_PROP" 2>/dev/null || echo 644)" "$tmp" 2>/dev/null; mv -f "$tmp" "$OMK_PROP"; }
   rc=$?; rm -f "$tmp"; return $rc
 }
 # Show "[<status>] <original description>" on OMK's card. If the description is not the one we wrote (OMK was updated),
@@ -112,14 +112,14 @@ icon_apply() {
   [ -f "$OMK_PROP" ] || return 0
   grep -q '^webuiIcon=' "$OMK_PROP" && return 0
   tmp="$OMK_PROP.omk.$$"
-  cat "$OMK_PROP" > "$tmp" && { [ -z "$(tail -c 1 "$tmp")" ] || echo >> "$tmp"; } && echo "$ICON_LINE" >> "$tmp" && cat "$tmp" > "$OMK_PROP" && : > "$ST/icon_added"
+  cat "$OMK_PROP" > "$tmp" && { [ -z "$(tail -c 1 "$tmp")" ] || echo >> "$tmp"; } && echo "$ICON_LINE" >> "$tmp" && { chmod "$(stat -c %a "$OMK_PROP" 2>/dev/null || echo 644)" "$tmp" 2>/dev/null; mv -f "$tmp" "$OMK_PROP"; } && : > "$ST/icon_added"
   rm -f "$tmp"; return 0
 }
 icon_restore() {
   [ -f "$ST/icon_added" ] && [ -f "$OMK_PROP" ] || { rm -f "$ST/icon_added" 2>/dev/null; return 0; }
-  if grep -qx "$ICON_LINE" "$OMK_PROP"; then
+  if grep -qxF -- "$ICON_LINE" "$OMK_PROP"; then
     tmp="$OMK_PROP.omk.$$"
-    grep -vx "$ICON_LINE" "$OMK_PROP" > "$tmp" && cat "$tmp" > "$OMK_PROP"; rm -f "$tmp"
+    grep -vxF -- "$ICON_LINE" "$OMK_PROP" > "$tmp" && { chmod "$(stat -c %a "$OMK_PROP" 2>/dev/null || echo 644)" "$tmp" 2>/dev/null; mv -f "$tmp" "$OMK_PROP"; }; rm -f "$tmp"
   fi
   rm -f "$ST/icon_added"; return 0
 }
@@ -167,7 +167,8 @@ to_webui() {
 # Back on our own card.
 to_webroot() {
   if [ -d "$WEBUI" ]; then
-    if [ ! -e "$WEBROOT" ]; then mv "$WEBUI" "$WEBROOT"; else rm -rf "$WEBUI"; fi
+    [ -L "$WEBROOT" ] && [ ! -e "$WEBROOT" ] && rm -f "$WEBROOT"
+    if [ ! -e "$WEBROOT" ] && [ ! -L "$WEBROOT" ]; then mv "$WEBUI" "$WEBROOT"; else rm -rf "$WEBUI"; fi
   fi
   return 0
 }
@@ -187,9 +188,10 @@ on() {
     dir) rm -rf "$ST/orig_dir"; mv "$W" "$ST/orig_dir" || { echo "LINK_RESULT=failed"; return 1; }; echo dir > "$ST/orig_kind" ;;
   esac
   _restore_orig() {
+    [ -L "$W" ] && [ ! -e "$W" ] && rm -f "$W"
     case "$k" in
-      dir) [ -d "$ST/orig_dir" ] && [ ! -e "$W" ] && mv "$ST/orig_dir" "$W" ;;
-      tricky|link) _ot=$(cat "$ST/orig_target" 2>/dev/null); [ -n "$_ot" ] && [ ! -e "$W" ] && ln -s "$_ot" "$W" ;;
+      dir) [ -d "$ST/orig_dir" ] && [ ! -e "$W" ] && [ ! -L "$W" ] && mv "$ST/orig_dir" "$W" ;;
+      tricky|link) _ot=$(cat "$ST/orig_target" 2>/dev/null); [ -n "$_ot" ] && [ ! -e "$W" ] && [ ! -L "$W" ] && ln -s "$_ot" "$W" ;;
     esac
   }
   # our files into webui, then the link (undone if it cannot be made)
@@ -210,9 +212,9 @@ off() {
   if [ "$(kind)" = ours ]; then
     rm -f "$W"
     case "$(cat "$ST/orig_kind" 2>/dev/null)" in
-      dir)  [ -d "$ST/orig_dir" ] && [ ! -e "$W" ] && mv "$ST/orig_dir" "$W" ;;
+      dir)  [ -d "$ST/orig_dir" ] && [ ! -e "$W" ] && [ ! -L "$W" ] && mv "$ST/orig_dir" "$W" ;;
       link) t=$(cat "$ST/orig_target" 2>/dev/null)
-            [ -n "$t" ] && [ -e "$t" ] && [ ! -e "$W" ] && ln -s "$t" "$W" ;;
+            [ -n "$t" ] && [ -e "$t" ] && [ ! -e "$W" ] && [ ! -L "$W" ] && ln -s "$t" "$W" ;;
     esac
   fi
   to_webroot

@@ -36,7 +36,7 @@ dlog() {
   printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" >> "$HOME_DIR/debug.log"
   _sz=$(wc -c < "$HOME_DIR/debug.log" 2>/dev/null | tr -d ' ')
   case "$_sz" in ''|*[!0-9]*) return 0 ;; esac
-  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.tmp" && mv -f "$HOME_DIR/debug.log.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.tmp"; }
+  [ "$_sz" -gt 200000 ] && { tail -n 1500 "$HOME_DIR/debug.log" > "$HOME_DIR/debug.log.$$.tmp" && mv -f "$HOME_DIR/debug.log.$$.tmp" "$HOME_DIR/debug.log" || rm -f "$HOME_DIR/debug.log.$$.tmp"; }
   return 0
 }
 LIVE="$ADB/modules/omk_control"
@@ -217,13 +217,14 @@ install_zip() {
   [ "$WHAT" = pif ] && { install_pif "$z" "$2" "$3"; return; }
   m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
-  trap 'rm -f "$HOME_DIR/auto_update" "$HOME_DIR/update.rc"; exit 130' INT TERM HUP
+  _rcf="$HOME_DIR/update.$$.rc"
+  trap 'rm -f "$HOME_DIR/auto_update" "$_rcf"; exit 130' INT TERM HUP
   : > "$HOME_DIR/auto_update"
-  rm -f "$HOME_DIR/install_state" "$HOME_DIR/update.rc"
+  rm -f "$HOME_DIR/install_state" "$_rcf"
   echo "- Installing with ${m%% *}" >> "$PROG"
   # the installer's output goes to update.log and, line by line, to the live progress file
-  { $m "$z" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
-  rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
+  { $m "$z" 2>&1; echo $? > "$_rcf"; } | tee "$LOG" >> "$PROG"
+  rc=$(cat "$_rcf" 2>/dev/null); rm -f "$_rcf"; [ -n "$rc" ] || rc=1
   rm -f "$HOME_DIR/auto_update"
   trap - INT TERM HUP
   [ "$z" = "$ZIP" ] && rm -f "$ZIP" "$ZIP.sha256"
@@ -250,11 +251,14 @@ install_zip() {
 install_omk() {
   m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
-  rm -f "$HOME_DIR/update.rc"
+  _rcf="$HOME_DIR/update.$$.rc"
+  trap 'rm -f "$_rcf"; exit 130' INT TERM HUP
+  rm -f "$_rcf"
   echo "- Installing Oh My Keymint with ${m%% *}" >> "$PROG"
   keep_prev omk oh_my_keymint
-  { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
-  rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
+  { $m "$1" 2>&1; echo $? > "$_rcf"; } | tee "$LOG" >> "$PROG"
+  rc=$(cat "$_rcf" 2>/dev/null); rm -f "$_rcf"; [ -n "$rc" ] || rc=1
+  trap - INT TERM HUP
   [ "$1" = "$ZIP" ] && rm -f "$ZIP" "$ZIP.sha256"
   if [ "$rc" -eq 0 ]; then
     _why=$(omk_live)
@@ -313,9 +317,12 @@ pif_kind() {  # inject | fork | other, from a module.prop text (the rules of pif
   esac
 }
 install_pif() {
+  if [ -n "$2" ] && ! safe_id "$2"; then echo "UPD_RESULT=failed"; return 1; fi
   m=$(manager); [ -n "$m" ] || { echo "! No root manager installer found (KernelSU, APatch or Magisk)" >> "$PROG"; echo "UPD_RESULT=nomanager"; return 1; }
   mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
-  rm -f "$HOME_DIR/update.rc"
+  _rcf="$HOME_DIR/update.$$.rc"
+  trap 'rm -f "$_rcf"; exit 130' INT TERM HUP
+  rm -f "$_rcf"
   _zp=$(unzip -p "$1" module.prop 2>/dev/null | tr -d '\r')
   _new=$(printf '%s\n' "$_zp" | sed -n 's/^id=//p' | head -n 1)
   _name=$(printf '%s\n' "$_zp" | sed -n 's/^name=//p' | head -n 1)
@@ -353,8 +360,9 @@ install_pif() {
     [ "$_i" = "$2" ] && pif_old "$2" "$_new" && continue
     [ "$_i" != "$_new" ] && [ -d "$ADB/modules/$_i" ] && [ ! -f "$ADB/modules/$_i/remove" ] && _safe="$_safe $_i"
   done
-  { $m "$1" 2>&1; echo $? > "$HOME_DIR/update.rc"; } | tee "$LOG" >> "$PROG"
-  rc=$(cat "$HOME_DIR/update.rc" 2>/dev/null); rm -f "$HOME_DIR/update.rc"; [ -n "$rc" ] || rc=1
+  { $m "$1" 2>&1; echo $? > "$_rcf"; } | tee "$LOG" >> "$PROG"
+  rc=$(cat "$_rcf" 2>/dev/null); rm -f "$_rcf"; [ -n "$rc" ] || rc=1
+  trap - INT TERM HUP
   [ "$1" = "$ZIP" ] && rm -f "$ZIP" "$ZIP.sha256"
   if [ "$rc" -eq 0 ]; then
     if [ "$3" != switch ]; then
@@ -367,7 +375,7 @@ install_pif() {
     if [ "$3" = off ] && [ -n "$_new" ] && [ "$_pre" = 0 ]; then
       # next to the running one: PIF Inject and Play Integrity Fork can be switched live (pif_pick.sh), so the new one
       # stays on but paused; any other pair: switched off with the manager's marker
-      _run=$(sh "$_chk" 2>/dev/null | sed -n -e 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|inject|1|.*/\1/p' -e 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|fork|1|.*/\1/p' | grep -vx "$_new" | head -n 1)
+      _run=$(sh "$_chk" 2>/dev/null | grep -v '^PIF_MOD=.*|1$' | sed -n -e 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|inject|1|.*/\1/p' -e 's/^PIF_MOD=\([^|]*\)|[^|]*|[^|]*|fork|1|.*/\1/p' | grep -vxF -- "$_new" | head -n 1)
       if [ -n "$_run" ] && [ -f "$_pick" ] && sh "$_pick" use "$_run" "$_run" "$_new" | grep -q "PICK_HOT=1"; then
         echo "- Installed paused: the provider that runs now stays as it is. It is loaded at the next reboot; from then on switching is live" >> "$PROG"
         echo "UPD_APPLY=hot"; echo "UPD_WHY=off"; echo "UPD_RESULT=ok"; return 0
@@ -441,7 +449,14 @@ pif_live() {
   _snap="$ADB/omk_control/boot_modules.txt"
   if [ -f "$_snap" ]; then
     _vc=$(sed -n 's/^versionCode=//p' "$_ll/module.prop" 2>/dev/null | tr -d '\r' | head -n 1)
-    sed -i "s/^$2|[^|]*|/$2|$_vc|/" "$_snap" 2>/dev/null
+    case "$_vc" in *[!0-9]*) _vc="" ;; esac
+    _stmp="$_snap.$$.tmp"
+    while IFS= read -r _sl || [ -n "$_sl" ]; do
+      case "$_sl" in
+        "$2|"*) _rest=${_sl#*|}; printf '%s|%s|%s\n' "$2" "$_vc" "${_rest#*|}" ;;
+        *) printf '%s\n' "$_sl" ;;
+      esac
+    done < "$_snap" > "$_stmp" && mv -f "$_stmp" "$_snap" || rm -f "$_stmp"
   fi
   for _p in com.google.android.gms.unstable com.android.vending; do killall "$_p" >/dev/null 2>&1 || pkill -f "$_p" >/dev/null 2>&1; done
   echo "- Restarted Play services (DroidGuard) and the Play Store" >> "$PROG"
@@ -501,6 +516,7 @@ revert() {
 }
 # Same files with the same bytes in both zygisk/ folders (none in either counts as the same).
 same_zygisk() {
+  mkdir -p "$TMPD" 2>/dev/null && chmod 700 "$TMPD" 2>/dev/null
   _za="$TMPD/.pifz.a.$$"; _zb="$TMPD/.pifz.b.$$"
   (cd "$1/zygisk" 2>/dev/null && find . -type f | sort) > "$_za"
   (cd "$2/zygisk" 2>/dev/null && find . -type f | sort) > "$_zb"

@@ -88,7 +88,7 @@ state() { [ -r "$CFG" ] || { echo noconfig; return 0; }; walk "$CFG"; echo "$KK_
 logline() {
   mkdir -p "$HOME_DIR" 2>/dev/null
   echo "$(date '+%Y-%m-%d %H:%M:%S') $1" >> "$HOME_DIR/guard.log"
-  tail -n 20 "$HOME_DIR/guard.log" > "$HOME_DIR/guard.log.tmp" 2>/dev/null && mv -f "$HOME_DIR/guard.log.tmp" "$HOME_DIR/guard.log" || rm -f "$HOME_DIR/guard.log.tmp"
+  tail -n 20 "$HOME_DIR/guard.log" > "$HOME_DIR/guard.log.$$.tmp" 2>/dev/null && mv -f "$HOME_DIR/guard.log.$$.tmp" "$HOME_DIR/guard.log" || rm -f "$HOME_DIR/guard.log.$$.tmp"
 }
 
 apply() {
@@ -101,6 +101,7 @@ apply() {
   esac
   mkdir -p "${TMP%/*}" "$BK" 2>/dev/null; chmod 700 "$HOME_DIR" "$BK" 2>/dev/null
   # the copy holds OMK's secrets for a moment: readable by root only, in a folder only root can enter
+  trap 'rm -f "$TMP" "$TMP.a" "$TMP.b"; exit 130' INT TERM HUP
   ( umask 077; : > "$TMP" ) 2>/dev/null
   walk "$CFG" "$TMP"
   # the copy must be the same file with that one word changed, or nothing is written
@@ -111,11 +112,11 @@ apply() {
   rm -f "$_ca" "$_cb"
   if [ "$KK_STATE" != off ] || [ ! -s "$TMP" ] || [ "$_same" != 1 ] ||
      [ "$(grep -c -- "$KEY" "$CFG" 2>/dev/null)" != "$(grep -c -- "$KEY" "$TMP" 2>/dev/null)" ]; then
-    rm -f "$TMP"; echo "KEEP_RESULT=failed"; return 1
+    rm -f "$TMP"; trap - INT TERM HUP; echo "KEEP_RESULT=failed"; return 1
   fi
   # the backup is named like the WebUI's, so it shows in Tools > Backups and can be restored there
   _bk="$BK/config.toml.$(date -u +%Y-%m-%dT%H-%M-%S-000Z)"
-  cp "$CFG" "$_bk" 2>/dev/null && [ -s "$_bk" ] || { rm -f "$TMP" "$_bk"; echo "KEEP_RESULT=failed"; return 1; }
+  cp "$CFG" "$_bk" 2>/dev/null && [ -s "$_bk" ] || { rm -f "$TMP" "$_bk"; trap - INT TERM HUP; echo "KEEP_RESULT=failed"; return 1; }
   chmod 600 "$_bk" 2>/dev/null
   # Into the existing file, so its owner, mode and SELinux label stay as OMK needs them, and written over the old
   # text without emptying the file first ("1<>" opens it as it is; the new text is longer, so nothing old is left
@@ -125,9 +126,10 @@ apply() {
   walk "$CFG"
   if [ "$KK_STATE" != off ] || ! cmp -s "$CFG" "$TMP"; then
     cat "$_bk" > "$CFG" 2>/dev/null     # put the file back exactly as it was
-    rm -f "$TMP"; echo "KEEP_RESULT=failed"; return 1
+    rm -f "$TMP"; trap - INT TERM HUP; echo "KEEP_RESULT=failed"; return 1
   fi
   rm -f "$TMP" "$FLAG"
+  trap - INT TERM HUP
   logline "switched $KEY off in config.toml (${1:-apply})"
   echo "KEEP_RESULT=switched"
 }
@@ -155,7 +157,7 @@ fp() {
 done_for_this() { [ -f "$DONE" ] && [ "$(sed -n 's/^fp=//p' "$DONE" 2>/dev/null | head -n 1)" = "$(fp)" ]; }
 mark() {  # addon|user
   mkdir -p "$HOME_DIR" 2>/dev/null
-  { echo "fp=$(fp)"; echo "by=$1"; } > "$DONE.tmp" 2>/dev/null && mv -f "$DONE.tmp" "$DONE" 2>/dev/null
+  { echo "fp=$(fp)"; echo "by=$1"; } > "$DONE.$$.tmp" 2>/dev/null && mv -f "$DONE.$$.tmp" "$DONE" 2>/dev/null || rm -f "$DONE.$$.tmp"
 }
 
 first() {

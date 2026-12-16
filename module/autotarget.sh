@@ -79,7 +79,7 @@ END {
 log() { printf '%s %s\n' "$(date +%s)" "$1" >> "$LOG"
   _lc=$(wc -l < "$LOG" 2>/dev/null | tr -d ' ')
   case "$_lc" in ''|*[!0-9]*) _lc=0 ;; esac
-  [ "$_lc" -gt 200 ] && { tail -n 100 "$LOG" > "$LOG.tmp" && mv -f "$LOG.tmp" "$LOG" || rm -f "$LOG.tmp"; }
+  [ "$_lc" -gt 200 ] && { tail -n 100 "$LOG" > "$LOG.$$.tmp" && mv -f "$LOG.$$.tmp" "$LOG" || rm -f "$LOG.$$.tmp"; }
   return 0; }
 
 enabled() { [ "$(cat "$FLAG" 2>/dev/null)" != "0" ]; }
