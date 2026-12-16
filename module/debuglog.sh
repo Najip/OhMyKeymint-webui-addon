@@ -65,6 +65,7 @@ snapshot() {
   add "link: $(sh "$D/link.sh" status 2>/dev/null | grep -E '^(LINK_|TA_)' | tr '\n' ' ')"
   add "play integrity: $(sh "$D/pif_check.sh" 2>/dev/null | grep -E '^(PIF_STATUS|PIF_ID|PIF_VARIANT|PIF_PICK|PIF_CONFLICT|PIF_PATCH=|PIF_PATCH_SRC|PIF_PATCH_ID|PIF_PATCH_LIVE|PIF_INJECT|PIF_MOD|ZYGISK_)' | tr '\n' ' ')"
   add "patch dates following PIF: $(sh "$D/patch_sync.sh" state 2>/dev/null | tr '\n' ' ')"
+  add "pif update guard: $(sh "$D/pif_guard.sh" status 2>/dev/null | grep -v '^GUARD_PENDING_ARG=' | tr '\n' ' ')"
   sb=$( (pm has-feature android.hardware.strongbox_keystore 2>/dev/null || cmd package has-feature android.hardware.strongbox_keystore 2>/dev/null) | head -n 1)
   add "strongbox feature: ${sb:-unknown}"
   add "omk files (names and sizes only):"

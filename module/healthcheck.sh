@@ -1,9 +1,9 @@
 #!/system/bin/sh
 # Health check of the Oh My Keymint setup (not a Play Integrity check): the Health check button on the Main tab of the
 # WebUI runs it (and the Action button on the module card, in builds that have it: extras/action.sh).
-# Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 12 tests.
+# Each line is one test: ✅ passed, ⚠️ works but worth a look, ❌ failed, ➖ not used / for information. 13 tests.
 # HC_CANCEL=<file>: stop before the next test once that file exists.
-# HC_ONLY=<n>: only test n (1-12).
+# HC_ONLY=<n>: only test n (1-13).
 # HC_ROWS=1: also print one machine line per test for the Health card on the Main tab:
 #   @@ROW|<ok|warn|bad|info>|<code or ->|<key>|<fix or ->|<arg>|<text>
 #   key: which result (the WebUI shows its own translated text for it), fix: what its button does, arg: names/ids for it.
@@ -16,6 +16,9 @@
 #   fix rkp-sync         the same, after every keybox change in the WebUI (FIX=skip when RKP is not there or off)
 #   fix guard-fix        remove the settings the original OMK rejects from injector.toml (omk_guard.sh; backup first,
 #                        then OMK's injector, Play Store and Play services restart)
+#   fix pg-deploy        put the Play Integrity update guard in place and in step (pif_guard.sh deploy: its boot script,
+#                        a look that repairs an update made in the manager and records the state, the monitor);
+#                        FIX_MSG names the providers it kept or switched off again
 #   fix undo             switch back on what these fixes switched off (until the reboot; then they are in effect)
 # "Switch off" is the module manager's own toggle (an empty "disable" file). What a fix changed is listed in
 # CHANGES ("off <id>" / "on <id>" lines) for Undo and for the "changes need a reboot" bar; service.sh empties it at boot.
@@ -86,6 +89,19 @@ if [ "$1" = fix ]; then
       r=$(sh "$D/omk_guard.sh" fix 2>&1)
       case "$r" in *GUARD_RESULT=ok*) echo "FIX_MSG=$(printf '%s\n' "$r" | sed -n 's/^GUARD_FIXED=//p')"; echo "FIX=ok" ;;
         *) echo "FIX=failed: $(printf '%s\n' "$r" | sed -n 's/^GUARD_RESULT=//p')"; exit 1 ;; esac ;;
+    pg-deploy)
+      r=$(sh "$D/pif_guard.sh" deploy 2>&1)
+      case "$r" in
+        *GUARD_RESULT=ok*|*GUARD_RESULT=busy*)
+          names=""
+          for id in $(printf '%s\n' "$r" | sed -n -e 's/^GUARD_KEPT=//p' -e 's/^GUARD_OFF=//p'); do
+            n=$(sed -n 's/^name=//p' "$MODS/$id/module.prop" 2>/dev/null | head -n 1 | tr -d '\r')
+            case ", $names, " in *", ${n:-$id}, "*) ;; *) names="$names${names:+, }${n:-$id}" ;; esac
+          done
+          echo "FIX_MSG=$names"; echo "FIX=ok" ;;
+        *GUARD_RESULT=held*) echo "FIX=this addon is installing a provider right now, try again in a moment"; exit 1 ;;
+        *) echo "FIX=failed: $(printf '%s\n' "$r" | tail -n 1)"; exit 1 ;;
+      esac ;;
     rkp-sync)
       rkp_on || { echo "FIX=skip"; exit 0; }
       r=$(rkp_run --hot-apply 2>&1) && { echo "FIX_MSG=$(printf '%s' "$r" | tail -n 1)"; echo "FIX=ok"; } || { echo "FIX=failed"; exit 1; } ;;
@@ -130,6 +146,8 @@ help_url() {
 # bad CODE "text": a failed check, with its error code; the help links for all codes are printed at the end
 HELP_CODES=""
 bad()  { pace; echo "❌ $2 [$1]"; failc=$((failc + 1)); HELP_CODES="$HELP_CODES $1"; row bad "$1" "$2"; }
+# wrnc CODE "text": worth a look, with a code for its help link
+wrnc() { pace; echo "⚠️ $2 [$1]"; warn=$((warn + 1)); HELP_CODES="$HELP_CODES $1"; row warn "$1" "$2"; }
 info() { pace; echo "➖ $1"; row info - "$1"; }
 # names inside a row argument: no field or list separators
 clean() { printf '%s' "$1" | tr -d '|;=\r\n'; }
@@ -318,10 +336,28 @@ case "$(kv GUARD_STATE "$G")" in
 esac
 fi
 
+# 13. the guard for Play Integrity providers updated in the root manager (pif_guard.sh, technical.md 7.1): its boot script,
+#     the monitor that runs it, its record, and no update from the manager waiting for a repair. Like the StrongBox row:
+#     with no provider installed nothing is printed or counted (pg.none, not drawn on the Health tab).
+if want 13; then
+PG=$(sh "$D/pif_guard.sh" status 2>/dev/null)
+case "$(kv GUARD_STATE "$PG")" in
+  ok)      R pg.ok; ok "Play Integrity update guard is in place (boot script, monitor, record)" ;;
+  pending) pa=$(kv GUARD_PENDING_ARG "$PG")
+           R pg.pending pg-deploy "$pa"
+           bad HC-14 "Updated in the module manager and not repaired yet: $(printf '%s' "$pa" | sed 's/[^;=]*=//g; s/;/, /g') (deploy the guard before you reboot)" ;;
+  busy)    R pg.busy; info "A Play Integrity provider is being installed right now (check again in a moment)" ;;
+  hook)    R pg.hook pg-deploy; wrnc HC-14 "The Play Integrity update guard's boot script is missing or out of date" ;;
+  mon)     R pg.mon pg-deploy; wrnc HC-14 "The Play Integrity update guard's monitor is not running" ;;
+  base)    R pg.base pg-deploy; wrnc HC-14 "The Play Integrity update guard has not recorded the providers yet" ;;
+  *)       R pg.none; row info - "No Play Integrity provider installed: nothing to guard" ;;
+esac
+fi
+
 pace
 echo ""
 echo "Result: $pass passed, $warn to check, $failc failed"
-if [ "$failc" -gt 0 ]; then
+if [ -n "$HELP_CODES" ]; then
   echo ""
   echo "Help for each problem:"
   for c in $HELP_CODES; do echo "  $c: $(help_url "$c")"; done

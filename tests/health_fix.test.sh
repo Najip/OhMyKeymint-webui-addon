@@ -16,7 +16,7 @@ mod playintegrityfix "Play Integrity Fix [INJECT]" KOWX712
 mod playintegrityfork "Play Integrity Fork" osm0sis
 mod tricky_store "Tricky Store" 5ec1cff
 ROWS=$(HC_ROWS=1 sh "$H" 2>/dev/null | grep '^@@ROW|')
-chk "12 rows" '[ "$(printf "%s\n" "$ROWS" | wc -l)" -eq 12 ]'
+chk "13 rows" '[ "$(printf "%s\n" "$ROWS" | wc -l)" -eq 13 ]'
 chk "no StrongBox keybox: place 5 is the quiet sb.none row" '[ "$(printf "%s\n" "$ROWS" | sed -n 5p | cut -d"|" -f1-4)" = "@@ROW|info|-|sb.none" ]'
 chk "injector row: bad, HC-08, tee-off with id=name" 'printf "%s\n" "$ROWS" | grep -q "^@@ROW|bad|HC-08|inj.bad|tee-off|tricky_store=Tricky Store|"'
 chk "PIF row: bad, HC-11, pif-pick with both" 'printf "%s\n" "$ROWS" | grep "^@@ROW|bad|HC-11|pif.multi|pif-pick|" | grep -q "playintegrityfix=" '
@@ -64,6 +64,19 @@ printf '#!/bin/sh\necho ZYGISK_BACKEND=ReZygisk\necho KEYBOX_PATH=/x\necho IS_RK
 chk "RKP asks for a reboot itself: pending row" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|info|-|rkp.pending|reboot|"'
 chk "HC_ONLY: just that row" '[ "$(HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 1 ] && HC_ROWS=1 HC_ONLY=7 sh "$H" 2>/dev/null | grep -q "|pif\."'
 rm -rf "$M/oh_my_keymint"
-chk "OMK missing: still 12 rows (service row says not installed)" '[ "$(HC_ROWS=1 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 12 ] && HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "|run.na|"'
+chk "OMK missing: still 13 rows (service row says not installed)" '[ "$(HC_ROWS=1 sh "$H" 2>/dev/null | grep -c "^@@ROW|")" = 13 ] && HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "|run.na|"'
+# 13. the Play Integrity update guard (pif_guard.sh): the two providers above, no boot script, record or monitor yet
+G13=$(HC_ROWS=1 HC_ONLY=13 sh "$H" 2>/dev/null | grep '^@@ROW|')
+chk "guard row: not in place -> warn, HC-14, pg-deploy" 'printf "%s\n" "$G13" | grep -q "^@@ROW|warn|HC-14|pg.hook|pg-deploy|"'
+chk "guard row: a warning with a code gets its help link in the text output" 'HC_ONLY=13 sh "$H" 2>/dev/null | grep -q "HC-14: https://github.com/Najip/OhMyKeymint-webui-addon/blob/main/docs/troubleshooting.md#hc-14"'
+printf 'x\n' > "$T/pkgs.list"; : > "$T/pm.txt"
+export OMK_TEST_PKGLIST="$T/pkgs.list" OMK_TEST_PM="$T/pm.txt" OMK_TEST_INTERVAL=1
+chk "fix pg-deploy: boot script, record and a monitor that runs the guard" 'sh "$H" fix pg-deploy | grep -q "^FIX=ok" && [ -x "$T/adb/post-fs-data.d/omk_control_pif_guard.sh" ] && [ -f "$T/adb/omk_control/pif_guard.base" ] && [ "$(cat "$T/adb/omk_control/pif_guard.mon")" = "$(cat "$T/adb/omk_control/autotarget.pid")" ]'
+chk "guard row: then in place" 'HC_ROWS=1 HC_ONLY=13 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|pg.ok|"'
+sh "$M/omk_control/autotarget.sh" stop
+unset OMK_TEST_PKGLIST OMK_TEST_PM OMK_TEST_INTERVAL
+chk "guard row: monitor stopped -> warn pg.mon" 'HC_ROWS=1 HC_ONLY=13 sh "$H" 2>/dev/null | grep -q "^@@ROW|warn|HC-14|pg.mon|pg-deploy|"'
+rm -rf "$M/playintegrityfix" "$M/playintegrityfork"
+chk "guard row: no provider -> the quiet pg.none row, nothing said or counted" 'HC_ROWS=1 HC_ONLY=13 sh "$H" 2>/dev/null | grep -q "^@@ROW|info|-|pg.none|" && ! HC_ONLY=13 sh "$H" 2>/dev/null | grep -qi "guard" && HC_ONLY=13 sh "$H" 2>/dev/null | grep -q "0 passed, 0 to check, 0 failed"'
 rm -rf "$T"
 [ $fail = 0 ] && echo "health fixes ok" || { echo "health fixes FAILED"; exit 1; }

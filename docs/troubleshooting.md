@@ -21,7 +21,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | [KBX-01 to KBX-06](#kbx-01) | Keyboxes |
 | [TGT-01](#tgt-01) | Closing changed apps (Targets tab) |
 | [DEV-01](#dev-01) | Developer option |
-| [HC-01 to HC-13](#hc-01) | Health card (Main tab, or the Action button when built with it) |
+| [HC-01 to HC-14](#hc-01) | Health card (Main tab, or the Action button when built with it) |
 
 <a id="app-broke"></a>
 ## An app stopped working after a change
@@ -55,7 +55,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 
 **You updated Play Integrity Fork with the Update button on its card in your root manager, and its installer says "Play Integrity Fix (PIF) module will be removed on next reboot".** That line is Play Integrity Fork's own: it marks the module id `playintegrityfix`, which PIF Inject uses too. While this addon is switched on, it takes that marker back within about 20 seconds, or at the very start of the next boot if you reboot sooner, so PIF Inject stays installed and the provider you picked keeps working. An update made there also never switches on a provider that was off, and a paused one stays paused. What was done is in `/data/adb/omk_control/pif_guard.log`.
 
-Updating PIF Inject there is covered the same way. Two cases are left as they are: a removal you asked for yourself (before the update, or more than about 20 seconds after it), and a **first** install of a provider from the module manager, which may be meant to replace the other one. To keep both, add the second provider from the Play Integrity tab, or press **Keep it** there before the reboot. With this addon switched off in the manager, none of this happens. Design: [Technical reference, 7.1](technical.md#71-provider-updates-made-outside-the-addon).
+Updating PIF Inject there is covered the same way. Two cases are left as they are: a removal you asked for yourself (before the update, or more than about 20 seconds after it), and a **first** install of a provider from the module manager, which may be meant to replace the other one. To keep both, add the second provider from the Play Integrity tab, or press **Keep it** there before the reboot. With this addon switched off in the manager, none of this happens. The Health card's **PIF update guard** row shows whether all of it is in place, and **Deploy guard** puts it there ([HC-14](#hc-14)). Design: [Technical reference, 7.1](technical.md#71-provider-updates-made-outside-the-addon).
 
 ## Updates (UPD)
 
@@ -261,3 +261,10 @@ Design: [Technical reference, 4.3](technical.md#43-the-injector-guard).
 Press **Remove unknown settings** on the Health card. It backs up the file to `/data/adb/omk_control/backup`, keeps only the settings OMK documents (your app list and switches stay), then restarts OMK's injector, Play Store and Play services. No reboot is needed. Then press **Check integrity**.
 
 The module also does this by itself at every boot and every install or update of this addon (only with the original OMK; forks are never touched, and this step never changes config.toml). The log is `/data/adb/omk_control/guard.log`.
+
+### HC-14
+Design: [Technical reference, 7.1](technical.md#71-provider-updates-made-outside-the-addon).
+
+**The guard for Play Integrity provider updates made in the module manager is not fully in place, or such an update has not been repaired yet.** Updating Play Integrity Fork with the Update button on its card in your root manager marks PIF Inject for removal, and any update there switches a provider on that was off ([why](#manager-update)). The guard takes that back: a small monitor within about 20 seconds, and a boot script before the manager deletes anything if you reboot sooner. The row says which part is missing: the boot script (missing or from an older version), the monitor (not running, or started by a version without the guard), or the record of how your providers stand. With **❌**, an update from the module manager is still waiting for its repair: deploy now, before you reboot, or PIF Inject may be gone after it.
+
+Press **Deploy guard** on the Health card. It puts the boot script in place, repairs a waiting update and records the providers as they are, and restarts the monitor when it does not run the guard. Nothing is switched or removed apart from that repair, and pressing it again changes nothing. When the guard was installed after the update (this addon updated in between), a removal counts as the installer's only when it was made within that update. The log is `/data/adb/omk_control/pif_guard.log`.

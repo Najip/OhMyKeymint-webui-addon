@@ -445,6 +445,10 @@ after `sync boot`, after every provider operation of `selfupdate.sh`, and after 
   every other provider *y* with remove = 0 in *R* and a `remove` marker now, the marker is deleted, unless kind(*y*) =
   kind(*x*) under the classification of `pif_pick.sh`: a copy of the same provider under its former id, which the
   update is meant to replace. With a pick, `pif_pick.sh sync` pauses the staged copy.
+- Without a record (the guard was installed after the update), every staged copy of a placed provider with an update
+  marker counts as an external update. Nothing is known about a switch before it, so no `disable` is written, and a
+  `remove` marker on *y* counts as the installer's only when its mtime lies within that installation: from 300 s before
+  the update marker of *x* to 5 s after it.
 
 **(I-11)** After an external update of a provider that was installed before, every other provider that was not marked
 for removal before the update is still installed after the next boot, and a provider that was switched off before it is
@@ -463,6 +467,7 @@ both the module folder and `/data/adb/omk_control` are gone (the module folder a
 managers that mount it later). While `selfupdate.sh` runs the manager's installer itself, it holds the guard
 (`pif_guard.hold`, its pid, valid while that process is a `selfupdate` process) and repairs as described above; it
 runs a look first, so a pending external update is repaired before an operation of the addon builds on the markers.
+Predicate 13 of the health check (section 9) reports whether these parts are in place and deploys them.
 
 ## 8. Target-list maintenance
 
@@ -476,7 +481,7 @@ through. Packages named in `exclude.list` are never added.
 ## 9. Health check as a decision procedure
 
 The health check answers one question: *is the setup internally consistent?* It is deliberately not a verdict
-predictor. It evaluates twelve predicates over local state, each yielding `ok`, `warn`, `bad` or `info` with a stable
+predictor. It evaluates thirteen predicates over local state, each yielding `ok`, `warn`, `bad` or `info` with a stable
 code:
 
 1. OMK installed, and whether it is the original
@@ -491,10 +496,15 @@ code:
 10. module files complete
 11. the companion module and what it reports
 12. OMK accepts its `injector.toml` (section 4.3)
+13. the provider update guard of section 7.1 is in place: its boot script current, the monitor running with it, its record
+    present, and no external update waiting for a repair (evaluated and shown only while a provider is installed)
 
 Predicates 6 and 7 encode a mutual-exclusion requirement: two modules that hook the same interface produce
 order-dependent results. Remedies are restricted to the root manager's own toggle (an empty `disable` file), are
 recorded in a change list, and are reversible until the next boot. Nothing is ever uninstalled or deleted by a remedy.
+The remedy of predicate 13 (`pif_guard.sh deploy`) is idempotent and switches nothing: it writes the boot script, runs
+a look (which repairs a pending external update and records *R*), and restarts the monitor when the one running did
+not load the guard; the monitor proves that it did by writing its pid to `pif_guard.mon`.
 
 ## 10. Verification
 
@@ -503,7 +513,7 @@ recorded in a change list, and are reversible until the next boot. Nothing is ev
 | Fixture tests (29 files, run in CI) | every script, the TOML helpers, version ordering, i18n completeness | Stated behaviour on constructed inputs, including failure injection (unwritable file, a write that fails midway) |
 | Fixture tests of section 4.5 | the patch source and the follower | The source provider and file for both providers in hot-swap states, script-only modes, a pick not yet loaded, the Fork's and KOWX712's file formats (commented, one-line JSON, first-file-wins); the follower's rules 1–5, (I-9) on a file with comments, secrets and a CRLF line, a stale lock, and the monitor following a new print. Also run under mksh, BusyBox ash and toybox tools |
 | Fixture tests against a modelled manager | keeping two providers (section 7) | With the installer and the boot order of KernelSU / APatch and of Magisk modelled after their sources, and Play Integrity Fork's removal marker reproduced: both providers survive repeated boots where that is achievable, a provider that is not loaded never displaces the running one before a boot, and an update never enables or removes a provider |
-| Fixture tests against a modelled manager | provider updates made in the manager (section 7.1) | With the same models, common post-fs-data scripts first: an update of Play Integrity Fork made in the manager keeps PIF Inject (picked or paused) and keeps the paused copy paused, and an update keeps a switched-off provider off, both with a look before the reboot and with a reboot right after it; a removal asked for before or after such an update is kept; a first installation, the Fork's former id, an installation still in progress, a disabled addon and the addon's own provider operations are left alone; the monitor repairs an update within a few looks. Also run under mksh and BusyBox ash |
+| Fixture tests against a modelled manager | provider updates made in the manager (section 7.1) | With the same models, common post-fs-data scripts first: an update of Play Integrity Fork made in the manager keeps PIF Inject (picked or paused) and keeps the paused copy paused, and an update keeps a switched-off provider off, both with a look before the reboot and with a reboot right after it; a removal asked for before or after such an update is kept; a first installation, the Fork's former id, an installation still in progress, a disabled addon and the addon's own provider operations are left alone; the monitor repairs an update within a few looks; without a record the installer's removal is told by its time; `status` names each missing part and `deploy` puts all of them in place. Also run under mksh and BusyBox ash |
 | Differential testing | the edit of section 4.4 | For randomly generated files, the script's state, result and backup equal those of an independent reference implementation written in another language. Thousands of files per run, in two shells |
 | Differential testing against the previous revision | the built-in rewrites of section 3.2 | For randomly generated module sets, the optimised scripts print byte-identical output to the pipelines they replaced |
 | Headless-browser tests | the WebUI | Every tab renders without script errors against a simulated bridge; the file chooser runs against the real `filepick.sh` on a constructed storage tree, including confinement (I-8) |
@@ -544,9 +554,10 @@ What this does **not** establish is listed next.
 - **(L-10) The guard of section 7.1 tells the installer's markers from the user's by time, not by origin.** A removal
   or a switch-on that the user makes in the manager after an external update and before the next look (one interval,
   20 s), or before a reboot within that time, is taken for the installer's and undone; the user can make it again
-  afterwards. A first installation from the manager is not guarded: Play Integrity Fork installed there beside PIF
-  Inject still replaces it at the next boot, as its installer says. A manager that does not run common post-fs-data
-  scripts before it deletes marked modules is covered by the look alone.
+  afterwards; without a record, a removal made within five minutes before the update counts as the installer's. A
+  first installation from the manager is not guarded: Play Integrity Fork installed there beside PIF Inject still
+  replaces it at the next boot, as its installer says. A manager that does not run common post-fs-data scripts before
+  it deletes marked modules is covered by the look alone.
 
 ## 12. References
 

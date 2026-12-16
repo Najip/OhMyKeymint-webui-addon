@@ -199,6 +199,42 @@ chk "this addon gone: it deletes itself at the next boot" '[ ! -e "$H" ]'
 new ksu; G install; rm -rf "$AD"; sh "$H"
 chk "only the module folder missing (mounted later on old managers): it stays" '[ -e "$H" ]'
 
+# ---- the guard came after the update (no record yet: this addon installed or updated since). A removal marker counts as
+# the installer's only when it was made within that install (its time next to the provider's update marker).
+pair; mup fork2.zip; rm -f "$B"; touch -d "@$(stat -c %Y "$F/update")" "$L/remove"
+O=$(G look)
+chk "no record yet: the removal its installer made is taken back" '[ "$(val "$O" GUARD_KEPT)" = playintegrityfix ] && [ ! -f "$L/remove" ] && [ -f "$B" ]'
+pair; mup fork2.zip; rm -f "$B"; touch -d "@$(( $(stat -c %Y "$F/update") - 3600 ))" "$L/remove"
+chk "no record yet: a removal from long before that install stays" '[ -z "$(val "$(G look)" GUARD_KEPT)" ] && [ -f "$L/remove" ]'
+pair; mup fork2.zip; rm -f "$B"; touch -d "@$(stat -c %Y "$F/update")" "$L/remove"; sh "$H"
+chk "no record yet, reboot right away: the boot part takes it back too" '[ ! -f "$L/remove" ]'
+new ksu; inject "$L" v4.8 480; : > "$L/disable"; boot; inject "$T/in2" v4.9 490; zipof "$T/in2" inject2.zip; mup inject2.zip; rm -f "$B"
+chk "no record yet: nothing known about a switch before, so nothing is switched off" '[ -z "$(val "$(G look)" GUARD_OFF)" ] && [ ! -f "$L/disable" ]'
+
+# ---- what the Health card reads (status) and its fix (deploy)
+new ksu
+chk "status: no provider -> none" '[ "$(val "$(G status)" GUARD_STATE)" = none ]'
+pair
+O=$(G status)
+chk "status: boot script and record in place, no monitor -> mon" '[ "$(val "$O" GUARD_STATE)" = mon ] && [ "$(val "$O" GUARD_HOOK)" = ok ] && [ "$(val "$O" GUARD_BASE)" = ok ] && [ "$(val "$O" GUARD_MON)" = stopped ] && [ "$(val "$O" GUARD_PROVIDERS)" = 2 ]'
+sh -c 'sleep 20 & wait' autotarget >/dev/null 2>&1 & MP=$!; sleep 1; echo "$MP" > "$A/omk_control/autotarget.pid"; echo 1 > "$A/omk_control/pif_guard.mon"
+chk "status: a monitor started by a version without the guard -> mon (old)" '[ "$(val "$(G status)" GUARD_MON)" = old ]'
+kill "$MP" 2>/dev/null; wait "$MP" 2>/dev/null; rm -f "$A/omk_control/autotarget.pid"
+echo old > "$H"
+chk "status: an old boot script -> hook" '[ "$(val "$(G status)" GUARD_STATE)" = hook ] && [ "$(val "$(G status)" GUARD_HOOK)" = old ]'
+mup fork2.zip
+O=$(G status)
+chk "status: an update from the manager not repaired yet -> pending, with its name" '[ "$(val "$O" GUARD_STATE)" = pending ] && [ "$(val "$O" GUARD_PENDING)" = playintegrityfork ] && [ "$(val "$O" GUARD_PENDING_ARG)" = "playintegrityfork=Play Integrity Fork" ] && [ -f "$L/remove" ]'
+printf 'x\n' > "$T/pkgs.list"; printf 'package:com.example.a\n' > "$T/pm.txt"
+export OMK_TEST_PKGLIST="$T/pkgs.list" OMK_TEST_PM="$T/pm.txt" OMK_TEST_INTERVAL=1
+O=$(G deploy)
+chk "deploy: the update repaired, boot script renewed, monitor runs the guard, all in place" '[ "$(val "$O" GUARD_RESULT)" = ok ] && [ "$(val "$O" GUARD_KEPT)" = playintegrityfix ] && [ ! -f "$L/remove" ] && [ -f "$FS/classes.dex.omkpause" ] && [ -x "$H" ] && grep -q "pif_guard.sh\" boot" "$H" && [ "$(val "$O" GUARD_STATE)" = ok ]'
+chk "deploy again: nothing to repair, still ok" 'O=$(G deploy); [ "$(val "$O" GUARD_RESULT)" = ok ] && [ -z "$(val "$O" GUARD_KEPT)" ] && [ "$(val "$O" GUARD_STATE)" = ok ]'
+sh "$AD/autotarget.sh" stop
+unset OMK_TEST_PKGLIST OMK_TEST_PM OMK_TEST_INTERVAL
+pair; cp "$B" "$T/base.before"; MGR_HALF=1 "$T/bin/mgr" "$T/fork2.zip" >/dev/null
+chk "status: a provider being installed right now -> busy" '[ "$(val "$(G status)" GUARD_STATE)" = busy ]'
+
 # ---- the new-app monitor looks within one interval
 pair
 printf 'x\n' > "$T/pkgs.list"; printf 'package:com.example.a\n' > "$T/pm.txt"
@@ -207,6 +243,7 @@ PATH="$T/bin:$PATH" sh "$AD/autotarget.sh" start
 sleep 2; mup fork2.zip
 n=0; until [ ! -f "$L/remove" ] || [ "$n" -ge 10 ]; do sleep 1; n=$((n + 1)); done
 chk "monitor: the removal is taken back within a few looks" '[ ! -f "$L/remove" ] && [ -f "$FS/classes.dex.omkpause" ]'
+chk "monitor: it marks that it runs the guard (Health card)" '[ "$(cat "$A/omk_control/pif_guard.mon")" = "$(cat "$A/omk_control/autotarget.pid")" ] && [ "$(val "$(G status)" GUARD_MON)" = ok ]'
 S1=$(G sig); : > "$L/disable"
 chk "signature: a marker change shows" '[ "$(G sig)" != "$S1" ]'
 sh "$AD/autotarget.sh" stop

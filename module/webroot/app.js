@@ -2933,10 +2933,11 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // Refresh. Fixes only switch modules on or off with the manager's own toggle (never Oh My Keymint off, nothing deleted);
   // they are listed in health_changes until the reboot, so the card can offer Undo and one Reboot button for all of them.
   const HC_SH = '/data/adb/modules/omk_control/healthcheck.sh', HC_OUT = HOME + '/health.rows', HC_CHANGES = HOME + '/health_changes';
-  const HC_N = 12;   // the tests in healthcheck.sh
-  // The StrongBox keybox row (place 5) is only drawn when there is a StrongBox keybox: healthcheck.sh answers
-  // "sb.none" for that place otherwise, and nothing is shown, counted or reported for it.
-  const hcHidden = (r, i) => i === 4 && (!r || r.key === 'sb.none');
+  const HC_N = 13;   // the tests in healthcheck.sh
+  // The StrongBox keybox row (place 5) is only drawn when there is a StrongBox keybox, and the Play Integrity update
+  // guard row (place 13) only when a provider is installed: healthcheck.sh answers "sb.none" / "pg.none" for those
+  // places otherwise, and nothing is shown, counted or reported for them.
+  const hcHidden = (r, i) => (i === 4 && (!r || r.key === 'sb.none')) || (i === 12 && (!r || r.key === 'pg.none'));
   const hcs = { rows: [], running: false, rowBusy: 0, at: 0, changes: [], pick: null, busy: false };
   const HC_ICON = { ok: '✅', warn: '⚠️', bad: '❌', info: '➖', wait: '⏳' };
   function hcParse(txt) {
@@ -3002,16 +3003,18 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     if (hcs.running) return;   // a full check is on its way anyway
     hcRows([4, 5, 11]);
   }
-  // rows: the tests a fix can change; only those are checked again afterwards (one after the other)
+  // rows: the tests a fix can change; only those are checked again afterwards (one after the other).
+  // msgKey: the toast instead of okKey when the fix says what it did (FIX_MSG, as {v})
   const hcRows = (rows) => rows.reduce((p, n) => p.then(() => runHealthRow(n)), Promise.resolve());
-  async function hcFix(args, okKey, rows) {
+  async function hcFix(args, okKey, rows, msgKey) {
     if (hcs.busy) return;
     hcs.busy = true; render();
     try {
       const r = await sh('sh ' + q(HC_SH) + ' fix ' + args);
       const res = ((r.out || '').match(/^FIX=(.*)$/m) || [])[1] || r.err || '?';
       if (res !== 'ok') { toastErr('HC-12', t('hc.fixFailed', { why: res })); return; }
-      toast(t(okKey));
+      const msg = (((r.out || '').match(/^FIX_MSG=(.*)$/m) || [])[1] || '').trim();
+      toast(msgKey && msg ? t(msgKey, { v: msg }) : t(okKey), false, msgKey && msg ? 6000 : undefined);
     } finally {
       hcs.busy = false;
       bg(loadAll().then(render));   // the other cards (Main) follow in the background
@@ -3040,6 +3043,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       case 'rkp-install': b.push(dis(confirmBtn(t('rec.install'), 'btn small primary', () => teeRun('rkp', 'rec.done').then(() => runHealthRow(11))))); break;
       case 'rkp-apply': b.push(dis(confirmBtn(t('hc.fix.rkpApply'), 'btn small primary', () => hcFix('rkp-apply', 'hc.done.rkpApply', [11])))); break;
       case 'guard-fix': b.push(dis(confirmBtn(t('hc.fix.guard'), 'btn small primary', () => hcFix('guard-fix', 'hc.done.guard', [12])))); break;
+      // the Play Integrity update guard: boot script, a repair of an update made in the manager, record, monitor
+      case 'pg-deploy': b.push(dis(confirmBtn(t('hc.fix.pg'), 'btn small primary', () => hcFix('pg-deploy', 'hc.done.pg', [7, 13], 'hc.done.pgFixed')))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
       default: break;
     }

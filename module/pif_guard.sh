@@ -31,14 +31,24 @@
 # The installer touches that marker last (after the provider's customize.sh, right before it takes off the disable and
 # remove markers of the module it installs), so a new staged copy without it is still being installed: a look then
 # changes and records nothing (busy), and the next one compares the finished install with the state from before it.
-# That is what tells the markers the installer changed from the user's own. It is acted on at two points:
+# That is what tells the markers the installer changed from the user's own. Without a record yet (the guard came
+# after the update: this addon installed or updated since), every staged update with its marker counts, nothing is
+# known about a switch before it, and a removal marker counts as its installer's only when it was made within that
+# install (from five minutes before its update marker to a few seconds after). It is acted on at two points:
 #   look   the new-app monitor (autotarget.sh), within one look (20 s) of a change of these markers
 #   boot   a common post-fs-data script, /data/adb/post-fs-data.d/omk_control_pif_guard.sh ("install" puts it there,
 #          uninstall.sh takes it away). The managers run those scripts before they apply staged updates and delete
 #          marked modules, so a reboot right after the update is in time too.
 # Nothing happens while this addon is switched off or marked for removal in the manager.
 #
-# Usage: sh pif_guard.sh base | look | boot | install | uninstall | sig
+# Usage: sh pif_guard.sh base | look | boot | install | uninstall | sig | status | deploy
+#   status   what the Health card shows (healthcheck.sh, test 13); reads only:
+#            GUARD_STATE=none (no provider) | busy (one is being installed) | pending (an update from the manager not
+#            repaired yet) | hook (boot script missing or old) | mon (monitor not running, or one started before the
+#            guard) | base (nothing recorded yet) | ok; GUARD_HOOK, GUARD_MON, GUARD_BASE, GUARD_PENDING (ids) and
+#            GUARD_PENDING_ARG (id=name;...) for each part
+#   deploy   the Health card's fix: the boot script in place, a look now (a pending update repaired, the state
+#            recorded), and the monitor restarted when it does not run the guard; then the status lines again
 # The new-app monitor sources this file with PIF_GUARD_LIB=1 for pg_sig alone, so that a look starts no process.
 
 PG_ADB="${OMK_TEST_ADB:-/data/adb}"
@@ -144,37 +154,65 @@ base() {
   return 0
 }
 
-# $1: look (the system runs: the pick is applied the usual way) | boot (nothing is applied yet: staged copies and marked
-# modules are as the manager left them)
-repair() {
-  [ -f "$BASE" ] || { echo "GUARD_RESULT=nobase"; return 0; }
-  now=$(date +%s); ups=""; wasoff=""; busy=0
-  while IFS='|' read -r i p d r s u; do
+# The updates made in the manager since the record, into UPS (ids), WASOFF (those of them switched off before), BUSY
+# (1: a provider is being installed right now) and FIRST (1: no record yet, see the top). $1: look | boot (nothing is
+# applied yet at boot: an install cannot be going on, and staged copies and marked modules are as the manager left them)
+detect() {
+  now=$(date +%s); UPS=""; WASOFF=""; BUSY=0; FIRST=0
+  if [ ! -f "$BASE" ]; then
+    FIRST=1; pif_ids
+    for i in $IDS; do
+      [ -d "$UPD/$i" ] && in_place "$i" || continue
+      upd "$i"; case "$UT" in -|*[!0-9]*) continue ;; esac
+      [ $((now - UT)) -ge "$SETTLE" ] && UPS="$UPS $i"
+    done
+    return 0
+  fi
+  while IFS='|' read -r i p d _r s u; do
     case "$i" in ''|'#'*|*[!A-Za-z0-9._-]*) continue ;; esac
     [ "$p" = 1 ] && [ -d "$UPD/$i" ] || continue
     upd "$i"
     case "$UT" in -|*[!0-9]*) UT=0 ;; esac
     if [ "$UT" != 0 ] && [ "$UT" != "$u" ] && [ $((now - UT)) -ge "$SETTLE" ]; then
       # an install finished since the record: its update marker is new
-      ups="$ups $i"; [ "$d" = 1 ] && wasoff="$wasoff $i"
+      UPS="$UPS $i"; [ "$d" = 1 ] && WASOFF="$WASOFF $i"
     elif [ "$1" != boot ]; then
       # A staged copy that is not the one recorded, and no new update marker yet: still being installed. Only for a
       # while, though: one that something else changed counts as nothing new once it is two minutes old.
       stg "$i"
       if [ "$ST" != "$s" ]; then
         _sm=${ST#*:}; case "$_sm" in ''|*[!0-9]*) _sm=0 ;; esac
-        [ $((now - _sm)) -lt 120 ] && busy=1
+        [ $((now - _sm)) -lt 120 ] && BUSY=1
       fi
     fi
   done < "$BASE"
-  [ "$busy" = 1 ] && { echo "GUARD_RESULT=busy"; return 0; }
-  [ -n "$ups" ] || { echo "GUARD_RESULT=none"; return 0; }
+  return 0
+}
+# a removal marker on $1 that the installer of $2 made: with a record, one that was not there (field 4 of $1's line is
+# 0); without one, one made within that install (its mtime from five minutes before $2's update marker to 5 s after)
+installer_made() {
+  [ -f "$MODS/$1/remove" ] || return 1
+  if [ "$FIRST" = 1 ]; then
+    upd "$2"; _rt=$(stat -c '%Y' "$MODS/$1/remove" 2>/dev/null)
+    case "$UT$_rt" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$_rt" -ge $((UT - 300)) ] && [ "$_rt" -le $((UT + 5)) ]; return
+  fi
+  while IFS='|' read -r _y _p _d _r _s _u; do [ "$_y" = "$1" ] && { [ "$_r" = 0 ]; return; }; done < "$BASE"
+  return 1
+}
+
+# $1: look (the system runs: the pick is applied the usual way) | boot
+repair() {
+  detect "$1"
+  [ "$BUSY" = 1 ] && { echo "GUARD_RESULT=busy"; return 0; }
+  [ -n "$UPS" ] || { echo "GUARD_RESULT=none"; return 0; }
+  [ "$FIRST" = 1 ] || pif_ids
   kept=""; off=""
-  for x in $ups; do
+  for x in $UPS; do
     propv version "$UPD/$x/module.prop"
     note "$x was updated in the module manager (to ${PV:-?}, at the next reboot)"
     # 2. switched off before: off again
-    case " $wasoff " in *" $x "*)
+    case " $WASOFF " in *" $x "*)
       if [ ! -f "$MODS/$x/disable" ]; then
         : > "$MODS/$x/disable"; : > "$UPD/$x/disable"
         off="$off $x"; note "$x: it was switched off before the update and its installer switched it on: off again"
@@ -182,13 +220,12 @@ repair() {
     esac
     # 1. a removal its installer put on another provider
     kind "$x"; kx=$K
-    while IFS='|' read -r y p d r s u; do
-      case "$y" in ''|'#'*|*[!A-Za-z0-9._-]*) continue ;; esac
-      [ "$y" != "$x" ] && [ "$r" = 0 ] && [ -f "$MODS/$y/remove" ] || continue
+    for y in $IDS; do
+      [ "$y" != "$x" ] && installer_made "$y" "$x" || continue
       kind "$y"; [ "$K" = "$kx" ] && continue
       rm -f "$MODS/$y/remove"
       kept="$kept $y"; note "$y: the installer of $x marked it for removal: taken back, it stays installed"
-    done < "$BASE"
+    done
   done
   # 3. paused like the live copy. At boot only the staged copies (nothing else is loaded yet; service.sh applies the
   # pick in full later), while running the usual sync.
@@ -196,13 +233,13 @@ repair() {
   if [ -f "$PICK" ] && [ -f "$MODDIR/pif_pick.sh" ]; then
     if [ "$1" = boot ]; then
       pk=""; read -r pk < "$PICK"
-      for x in $ups; do [ "$x" = "$pk" ] || { sh "$MODDIR/pif_pick.sh" pause "$x" >/dev/null 2>&1; paused=1; }; done
+      for x in $UPS; do [ "$x" = "$pk" ] || { sh "$MODDIR/pif_pick.sh" pause "$x" >/dev/null 2>&1; paused=1; }; done
     else
       sh "$MODDIR/pif_pick.sh" sync >/dev/null 2>&1; paused=1
     fi
   fi
   [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 100 ] && { tail -n 50 "$LOG" > "$LOG.tmp" && mv -f "$LOG.tmp" "$LOG"; }
-  echo "GUARD_UPDATED=${ups# }"
+  echo "GUARD_UPDATED=${UPS# }"
   echo "GUARD_KEPT=${kept# }"
   echo "GUARD_OFF=${off# }"
   echo "GUARD_PICK=$paused"
@@ -235,6 +272,58 @@ install_hook() {
   return 0
 }
 
+# The parts the Health card checks, into HK (ok | missing | old), MON (ok | old | stopped) and BS (ok | missing).
+# The monitor writes its pid to pif_guard.mon once it has the guard (autotarget.sh): a monitor that runs under another
+# pid was started by a version without it.
+parts() {
+  if [ ! -f "$HOOK" ]; then HK=missing
+  elif [ -x "$HOOK" ] && [ "$(cat "$HOOK" 2>/dev/null)" = "$(hook_text)" ]; then HK=ok
+  else HK=old; fi
+  MON=stopped; _mp=""; [ -f "$HOME_DIR/autotarget.pid" ] && read -r _mp < "$HOME_DIR/autotarget.pid"
+  case "$_mp" in ''|*[!0-9]*) ;; *)
+    if kill -0 "$_mp" 2>/dev/null && tr '\0' ' ' < "/proc/$_mp/cmdline" 2>/dev/null | grep -q autotarget; then
+      _gp=""; [ -f "$HOME_DIR/pif_guard.mon" ] && read -r _gp < "$HOME_DIR/pif_guard.mon"
+      if [ "$_gp" = "$_mp" ]; then MON=ok; else MON=old; fi
+    fi ;;
+  esac
+  BS=missing; [ -f "$BASE" ] && BS=ok
+}
+status() {
+  pif_ids; n=0; for _i in $IDS; do n=$((n + 1)); done
+  parts; detect look
+  pa=""; for _i in $UPS; do propv name "$MODS/$_i/module.prop"; pa="$pa$_i=$(printf '%s' "${PV:-$_i}" | tr -d '|;=\r\n');"; done
+  if [ "$n" = 0 ]; then st=none
+  elif [ "$BUSY" = 1 ]; then st=busy
+  elif [ -n "$UPS" ]; then st=pending
+  elif [ "$HK" != ok ]; then st=hook
+  elif [ "$MON" != ok ]; then st=mon
+  elif [ "$BS" != ok ]; then st=base
+  else st=ok; fi
+  echo "GUARD_STATE=$st"
+  echo "GUARD_PROVIDERS=$n"
+  echo "GUARD_HOOK=$HK"
+  echo "GUARD_MON=$MON"
+  echo "GUARD_BASE=$BS"
+  echo "GUARD_PENDING=${UPS# }"
+  echo "GUARD_PENDING_ARG=${pa%;}"
+}
+# The fix: everything in place and in step. A look first (the monitor is not restarted in the middle of one), then the
+# monitor when it does not run the guard; its own first look finds nothing left to do.
+deploy() {
+  install_hook
+  if held; then echo "GUARD_RESULT=held"; status; return 0; fi
+  out=$(repair look)
+  case "$out" in *GUARD_RESULT=busy*) ;; *) base ;; esac
+  parts
+  if [ "$MON" != ok ] && [ -f "$MODDIR/autotarget.sh" ]; then
+    sh "$MODDIR/autotarget.sh" restart >/dev/null 2>&1
+    _n=0; while [ "$_n" -lt 10 ]; do parts; [ "$MON" = ok ] && break; sleep 0.5 2>/dev/null || sleep 1; _n=$((_n + 1)); done
+  fi
+  printf '%s\n' "$out" | grep -E '^GUARD_(KEPT|OFF|UPDATED)='
+  case "$out" in *GUARD_RESULT=busy*) echo "GUARD_RESULT=busy" ;; *) echo "GUARD_RESULT=ok" ;; esac
+  status
+}
+
 case "$1" in
   base) base ;;
   look)
@@ -246,6 +335,8 @@ case "$1" in
   install) install_hook ;;
   uninstall) rm -f "$HOOK" ;;
   sig) pg_sig; printf '%s\n' "$PG_SIG" ;;
-  *) echo "usage: pif_guard.sh base | look | boot | install | uninstall | sig" >&2; exit 2 ;;
+  status) status ;;
+  deploy) deploy ;;
+  *) echo "usage: pif_guard.sh base | look | boot | install | uninstall | sig | status | deploy" >&2; exit 2 ;;
 esac
 exit 0

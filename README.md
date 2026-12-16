@@ -32,7 +32,7 @@ The design is specified in the [Technical reference](docs/technical.md): system 
 | State-based success | A write is judged by reading the file back, not by the exit status the root manager reports, because that status is unreliable on real devices. |
 | Atomic keybox replacement | A keybox is validated, canonicalised and renamed into place in one step, keeping owner, mode and SELinux label, so OMK's file watcher only ever observes a complete file. |
 | Supply-chain checks | Downloads use HTTPS only, from one fixed repository per operation; the published SHA-256 digest and the module identity inside the archive are verified before the root manager's own installer runs. |
-| Consistency, not prediction | The health check evaluates twelve predicates about the local setup (one keystore injector, one Play Integrity provider, a structurally complete keybox, a config OMK accepts). It does not model any verifier's verdict. |
+| Consistency, not prediction | The health check evaluates thirteen predicates about the local setup (one keystore injector, one Play Integrity provider, a structurally complete keybox, a config OMK accepts, the provider update guard in place). It does not model any verifier's verdict. |
 | Reversibility | Remedies only use the root manager's own on/off toggle and can be undone until the next boot. Uninstalling restores the OMK card to what it showed before. |
 | Hot install | No component has to load at boot, so installs and updates take effect without a reboot. |
 

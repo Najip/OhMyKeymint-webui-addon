@@ -182,6 +182,8 @@ run() {
   # (PIF_GUARD_LIB is read by the sourced file: it stops after pg_sig)
   # shellcheck disable=SC1090,SC2034
   if [ -f "$GUARD" ]; then PIF_GUARD_LIB=1; . "$GUARD" && gon=1; unset PIF_GUARD_LIB; fi
+  # this monitor runs the guard: the Health card tells it from one started by a version without it (pif_guard.sh parts)
+  [ "$gon" = 1 ] && echo $$ > "$HOME_DIR/pif_guard.mon"
   while :; do
     [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] && { drop_pid; exit 0; }
     m=$(stat -c %Y "$PKGLIST" 2>/dev/null)
