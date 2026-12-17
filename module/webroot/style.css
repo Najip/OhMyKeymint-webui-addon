@@ -406,6 +406,10 @@ html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
 
 .switch.off-locked { opacity: 0.3; filter: grayscale(1); pointer-events: none; }
 .switch input:disabled + .slider { cursor: default; }
+/* Duck Detector in the Targets list's Boot state view: on and greyed out (RKP-Mfr-Auto-Match always patches it) */
+.switch.locked { opacity: .5; pointer-events: none; }
+.badges.vb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 100%; }
+.vb-note .actions { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* debug log */
 .log-box {

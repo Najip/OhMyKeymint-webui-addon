@@ -18,6 +18,7 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 | [CFG-01 至 CFG-03](#cfg-01) | 保存或恢复 OMK 的设置 |
 | [KBX-01 至 KBX-06](#kbx-01) | Keybox |
 | [TGT-01](#tgt-01) | 关闭已更改的应用（目标标签页） |
+| [TGT-02](#tgt-02) | 启动状态应用列表（目标标签页，启动状态） |
 | [DEV-01](#dev-01) | 开发者选项 |
 | [HC-01 至 HC-14](#hc-01) | 健康卡片（主页，或构建时启用的操作按钮） |
 
@@ -188,6 +189,9 @@ WebUI 和健康检查（本模块卡片上的 **操作** 按钮）中的每个�
 ### TGT-01
 **无法关闭已更改的应用。** 提示中显示了原因（通常是 WebUI 失去了 root 权限）。目标列表已经保存。请手动关闭这些应用（最近任务，或应用信息 > 强行停止）后再打开，这是 Oh My Keymint 的[配置指南](https://github.com/qwq233/OhMyKeymint/blob/master/docs/CONFIGURATION.md)（英文）在更改应用路由后的要求。
 
+
+### TGT-02
+**无法应用启动状态应用列表。** 目标标签页的 **启动状态（RKP）** 开关编辑的是 RKP-Mfr-Auto-Match 中获得绿色 RKP 启动状态的应用列表（`/data/adb/rkp_mfr_auto.vb_apps`），并把它交给该模块已加载的内核对象（`rkpvb_lkm.sh sync`）。提示中显示失败的步骤：写入列表（root 权限、存储）或交付列表。列表文件可能已包含更改：请打开 RKP-Mfr-Auto-Match 的 WebUI，在应用页切换到 **启动状态** 查看，内核补丁相关说明见其帮助（RKP-08）。
 ## 开发者选项（DEV）
 
 这一部分的原理与设计：[技术参考（英文）](../technical.md#32-the-command-bridge-and-its-consequences)。

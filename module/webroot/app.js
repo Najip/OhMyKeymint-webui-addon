@@ -37,6 +37,11 @@
   // real-maker reading and shows the full status only from RKP_MIN_ABI up, and nudges to update RKP below that. Paired
   // use only: with RKP absent, OMK uses the phone's own props and shows no nudge; RKP on its own ignores all of this.
   const RKP_ABI_FILE = '/data/adb/' + RKP.id + '.abi';
+  // RKP-Mfr-Auto-Match's boot-state kernel patch: its loader, and the apps picked for it besides Duck Detector (always
+  // on). Both WebUIs read and write that one list, so a pick made in either shows in the other; "sync" hands it to the
+  // loaded kernel object at once. The hint opens RKP's WebUI on a card ("lkm": its kernel patch card).
+  const RKPVB = { sh: '/data/adb/modules/' + RKP.id + '/rkpvb_lkm.sh', bk: '/data/adb/modules/' + RKP.id + '/backup.sh',
+    apps: '/data/adb/' + RKP.id + '.vb_apps', hint: '/data/adb/' + RKP.id + '.open_hint', duck: 'com.eltavine.duckdetector' };
   const RKP_MIN_ABI = 2;
   // Dated advisory on the Play Integrity tab (the Pixel 11 fingerprint note): it hides itself after this day, and the
   // scheduled workflow expire-play-integrity-note opens a PR to strip it from the source around the same time. This is
@@ -898,7 +903,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return appCache;
   }
 
-  const appUi = { search: '', showSystem: false, sortKey: 'selected', asc: true };
+  const appUi = { search: '', showSystem: false, sortKey: 'selected', asc: true, layer: 'omk' };
   // Apps switched on or off in a saved target list, until they are closed with "Close changed apps". OMK's own docs:
   // after changing app routing, close and reopen the affected app (CONFIGURATION.md). Kept while the WebUI is open.
   const pendingClose = new Set();
@@ -931,6 +936,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const stored = T.getArray(state.inj, '', 'scoop');
     const list = (stored || []).slice();
     let baseline = JSON.stringify(list);
+    // The same list can set the other thing too: with RKP-Mfr-Auto-Match's boot-state patch there, a switch above the
+    // list turns its switches into that module's per-app picks (Duck Detector always on), shared with its WebUI.
+    const vbOk = !!(state.rkpvb && state.rkpvb.have);
+    let vbl = vbOk && appUi.layer === 'vb';
+    const vbSet = new Set(vbOk ? state.rkpvb.apps : []);
+    const vbOn = (p) => p === RKPVB.duck || vbSet.has(p);
 
     const unsaved = h('span', { class: 'unsaved' });
     const spin = h('span', { class: 'mini-spin', style: 'display:none', 'aria-label': 'saving' });
@@ -999,7 +1010,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const dir = appUi.asc ? 1 : -1;
       const items = Array.from(map.values()).filter((a) => !s || a.pkg.toLowerCase().includes(s) || (a.label || '').toLowerCase().includes(s)).sort((a, b) => {
         if (appUi.sortKey === 'selected') {
-          const x = list.includes(a.pkg), y = list.includes(b.pkg);
+          const x = vbl ? vbOn(a.pkg) : list.includes(a.pkg), y = vbl ? vbOn(b.pkg) : list.includes(b.pkg);
           if (x !== y) return (x ? -1 : 1) * dir;
         } else if (appUi.sortKey === 'install' && a.installTs !== b.installTs) return (a.installTs - b.installTs) * dir;
         else if (appUi.sortKey === 'used' && a.usedTs !== b.usedTs) return (a.usedTs - b.usedTs) * dir;
@@ -1007,28 +1018,57 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         return appTitle(a).localeCompare(appTitle(b)) || a.pkg.localeCompare(b.pkg);
       });
       shown = items;
-      countEl.textContent = t('targets.count', { n: items.length, e: list.length });
+      const countNow = () => (vbl ? t('targets.vb.count', { n: items.length, e: vbSet.size }) : t('targets.count', { n: items.length, e: list.length }));
+      countEl.textContent = countNow();
       container.textContent = '';
       if (!items.length) { container.appendChild(h('div', { class: 'setting-desc' }, t('targets.noMatch'))); return; }
       items.forEach((a) => {
         const cb = h('input', { type: 'checkbox' });
-        cb.checked = list.includes(a.pkg);
+        const duck = vbl && a.pkg === RKPVB.duck;
+        cb.checked = vbl ? vbOn(a.pkg) : list.includes(a.pkg);
+        if (duck) { cb.disabled = true; cb.setAttribute('aria-disabled', 'true'); }
         cb.addEventListener('change', () => {
+          if (vbl) {
+            if (duck) return;
+            if (cb.checked) vbSet.add(a.pkg); else vbSet.delete(a.pkg);
+            saveVbSoon();
+            countEl.textContent = countNow();
+            return;
+          }
           const i = list.indexOf(a.pkg);
           if (cb.checked && i < 0) list.push(a.pkg);
           if (!cb.checked && i >= 0) list.splice(i, 1);
           markChanged();
-          countEl.textContent = t('targets.count', { n: items.length, e: list.length });
+          countEl.textContent = countNow();
         });
         const badges = [];
+        if (duck) badges.push(h('span', { class: 'pill info' }, t('targets.vb.duck')));
         if (a.type === 'sys') badges.push(h('span', { class: 'pill info' }, t('targets.system')));
         if (a.missing) badges.push(h('span', { class: 'pill warn' }, t('targets.notInstalled')));
         container.appendChild(h('div', { class: 'app-item' },
           appIcon(a),
           h('div', { class: 'info' }, a.label && a.label !== a.pkg ? h('div', { class: 'app-name' }, a.label) : null, h('div', { class: a.label && a.label !== a.pkg ? 'app-pkg app-sub' : 'app-pkg' }, a.pkg), badges.length ? h('div', { class: 'badges' }, ...badges) : null),
-          h('label', { class: 'switch' }, cb, h('span', { class: 'slider' }))));
+          h('label', { class: 'switch' + (duck ? ' locked' : ''), title: duck ? t('targets.vb.duckLocked') : null }, cb, h('span', { class: 'slider' }))));
       });
     };
+
+    // The boot-state picks: RKP-Mfr-Auto-Match's list file (backed up by that module first), then handed to its loaded
+    // kernel object, which takes the new list at once. Quick taps fold into one write.
+    let vbTimer = null;
+    const saveVbSoon = () => { clearTimeout(vbTimer); vbTimer = setTimeout(saveVb, 400); };
+    async function saveVb() {
+      const pkgs = Array.from(vbSet).filter((p) => T.PKG_RE.test(p) && p !== RKPVB.duck).sort();
+      spin.style.display = '';
+      const r = await sh('sh ' + q(RKPVB.bk) + ' save vbapps >/dev/null 2>&1; ' + (pkgs.length ? "printf '%s\\n' " + pkgs.map(q).join(' ') : ':') +
+        ' > ' + q(RKPVB.apps) + ' && chmod 0644 ' + q(RKPVB.apps) + ' && sh ' + q(RKPVB.sh) + ' sync');
+      spin.style.display = 'none';
+      if (state.rkpvb) state.rkpvb.apps = pkgs;
+      const o = r.out || '';
+      if (/RKPVB_SYNC=(ok|reloaded)/.test(o)) toast(t('targets.vb.applied'));
+      else if (/RKPVB_SYNC=off/.test(o)) toast(t('targets.vb.savedOff'));
+      else toastErr('TGT-02', t('targets.vb.failed', { err: (r.err || o || '?').trim().split('\n').pop().slice(0, 80) }));
+      loadRkpVb();
+    }
 
     // card 1: note, manual add, quick add, actions
     // "Close changed apps (n)": force-stops the apps whose routing changed, so they start again with the new setting.
@@ -1203,9 +1243,34 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const bUnn = h('button', { class: 'btn small', onclick: () => deselectUnnecessary(bUnn) }, t('targets.deselectUnnecessary'));
     const bRef = h('button', { class: 'btn small', onclick: () => refreshApps(bRef) }, t('targets.refresh'));
 
+    const listTitle = h('div', { class: 'card-title' }, t(vbl ? 'targets.vb.title' : 'targets.listTitle'));
+    const bulk = h('div', { class: 'presets list-actions' }, bSel, bUnn, bRef);
+    const vbNote = h('div', { class: 'setting-desc vb-note' });
+    const setLayer = (x) => {
+      appUi.layer = x === 'vb' && vbOk ? 'vb' : 'omk';
+      vbl = appUi.layer === 'vb';
+      Array.from(seg.children).forEach((b) => b.classList.toggle('on', b.dataset.layer === appUi.layer));
+      listTitle.textContent = t(vbl ? 'targets.vb.title' : 'targets.listTitle');
+      bSel.style.display = bUnn.style.display = vbl ? 'none' : '';
+      cardAuto.style.display = cardManual.style.display = vbl ? 'none' : '';
+      vbNote.style.display = vbl ? '' : 'none';
+      if (vbl) {
+        const loaded = /^loaded/.test(state.rkpvb.st.STATE || '');
+        vbNote.textContent = '';
+        vbNote.appendChild(h('div', {}, t('targets.vb.desc')));
+        vbNote.appendChild(h('div', { class: 'actions' }, h('span', { class: 'pill ' + (loaded ? 'ok' : 'warn') }, t(loaded ? 'targets.vb.live' : 'targets.vb.notLoaded')),
+          h('button', { class: 'btn small', onclick: () => openRkpAt('lkm') }, t('keybox.vbOpen'))));
+      }
+      draw();
+    };
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': t('targets.vb.layer') },
+      h('button', { class: 'seg-btn', 'data-layer': 'omk', onclick: () => setLayer('omk') }, t('targets.vb.omk')),
+      h('button', { class: 'seg-btn', 'data-layer': 'vb', onclick: () => setLayer('vb') }, t('targets.vb.vb')));
     const cardList = h('div', { class: 'card' },
-      h('div', { class: 'card-title' }, t('targets.listTitle')),
-      h('div', { class: 'presets list-actions' }, bSel, bUnn, bRef),
+      vbOk ? seg : null,
+      listTitle,
+      vbNote,
+      bulk,
       search,
       h('div', { class: 'filter-row' }, countEl, h('label', {}, h('span', {}, t('targets.showSystem')), sys)),
       h('div', { class: 'sort-row' }, sortSel, dirBtn),
@@ -1215,6 +1280,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     wrap.appendChild(cardList);
     wrap.appendChild(cardAuto);
     wrap.appendChild(cardManual);
+    setLayer(appUi.layer);
 
     loadApps().then((apps) => {
       if (apps === null) { countEl.textContent = t('targets.couldNotList'); appCache = null; return; }
@@ -2923,6 +2989,25 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     state.rkpOpen = kv.HOST && kv.OPEN ? kv.OPEN : '';   // the Health card's "Open RKP WebUI" button
     softRender();
   }
+  // RKP-Mfr-Auto-Match's boot-state patch: there (a loader that knows "sync"), its status, and the apps picked for it.
+  async function loadRkpVb() {
+    const r = await shBg('S=' + q(RKPVB.sh) + '; M=${S%/*}; if [ -f "$S" ] && grep -q "  sync)" "$S" && [ ! -f "$M/disable" ] && [ ! -f "$M/remove" ]; then ' +
+      'echo HAVE=1; sh "$S" status 2>/dev/null; echo "@@APPS"; cat ' + q(RKPVB.apps) + ' 2>/dev/null; else echo HAVE=0; fi');
+    const out = String(r.out || '').replace(/\r/g, '');
+    const i = out.indexOf('@@APPS');
+    const head = i >= 0 ? out.slice(0, i) : out;
+    const st = {};
+    head.split('\n').forEach((l) => { const m = /^RKPVB_([A-Z_]+)=(.*)$/.exec(l.trim()); if (m) st[m[1]] = m[2]; });
+    state.rkpvb = { have: /^HAVE=1/m.test(head), st,
+      apps: (i >= 0 ? out.slice(i + 6) : '').split('\n').map((x) => x.trim()).filter((x) => T.PKG_RE.test(x) && x !== RKPVB.duck) };
+    return state.rkpvb;
+  }
+  // Open RKP-Mfr-Auto-Match's WebUI on one of its cards: it reads the hint as it starts, and removes it.
+  async function openRkpAt(hint) {
+    await sh('printf "%s\\n" ' + q(hint) + ' > ' + q(RKPVB.hint) + ' 2>/dev/null; true');
+    if (!state.rkpOpen) { toast(t('rkp.openThere', { name: RKP.name })); return; }
+    await openCross({ open: state.rkpOpen });
+  }
   async function openCross(c) {
     const r = await sh('sh /data/adb/modules/omk_control/crosswebui.sh open ' + q(c.open) + ' ' + q(RKP.name));
     if (!/^OPENED/m.test(r.out || '')) toastErr('UPD-09', t('prompt.openFailed', { name: RKP.name }) + ' (' + String(r.out || r.err || '?').replace(/^FAILED /, '').trim() + ')');
@@ -3446,13 +3531,64 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const serial = Array.from(b.slice(k[i].start, k[i].end)).map((x) => ('0' + x.toString(16)).slice(-2)).join('');
       const v = derKids(b, k[i + 3]);
       const notAfter = derTime(b, v[1]);
-      return notAfter === null ? null : { serial, notBefore: derTime(b, v[0]), notAfter, rkp: derHas(b, RKP_OID) };
+      return notAfter === null ? null : { serial, notBefore: derTime(b, v[0]), notAfter, rkp: derHas(b, RKP_OID), vb: rkpVbState(b) };
     } catch (e) { return null; }
   }
   // A certificate from Remote Key Provisioning carries the extension 1.3.6.1.4.1.11129.2.1.30 (the same mark
   // RKP-Mfr-Auto-Match looks for). Such keys live for days or weeks, a factory keybox for years, so the two are
   // warned about on different scales (kbLeft).
   const RKP_OID = [0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x01, 0x1e];
+  // map[8] of that extension: the Verified Boot state the key was provisioned with ("green", "orange", ...), signed in
+  // by Google's RKP server; Duck Detector warns about anything but green. The value is a CBOR map: its definite-length
+  // items are walked as RKP-Mfr-Auto-Match does, and '' comes back when there is no key 8 or it cannot be read.
+  function rkpVbState(b) {
+    outer: for (let i = 0; i + RKP_OID.length <= b.length; i++) {
+      for (let j = 0; j < RKP_OID.length; j++) if (b[i + j] !== RKP_OID[j]) continue outer;
+      let p = i + RKP_OID.length;
+      if (b[p] === 0x01) p = derTLV(b, p).end;              // "critical", when present
+      if (b[p] !== 0x04) return '';
+      const os = derTLV(b, p);
+      return cborVb(b, os.start, Math.min(os.end, b.length));
+    }
+    return '';
+  }
+  function cborHead(b, p, end) {                            // { major, arg, next } or null
+    if (p >= end) return null;
+    const ai = b[p] & 31, n = ai < 24 ? 0 : ai === 24 ? 1 : ai === 25 ? 2 : ai === 26 ? 4 : ai === 27 ? 8 : -1;
+    if (n < 0 || p + 1 + n > end) return null;              // indefinite or reserved: not measured
+    let arg = n ? 0 : ai;
+    for (let k = 0; k < n; k++) arg = arg * 256 + b[p + 1 + k];
+    return { major: b[p] >> 5, arg, next: p + 1 + n };
+  }
+  function cborSkip(b, p, end, depth) {                     // the position after one item, or -1
+    const hd = cborHead(b, p, end);
+    if (!hd || depth > 16) return -1;
+    if (hd.major === 2 || hd.major === 3) return hd.next + hd.arg <= end ? hd.next + hd.arg : -1;
+    if (hd.major === 4 || hd.major === 5) {
+      let q = hd.next;
+      for (let k = 0; k < (hd.major === 5 ? hd.arg * 2 : hd.arg); k++) { q = cborSkip(b, q, end, depth + 1); if (q < 0) return -1; }
+      return q;
+    }
+    if (hd.major === 6) return cborSkip(b, hd.next, end, depth + 1);
+    return hd.next;                                         // integers, simple values, floats
+  }
+  function cborVb(b, p, end) {
+    const m = cborHead(b, p, end);
+    if (!m || m.major !== 5) return '';
+    let q = m.next;
+    for (let k = 0; k < m.arg; k++) {
+      const key = cborHead(b, q, end), val = cborSkip(b, q, end, 0);
+      if (!key || val < 0) return '';
+      if (key.major === 0 && key.arg === 8) {
+        const v = cborHead(b, val, end);
+        if (!v || v.major !== 3 || v.next + v.arg > end) return '';
+        return String.fromCharCode.apply(null, Array.from(b.slice(v.next, v.next + v.arg))).toLowerCase();
+      }
+      q = cborSkip(b, val, end, 0);
+      if (q < 0) return '';
+    }
+    return '';
+  }
   function derHas(b, pat) {
     outer: for (let i = 0; i + pat.length <= b.length; i++) {
       for (let j = 0; j < pat.length; j++) if (b[i + j] !== pat[j]) continue outer;
@@ -3480,7 +3616,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   const fmtDayLocal = (ms) => { const d = new Date(ms); const p = (n) => ('0' + n).slice(-2); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
   const fmtDay = (ms) => new Date(ms).toISOString().slice(0, 10);
   function kbInspect(xml) {
-    const out = { deviceId: '', keys: [], serials: [], verdict: 'unreadable', until: null, rkp: false };
+    const out = { deviceId: '', keys: [], serials: [], verdict: 'unreadable', until: null, rkp: false, vb: '' };
     let doc;
     try { doc = new DOMParser().parseFromString(xml, 'text/xml'); } catch (e) { return out; }
     if (doc.querySelector('parsererror')) return out;
@@ -3492,7 +3628,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const hasPriv = !!(k.querySelector('PrivateKey') && k.querySelector('PrivateKey').textContent.trim());
       if (!certs.length || !hasPriv) incomplete = true;
       if (certs.some((c) => !c)) unreadable = true;
-      certs.filter(Boolean).forEach((c) => { if (earliest === null || c.notAfter < earliest) earliest = c.notAfter; if (c.rkp) out.rkp = true; if (c.serial) out.serials.push(c.serial); });
+      certs.filter(Boolean).forEach((c) => { if (earliest === null || c.notAfter < earliest) earliest = c.notAfter; if (c.rkp) out.rkp = true; if (c.vb && !out.vb) out.vb = c.vb; if (c.serial) out.serials.push(c.serial); });
       out.keys.push({ algorithm: k.getAttribute('algorithm') || '?', certs: certs.length, hasPriv, leaf: certs[0] || null });
     });
     out.until = earliest;
@@ -4060,6 +4196,21 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       return d <= 1 ? h('p', { class: 'note warn kb-warn' }, t(d <= 0 ? 'keybox.warn.today' : 'keybox.warn.tomorrow')) : null;
     };
     const rkpPill = (info) => (info.rkp ? h('span', { class: 'pill info' }, 'RKP') : null);
+    // The keybox's RKP boot state (map[8]) and, while RKP-Mfr-Auto-Match's kernel patch is loaded, what Duck Detector and
+    // the apps picked for it read instead. Not green: a button opens that module's kernel patch card.
+    const vbRow = (info) => {
+      if (!info || !info.vb) return null;
+      const green = info.vb === 'green', rv = state.rkpvb;
+      const bits = [h('span', { class: 'pill ' + (green ? 'ok' : 'warn') }, t('keybox.vb', { state: info.vb }))];
+      if (!green && rv && rv.have) {
+        if (/^loaded/.test(rv.st.STATE || '')) {
+          const n = parseInt(rv.st.APPS || '0', 10) || 0;
+          bits.push(h('span', { class: 'pill ok' }, t(n ? 'keybox.vbSeenApps' : 'keybox.vbSeen', { seen: info.vb === 'red' ? t('keybox.vbHidden') : 'green', n: String(n) })));
+        }
+        bits.push(h('button', { class: 'btn small', onclick: () => openRkpAt('lkm') }, t('keybox.vbOpen')));
+      }
+      return h('div', { class: 'badges vb-row' }, ...bits);
+    };
     // Every import goes here: it replaces the keybox in use (TEE, or StrongBox in its own section) right away.
     // One that is expired, incomplete or unreadable is only saved in the library; the Use button can still apply it.
     async function importTo(slot, rawText, suggested) {
@@ -4098,6 +4249,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         else if (match) {
           line.appendChild(h('small', {}, t('keybox.inUse', { name: match.name })));
           line.appendChild(h('span', { class: 'badges' }, verdictPill(match.info), rkpPill(match.info)));
+          const vr = vbRow(match.info);
+          if (vr) line.appendChild(vr);
           const w = useWarn(match.info);
           if (w) line.appendChild(w);
         } else {
@@ -4111,6 +4264,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
               const info = kbInspect(r.out);
               holder.appendChild(verdictPill(info));
               const rk = rkpPill(info); if (rk) holder.appendChild(rk);
+              const vr = vbRow(info); if (vr) holder.parentNode.insertBefore(vr, holder.nextSibling);
               const w = useWarn(info); if (w) holder.parentNode.insertBefore(w, holder.nextSibling);
             } catch (e) { /* no pill when it cannot be read */ }
           });
@@ -5069,6 +5223,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // OMK's own update link (raw file, not the GitHub API): an OMK update the module manager shows also shows here.
     if (state.omk && state.omk.status !== 'missing' && flagOn('omkauto')) bg(timed('background: OMK update link', checkUpdate(true)));
     bg(timed('background: companion module', loadCross()));
+    bg(timed('background: RKP boot-state patch', loadRkpVb().then(() => softRender())));
     bg(timed('background: kept versions for Revert', loadPrev().then(() => softRender())));
     bg(timed('background: health check', runHealth()));
     // this WebUI's own updates, only when switched on: the last answer while it is fresh, else GitHub

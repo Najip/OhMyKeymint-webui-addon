@@ -20,6 +20,7 @@ Still stuck? Turn on the debug log (Settings > Debug log), do what went wrong ag
 | [CFG-01 to CFG-03](#cfg-01) | Saving or restoring OMK's settings |
 | [KBX-01 to KBX-06](#kbx-01) | Keyboxes |
 | [TGT-01](#tgt-01) | Closing changed apps (Targets tab) |
+| [TGT-02](#tgt-02) | The boot-state app list (Targets tab, Boot state) |
 | [DEV-01](#dev-01) | Developer option |
 | [HC-01 to HC-14](#hc-01) | Health card (Main tab, or the Action button when built with it) |
 
@@ -189,6 +190,9 @@ How this part works, and why: [Technical reference](technical.md#8-target-list-m
 
 ### TGT-01
 **The changed apps could not be closed.** The message shows why (usually the WebUI lost root access). Your target list was saved anyway. Close the apps by hand (recent apps, or App info > Force stop) and open them again, as Oh My Keymint's [configuration guide](https://github.com/qwq233/OhMyKeymint/blob/master/docs/CONFIGURATION.md) asks after changing app routing.
+
+### TGT-02
+**The boot-state app list could not be applied.** The Targets tab's **Boot state (RKP)** switch edits RKP-Mfr-Auto-Match's list of apps that get the green RKP boot state (`/data/adb/rkp_mfr_auto.vb_apps`) and hands it to that module's loaded kernel object (`rkpvb_lkm.sh sync`). The message shows the step that failed: writing the list (root access, storage) or handing it over. The list file may still have the change: open RKP-Mfr-Auto-Match's WebUI, Apps tab on **Boot state**, to check it, and see its own help (RKP-08) for the kernel patch.
 
 ## Developer option (DEV)
 
