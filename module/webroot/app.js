@@ -88,6 +88,7 @@
   const SELFUPD = '/data/adb/modules/omk_control/selfupdate.sh';
   const TEE_SH = '/data/adb/modules/omk_control/tee_setup.sh';
   const DBG_SH = '/data/adb/modules/omk_control/debuglog.sh';
+  const DL_JAR = '/data/adb/modules/omk_control/bin/dl.jar';   // the module's own downloader (see selfupdate.sh)
   // GitHub repos of the providers, for the public releases API (no login). inject and main are both KOWX712's PIF repo.
   const PIF_REPO = { inject: 'KOWX712/PlayIntegrityFix', main: 'KOWX712/PlayIntegrityFix', fork: 'osm0sis/PlayIntegrityFork' };
   // Canary channel of the providers: forks that build the maintainer's newest commit every day and keep it as one rolling
@@ -3499,15 +3500,25 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     return '<?xml version="1.0"?>\n' + new XMLSerializer().serializeToString(doc.documentElement) + '\n';
   }
 
+  let kbFetchVia = '';   // 'page' or 'shell': how the last kbFetch got its answer (for the developer log)
   async function kbFetch(url) {
     if (!/^https:\/\//i.test(url)) throw new Error(t('keybox.httpsOnly'));
     try {
       const r = await fetch(url, { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.text();
+      const txt = await r.text();
+      kbFetchVia = 'page';
+      return txt;
     } catch (e) {
-      const r = await sh('curl -fsSL --connect-timeout 10 ' + q(url));
-      if (r.ok && r.out.trim()) return r.out;
+      // The page could not read it (a host that refuses cross-origin reads, such as Google's revocation list). Stock
+      // Android has no curl, so the shell side uses the module's own downloader first - bin/dl.jar on app_process,
+      // which rides the phone's HTTPS stack and its certificate checks - and curl only where a ROM ships one.
+      const out = '/data/local/tmp/omk_kbfetch_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const r = await shBg('O=' + q(out) + '; rm -f "$O"; CLASSPATH=' + q(DL_JAR) +
+        ' /system/bin/app_process /system/bin najip.dl.Main ' + q(url) + ' "$O" ' + q('*/*') + ' >/dev/null 2>&1; ' +
+        '[ -s "$O" ] || { command -v curl >/dev/null 2>&1 && curl -fsSL --connect-timeout 10 -o "$O" ' + q(url) + ' 2>/dev/null; }; ' +
+        'cat "$O" 2>/dev/null; rm -f "$O"');
+      if (r.ok && r.out.trim()) { kbFetchVia = 'shell'; return r.out; }
       throw new Error(t('keybox.fetchFailed', { err: String((e && e.message) || e) }));
     }
   }
@@ -4496,26 +4507,108 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // fetch usually fails and the shell curl carries it).
     async function kbRepoFetch(url) {
       let txt = '';
-      try { const r = await fetch(url, { cache: 'no-store' }); if (r.ok) txt = await r.text(); } catch (e) { /* no CORS: use the shell */ }
-      if (!txt) { const r = await sh('curl -fsSL --connect-timeout 10 ' + q(url)); if (r.ok) txt = r.out; }
+      try { txt = await kbFetch(url); } catch (e) { txt = ''; }   // the page first, then the module's own downloader
       let data; try { data = JSON.parse(txt); } catch (e) { throw new Error(t('keybox.repoListErr')); }
       return (data && Array.isArray(data.keyboxes)) ? data.keyboxes : [];
     }
-    // Valid keyboxes matching one manufacturer.
-    async function kbRepoMatch(mfr) {
-      return (await kbRepoFetch(REPO_API + '?per_page=50&status=valid&search=' + encodeURIComponent(mfr))).filter(kbUsable);
+    // The per-keybox RKP records. /api/keyboxes/<id>/rkp decodes that keybox's provisioning-information extension
+    // (OID 1.3.6.1.4.1.11129.2.1.30), filled in by Google's provisioning server: the manufacturer the certificate
+    // names, the APPROVED / NOT_APPROVED verdict on the key, how many certificates it was issued in 30 days, and the
+    // verified-boot state. Fetched by the page itself, in parallel: the repository's API allows cross-origin reads
+    // (the keybox list arrives the same way), and stock Android has no curl, so a shell fetch here came back empty
+    // on every phone without one - every row lost its maker and the tab said no keybox matched.
+    async function kbRepoRkp(ids) {
+      const out = {};
+      await Promise.all((ids || []).map(async (id) => {
+        let d = null;
+        try {
+          const r = await fetch(REPO_API + '/' + encodeURIComponent(id) + '/rkp', { cache: 'no-store' });
+          if (r.ok) d = await r.json();
+        } catch (e) { d = null; }
+        if (!d || typeof d !== 'object') return;
+        const cb = d.cbor || {}, pi = d.provisioning_info || {}, five = cb['5'] || {};
+        const certs = Number(pi.certs_issued != null ? pi.certs_issued : cb['1']);
+        out[String(id)] = {
+          brand: String(d.manufacturer || cb['3'] || '').trim(),
+          approval: String(five['1'] || ''),
+          certs: isNaN(certs) ? null : certs,
+          vb: String(pi.vb_state || cb['8'] || '')
+        };
+      }));
+      return out;
     }
-    // Valid keyboxes across the known brands, each tagged with the brand whose search returned it (the list API has no
-    // manufacturer field, so one search per brand is how the brand is known). One root shell, one curl per brand.
+    // Every usable keybox the repository lists, each tagged with the manufacturer its own certificate names.
+    // Two round trips (the list, then the RKP records) rather than one search per brand. If the RKP endpoint
+    // returns nothing usable — reshaped, or gone — fall back to the per-brand search underneath.
     async function kbRepoAll() {
-      const r = await sh('for m in ' + KB_MFRS.join(' ') + '; do echo "@@M=$m"; curl -fsSL --connect-timeout 10 "' + REPO_API + '?per_page=50&status=valid&search=$m"; echo; done');
-      const byId = {};
-      String((r && r.out) || '').split('@@M=').forEach((chunk) => {
-        const nl = chunk.indexOf('\n'); if (nl < 0) return;
-        const brand = chunk.slice(0, nl).trim(); if (!brand) return;
-        let data; try { data = JSON.parse(chunk.slice(nl + 1)); } catch (e) { return; }
-        (data.keyboxes || []).forEach((it) => { if (kbUsable(it) && !byId[it.id]) { it._brand = brand; byId[it.id] = it; } });
+      const list = (await kbRepoFetch(REPO_API + '?limit=100&status=valid'))
+        .filter(kbUsable).sort((a, b) => Number(b.id) - Number(a.id));
+      // An empty list means the list endpoint itself changed shape - that is when the per-brand search
+      // is worth falling back to. A failed RKP lookup is not: the keyboxes are still perfectly usable
+      // without a maker label, so they are listed untagged rather than hidden.
+      if (!list.length) return kbRepoAllBySearch();
+      let info = {};
+      try { info = await kbRepoRkp(list.map((it) => it.id)); } catch (e) { info = {}; }
+      list.forEach((it) => {
+        const d = info[String(it.id)]; if (!d) return;
+        if (d.brand) it._brand = d.brand;
+        it._approval = d.approval; it._certs = d.certs; it._vb = d.vb;
       });
+      return list;
+    }
+    // Which keyboxes in an already-tagged list belong to one manufacturer. A pure filter: the list is fetched
+    // once per load, so asking "does anything match this phone?" costs no extra request.
+    function kbMatchIn(list, mfr) {
+      const want = String(mfr || '').trim().toLowerCase();
+      if (!want) return [];
+      const exact = (list || []).filter((it) => String(it._brand || '').toLowerCase() === want);
+      if (exact.length) return exact;
+      // The certificate may spell the maker longer than the phone does ("Samsung" against "Samsung Electronics"),
+      // so accept either name containing the other. A Redmi or POCO phone already reports Xiaomi here, since this
+      // reads ro.product.manufacturer and not ro.product.brand.
+      return (list || []).filter((it) => {
+        const b = String(it._brand || '').toLowerCase();
+        return !!b && (b.indexOf(want) >= 0 || want.indexOf(b) >= 0);
+      });
+    }
+    // Take a keybox straight from the repository: POST /api/keyboxes/<id>/download issues a one-time link
+    // ({ token, url, expires_at }), and a GET on that link returns the XML. Sent by the page itself, the way the list is
+    // read. Whatever the repository answers instead of a link is thrown as it came - an HTTP status with its error text,
+    // or the title of an HTML page such as a challenge - so a refusal is visible rather than guessed at. The link has to
+    // point back at the repository, so a reshaped answer cannot send the fetch anywhere else.
+    async function kbRepoDirect(id) {
+      let r;
+      try {
+        r = await fetch(REPO_API + '/' + encodeURIComponent(id) + '/download', { method: 'POST', cache: 'no-store' });
+      } catch (e) {
+        // fetch() throws when there is no readable answer at all: no connection, or a cross-origin answer to a POST
+        // that the repository does not let a page read (the list is read cross-origin fine, so likelier the latter).
+        throw new Error('no readable answer to the download request (' + String((e && e.message) || e) + ')');
+      }
+      const body = await r.text().catch(() => '');
+      let d = null; try { d = JSON.parse(body); } catch (e) { d = null; }
+      if (!r.ok || !d || typeof d.url !== 'string' || !d.url.trim()) {
+        const title = (body.match(/<title[^>]*>([^<]{1,80})<\/title>/i) || [])[1];
+        const why = (d && (d.error || d.message)) ? String(d.error || d.message)
+          : (title || body.replace(/\s+/g, ' ').trim().slice(0, 120));
+        throw new Error('HTTP ' + r.status + (why ? ': ' + why : ''));
+      }
+      let url = d.url.trim();
+      if (url.charAt(0) === '/') url = REPO_KB_URL + url;
+      if (url.indexOf(REPO_KB_URL + '/') !== 0) throw new Error('the download link points off the repository');
+      const txt = await kbFetch(url);   // the page first, then the module's own downloader
+      if (!/<AndroidAttestation/i.test(txt)) throw new Error('the download link did not return a keybox');
+      return txt;
+    }
+    // Fallback for an API change: tag each keybox with the brand whose search returned it, one search per brand.
+    // Through the page's fetch, like the list - a shell curl here would not run on stock Android.
+    async function kbRepoAllBySearch() {
+      const byId = {};
+      await Promise.all(KB_MFRS.map(async (brand) => {
+        let list = [];
+        try { list = await kbRepoFetch(REPO_API + '?limit=50&status=valid&search=' + encodeURIComponent(brand)); } catch (e) { list = []; }
+        list.forEach((it) => { if (kbUsable(it) && !byId[it.id]) { it._brand = brand; byId[it.id] = it; } });
+      }));
       return Object.keys(byId).map((k) => byId[k]).sort((a, b) => Number(b.id) - Number(a.id));
     }
     // RKP already decides whether the keybox in use fits this phone (no spoofing) or is being spoofed to look like a
@@ -4627,6 +4720,24 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       };
       // A row shows the keybox and its state (in use / saved). Tapping a saved one switches to it; a not-downloaded one
       // says to get it first, the one in use says so. Downloading still goes through the repository button below.
+      // Tapping a row takes that keybox straight from the repository. There is deliberately no fallback to the
+      // repository page: if the repository refuses, the error (KBX-07) says what it answered, which is the point.
+      // From Repo still opens the page by hand. Every step goes to the developer log as keybox-repo.
+      async function takeFromRepo(it) {
+        toast(t('keybox.fetching'));
+        dbgPage('direct: request for ' + it.id);
+        try {
+          const txt = await kbRepoDirect(it.id);
+          dbgPage('direct: got ' + txt.length + ' bytes via ' + kbFetchVia);
+          const ok = await importTo(slot, txt, 'repo-' + it.id);
+          dbgPage('direct: import ' + (ok === false ? 'refused' : 'ok') + ' as repo-' + it.id);
+          if (ok !== false) { renderRows(); refreshStatus(); }
+        } catch (e) {
+          const msg = String((e && e.message) || e);
+          dbgPage('direct: failed for ' + it.id + ': ' + msg.slice(0, 200));
+          toastErr('KBX-07', msg);
+        }
+      }
       const rowEl = (it) => {
         // "in use" is the single row computeUsedId settled on (null when nothing matches, or when twins make it
         // ambiguous, so at most one row is ever ticked). "saved" marks any other repo keybox we also hold in the library.
@@ -4639,7 +4750,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         const onTap = () => {
           if (used) { toast(t('keybox.repoRowUsed', { id: it.id })); return; }
           if (saved) { const li = (lib[slot] || []).find((x) => matchKb(it, x)); if (li) { useFor(li); return; } }
-          toast(t('keybox.repoNeedDl', { id: it.id, btn: t('keybox.impRepo') }));
+          bg(takeFromRepo(it));
         };
         return h('button', { type: 'button', class: 'kb-repo-item' + (used ? ' used' : (saved ? ' saved' : '')), onclick: onTap,
           'aria-label': rowText(it) + (used ? ' — ' + t('keybox.repoUsedLabel') : (saved ? ' — ' + t('keybox.repoSaved') : '')) },
@@ -4671,8 +4782,15 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       };
       // Nothing matches the detected maker: with RKP installed, any keybox is fine (it spoofs the maker to match);
       // without RKP, a keybox from another maker will not match on its own, so point them to RKP.
+      // The note *is* the no-match state — it is the only thing on screen there — so tearing it down and building it
+      // again on every pass reads as a blink. Keep a signature of what it would say and leave the DOM alone until
+      // that changes, which makes a background refresh a no-op instead of a flicker.
+      let noteSig = null;
       const renderNote = () => {
-        if (loading || !noMatch) { noteEl.hidden = true; return; }
+        const sig = (loading || !noMatch) ? 'off' : (rkpOn() ? 'rkp' : 'norkp') + ':' + (detMfr || '?');
+        if (sig === noteSig) return;
+        noteSig = sig;
+        if (sig === 'off') { noteEl.hidden = true; return; }
         noteEl.textContent = ''; noteEl.hidden = false;
         if (rkpOn()) { noteEl.classList.remove('warn'); noteEl.textContent = t('keybox.repoNoMatchRkp', { mfr: detMfr || '?' }); return; }
         noteEl.classList.add('warn');
@@ -4697,15 +4815,17 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       async function load(force) {
         // Show the loading placeholder only when there is nothing to show yet (or on a manual refresh). A background
         // refresh keeps the current list on screen, so the tab being rebuilt by a status repaint does not flash it.
-        if (force || !items || !items.length) { loading = true; renderRows(); }
-        noteEl.hidden = true;
-        const mk = 'm:' + (detMfr || '').toLowerCase();
+        if (force || !items || !items.length) { loading = true; renderRows(); renderNote(); }
         try {
-          let matches = [];
-          if (detMfr) matches = (!force && state.repoKb[mk]) ? state.repoKb[mk] : await kbRepoMatch(detMfr);
-          if (detMfr) state.repoKb[mk] = matches;
+          // One tagged fetch per load, with the match as a filter over it. The no-match case used to run a
+          // per-brand search on top of the list it had already fetched, and that second wait is what left the
+          // note blinking out and back: it is the only thing on screen in that state.
+          const all = (!force && state.repoKb.__all) ? state.repoKb.__all : await kbRepoAll();
+          state.repoKb.__all = all;
+          const matches = kbMatchIn(all, detMfr);
+          if (detMfr) state.repoKb['m:' + detMfr.toLowerCase()] = matches;
           if (matches.length) { items = matches; noMatch = false; }
-          else { items = (!force && state.repoKb.__all) ? state.repoKb.__all : await kbRepoAll(); state.repoKb.__all = items; noMatch = true; }
+          else { items = all; noMatch = true; }
         } catch (e) { items = []; noMatch = false; toastErr('KBX-06', (e && e.message) || t('keybox.repoListErr')); }
         state.repoView[detMfr || ''] = { items, noMatch };   // reused on the next rebuild so it paints at once
         loading = false; renderRows(); renderNote(); refreshStatus();
@@ -4716,7 +4836,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       detMfr = state.repoDet || '';
       const cv = state.repoView[detMfr || ''];
       if (cv && cv.items && cv.items.length) { items = cv.items; noMatch = cv.noMatch; loading = false; }
-      renderHead(); renderRows();
+      renderHead(); renderRows(); renderNote();   // paint the note with the list, not a beat after it
       realMfr().then((m) => { detMfr = (m || '').trim(); state.repoDet = detMfr; renderHead(); load(false); });
       const credit = h('p', { class: 'kb-repo-credit dim' }, t('keybox.repoCredit'));   // plain attribution, not a link
       // The "From Repo" row is the button that opens the repository (like From File / From AOSP), keeping its Recommended
@@ -4727,7 +4847,14 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       // file name (repo-<id>.xml), which then pins the in-use and saved ticks to the right row for good. null = unknown,
       // and the file keeps a time-stamped name as before.
       const countsOf = (list) => { const m = {}; (list || []).forEach((it) => { m[it.id] = Number(it.download_count) || 0; }); return m; };
-      const fetchPool = () => (noMatch ? kbRepoAll() : kbRepoMatch(detMfr));
+      // The resolver only compares download counts, so it needs one list request and nothing more. Running the RKP
+      // batch here as well held every import back until those lookups finished. Makers come from the tagged list
+      // load() already holds.
+      const fetchPool = () => kbRepoFetch(REPO_API + '?limit=100&status=valid').then((l) => {
+        const tag = {}; (state.repoKb.__all || []).forEach((it) => { tag[it.id] = it._brand; });
+        const all = l.filter(kbUsable).map((it) => { if (tag[it.id]) it._brand = tag[it.id]; return it; });
+        return noMatch ? all : kbMatchIn(all, detMfr);
+      });
       const makeResolver = () => {
         let before = countsOf(items), picked = false;
         fetchPool().then((l) => { if (!picked) before = countsOf(l); }).catch(() => { /* keep the list's own counts */ });
@@ -4817,41 +4944,79 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     // mfr (optional): prefill the page's manufacturer search so matches for this device come up first (keybox-first, no
     // spoofing when a match exists). Best-effort — the query is dropped harmlessly if the site ignores it (a standard
     // filter is being requested upstream). The origin is unchanged, so the handshake still matches REPO_KB_URL.
+    // Developer log for the repository page (only while the debug switch is on): each step of the handshake and of the
+    // download, so a page that opens but never hands a keybox back shows exactly where it stopped. One-time download
+    // tokens are masked to their length.
+    const dbgPage = (msg) => { try { shBg('sh ' + q(DBG_SH) + ' log keybox-repo ' + q(String(msg)) + ' >/dev/null 2>&1; true'); } catch (e) { /* best effort */ } };
+    const maskUrl = (u) => String(u || '').replace(/[A-Za-z0-9_-]{16,}/g, (x) => '<' + x.length + '>').slice(0, 160);
     function openRepo(slot, mfr, onDone, resolveId) {
       const overlay = h('div', { class: 'repo-overlay' });
-      const src = REPO_KB_URL + (mfr ? '/?q=' + encodeURIComponent(mfr) : '');
+      // Loaded on the language path, the way the repository author's own Tricky Addon and Duck-ToolBox load it
+      // (`/${lang}`): that is the route the site's embed handshake is used on. The maker filter rides along as ?q=.
+      const lang = I.getLang() === 'zh' ? 'zh-CN' : 'en';
+      const src = REPO_KB_URL + '/' + lang + (mfr ? '?q=' + encodeURIComponent(mfr) : '');
       const iframe = h('iframe', { class: 'repo-frame', src: src, allow: 'clipboard-read *; clipboard-write *' });
-      let timer = null;
+      let timer = null, pings = 0, loads = 0, acked = false, done = false;
+      const t0 = Date.now();
+      const secs = () => ((Date.now() - t0) / 1000).toFixed(1) + 's';
+      const foreign = {};
+      dbgPage('open ' + maskUrl(src));
       // Back out of the repo should leave the WebUI, not drop onto the keybox tab behind it. A history sentinel is
       // pushed while the overlay is open; once any in-repo navigation is unwound, the next Back pops it here and exits.
       const onPop = () => { stop(true); try { if (window.ksu && typeof window.ksu.exit === 'function') window.ksu.exit(); else window.close(); } catch (e) { /* ignore */ } };
       const stop = (fromPop) => {
+        if (!done) dbgPage('closed after ' + secs() + ' with no download: loads=' + loads + ' pings=' + pings + ' acked=' + acked + (fromPop ? ' (back)' : ''));
         if (timer) { clearInterval(timer); timer = null; }
         window.removeEventListener('message', onMsg);
         window.removeEventListener('popstate', onPop);
         overlay.remove();
         if (!fromPop) { try { if (history.state && history.state.omkRepo) history.back(); } catch (e) { /* ignore */ } }
       };
-      const ping = () => { try { iframe.contentWindow.postMessage({ type: 'handshake' }, REPO_KB_URL); } catch (e) { /* not loaded yet */ } };
+      const ping = () => { try { iframe.contentWindow.postMessage({ type: 'handshake' }, REPO_KB_URL); pings++; } catch (e) { /* not loaded yet */ } };
       function onMsg(ev) {
-        if (ev.origin !== REPO_KB_URL || ev.source !== iframe.contentWindow || !ev.data) return;
-        if (ev.data.type === 'handshake_ack') { if (timer) { clearInterval(timer); timer = null; } return; }
-        if (ev.data.type === 'error') { stop(); toastErr('KBX-03', t('keybox.repoError')); return; }
-        if (ev.data.type === 'download' && typeof ev.data.url === 'string') {
+        if (ev.origin !== REPO_KB_URL) {
+          // Something else is talking (a challenge page, another frame). Noted once per origin: it explains a silent page.
+          if (!foreign[ev.origin]) { foreign[ev.origin] = 1; dbgPage('message from another origin ' + ev.origin); }
+          return;
+        }
+        if (ev.source !== iframe.contentWindow) { dbgPage('message from the repository origin but not this frame'); return; }
+        const d = ev.data;
+        if (!d || typeof d !== 'object') { dbgPage('non-object message: ' + typeof d + ' ' + String(d).slice(0, 60)); return; }
+        if (d.type === 'handshake_ack') {
+          if (!acked) dbgPage('handshake acknowledged after ' + pings + ' ping(s), ' + secs());
+          acked = true;
+          if (timer) { clearInterval(timer); timer = null; }
+          return;
+        }
+        if (d.type === 'error') {
+          done = true;
+          dbgPage('page reported error=' + String(d.error || '') + ' identity=' + String(d.identity || ''));
+          stop(); toastErr('KBX-03', t('keybox.repoError'));
+          return;
+        }
+        if (d.type === 'download' && typeof d.url === 'string') {
+          done = true;
+          dbgPage('download link received ' + maskUrl(d.url) + ' after ' + secs());
           stop();
           toast(t('keybox.fetching'));
           const stamp = 'repo-' + new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
-          kbFetch(ev.data.url)
-            .then((txt) => (resolveId ? resolveId(txt).catch(() => null) : Promise.resolve(null))
-              .then((id) => importTo(slot || 'tee', txt, id ? 'repo-' + id : stamp)))
-            .then(() => { if (onDone) onDone(); })
-            .catch((e) => toastErr('KBX-06', String((e && e.message) || e)));
+          kbFetch(d.url)
+            .then((txt) => {
+              dbgPage('fetched ' + txt.length + ' bytes via ' + kbFetchVia + (/<AndroidAttestation/i.test(txt) ? '' : ' - not a keybox'));
+              return (resolveId ? resolveId(txt).catch(() => null) : Promise.resolve(null))
+                .then((id) => { dbgPage('resolved id=' + (id || 'unknown')); return importTo(slot || 'tee', txt, id ? 'repo-' + id : stamp); });
+            })
+            .then((ok) => { dbgPage('import ' + (ok === false ? 'refused' : 'ok')); if (onDone) onDone(); })
+            .catch((e) => { dbgPage('failed: ' + String((e && e.message) || e).slice(0, 160)); toastErr('KBX-06', String((e && e.message) || e)); });
+          return;
         }
+        // The protocol changed under us: say what arrived instead, so it can be followed.
+        dbgPage('unrecognised message type=' + String(d.type).slice(0, 40) + ' keys=' + Object.keys(d).join(',').slice(0, 80));
       }
       try { history.pushState({ omkRepo: 1 }, ''); } catch (e) { /* ignore */ }
       window.addEventListener('popstate', onPop);
       window.addEventListener('message', onMsg);
-      iframe.addEventListener('load', () => { ping(); if (!timer) timer = setInterval(ping, 500); });
+      iframe.addEventListener('load', () => { loads++; dbgPage('frame load #' + loads + ' at ' + secs()); ping(); if (!timer) timer = setInterval(ping, 500); });
       overlay.appendChild(h('button', { class: 'repo-close', 'aria-label': t('btn.close'), onclick: () => stop() }, '✕'));
       overlay.appendChild(iframe);
       document.body.appendChild(overlay);
