@@ -59,6 +59,18 @@ printf '#!/bin/sh\ncase "$1" in --keybox) echo RKP_MFR=Google ;; --hot-apply) ec
 chk "rkp-sync applies the new keybox" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok" && [ "$(cat "$T/adb/rkp_mfr_auto.mfr")" = Google ]'
 chk "rkp-sync: applies every time" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok"'
 chk "after the apply: match" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|rkp.match|"'
+# the keybox's RKP boot state (map[8]): not green and RKP's kernel patch not loaded -> warn with the button to that card
+printf '#!/bin/sh\necho ZYGISK_BACKEND=ReZygisk\necho KEYBOX_PATH=/x\necho IS_RKP=1\necho RKP_MFR=Google\necho RKP_VB=orange\n' > "$M/rkp_mfr_auto/post-fs-data.sh"
+printf '#!/bin/sh\necho RKPVB_KMI=android14-6.1\necho RKPVB_STATE=off\n' > "$M/rkp_mfr_auto/rkpvb_lkm.sh"
+chk "RKP boot state orange, kernel patch off: warn, rkp-vb" 'HC_ROWS=1 HC_ONLY=11 sh "$H" 2>/dev/null | grep -q "^@@ROW|warn|-|rkp.vb|rkp-vb|orange|"'
+printf '#!/bin/sh\necho RKPVB_KMI=android14-6.1\necho RKPVB_STATE=loaded\n' > "$M/rkp_mfr_auto/rkpvb_lkm.sh"
+chk "RKP boot state orange, kernel patch loaded: ok, matchVb" 'HC_ROWS=1 HC_ONLY=11 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|rkp.matchVb|rkp-ui|Google|"'
+printf '#!/bin/sh\necho ZYGISK_BACKEND=ReZygisk\necho KEYBOX_PATH=/x\necho IS_RKP=1\necho RKP_MFR=Google\necho RKP_VB=green\n' > "$M/rkp_mfr_auto/post-fs-data.sh"
+printf '#!/bin/sh\necho RKPVB_STATE=off\n' > "$M/rkp_mfr_auto/rkpvb_lkm.sh"
+chk "RKP boot state green: the plain match, no kernel patch needed" 'HC_ROWS=1 HC_ONLY=11 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|rkp.match|rkp-ui|Google|"'
+rm -f "$M/rkp_mfr_auto/rkpvb_lkm.sh"
+printf '#!/bin/sh\necho ZYGISK_BACKEND=ReZygisk\necho KEYBOX_PATH=/x\necho IS_RKP=1\necho RKP_MFR=Google\necho RKP_VB=yellow\n' > "$M/rkp_mfr_auto/post-fs-data.sh"
+chk "an RKP without the kernel patch: yellow still warns" 'HC_ROWS=1 HC_ONLY=11 sh "$H" 2>/dev/null | grep -q "^@@ROW|warn|-|rkp.vb|rkp-vb|yellow|"'
 : > "$T/adb/rkp_mfr_auto.reboot"
 printf '#!/bin/sh\necho ZYGISK_BACKEND=ReZygisk\necho KEYBOX_PATH=/x\necho IS_RKP=1\necho RKP_MFR=Google\necho PENDING_REBOOT=1\n' > "$M/rkp_mfr_auto/post-fs-data.sh"
 chk "RKP asks for a reboot itself: pending row" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|info|-|rkp.pending|reboot|"'

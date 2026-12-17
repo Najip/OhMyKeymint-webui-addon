@@ -937,8 +937,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     const list = (stored || []).slice();
     let baseline = JSON.stringify(list);
     // The same list can set the other thing too: with RKP-Mfr-Auto-Match's boot-state patch there, a switch above the
-    // list turns its switches into that module's per-app picks (Duck Detector always on), shared with its WebUI.
-    const vbOk = !!(state.rkpvb && state.rkpvb.have);
+    // list turns its switches into that module's per-app picks (Duck Detector always on), shared with its WebUI. Only
+    // while RKP's own "Boot state switch on each app" (Settings) is on, and the keybox in use records a boot state other
+    // than green, as RKP shows it; green switches, yellow when the keybox records yellow.
+    if (state.kbUse === undefined) loadKbUse().then(() => { if (active === 'targets') softRender(); });
+    const kbVb = state.kbUse && state.kbUse.tee ? (state.kbUse.tee.rkp ? state.kbUse.tee.vb || 'none' : '') : null;   // null: not read yet
+    const vbOk = !!(state.rkpvb && state.rkpvb.have && state.rkpvb.st.APPS_OFF !== '1' && (kbVb === null || (kbVb && kbVb !== 'none' && kbVb !== 'green')));
     let vbl = vbOk && appUi.layer === 'vb';
     const vbSet = new Set(vbOk ? state.rkpvb.apps : []);
     const vbOn = (p) => p === RKPVB.duck || vbSet.has(p);
@@ -1048,7 +1052,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         container.appendChild(h('div', { class: 'app-item' },
           appIcon(a),
           h('div', { class: 'info' }, a.label && a.label !== a.pkg ? h('div', { class: 'app-name' }, a.label) : null, h('div', { class: a.label && a.label !== a.pkg ? 'app-pkg app-sub' : 'app-pkg' }, a.pkg), badges.length ? h('div', { class: 'badges' }, ...badges) : null),
-          h('label', { class: 'switch' + (duck ? ' locked' : ''), title: duck ? t('targets.vb.duckLocked') : null }, cb, h('span', { class: 'slider' }))));
+          h('label', { class: 'switch' + (vbl ? ' vb' + (kbVb === 'yellow' ? ' yellow' : '') : '') + (duck ? ' locked' : ''), title: duck ? t('targets.vb.duckLocked') : null }, cb, h('span', { class: 'slider' }))));
       });
     };
 
@@ -3131,6 +3135,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       // the Play Integrity update guard: boot script, a repair of an update made in the manager, record, monitor
       case 'pg-deploy': b.push(dis(confirmBtn(t('hc.fix.pg'), 'btn small primary', () => hcFix('pg-deploy', 'hc.done.pg', [7, 13], 'hc.done.pgFixed')))); break;
       case 'rkp-ui': if (state.rkpOpen) b.push(h('button', { class: 'btn small primary', onclick: () => openCross({ open: state.rkpOpen }) }, t('hc.fix.rkpUi'))); break;
+      // the keybox's RKP boot state is not green and RKP's kernel patch is not loaded: its kernel patch card
+      case 'rkp-vb': b.push(h('button', { class: 'btn small primary', onclick: () => openRkpAt('lkm') }, t('keybox.vbOpen'))); break;
       default: break;
     }
     if (r.code) b.push(h('button', { class: 'btn small link-quiet', onclick: () => openExternal(helpUrl(r.code)) }, t('err.help', { code: r.code })));

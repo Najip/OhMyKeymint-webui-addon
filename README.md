@@ -52,7 +52,7 @@ See [Install](docs/install.md).
 - **Cross-checking.** The Health tab reports whether the other module's state matches the active keybox and offers to re-apply when it does not.
 - **Update relay.** Each WebUI shows the other's pending update and can open the other WebUI inside the same root manager.
 - **Installation.** The Main tab installs the other module from its latest full release.
-- **Boot state.** The Keybox tab shows the RKP boot state (`map[8]`) of the keybox in use and, while the other module's kernel patch is loaded, what Duck Detector and the apps picked for it read instead (`orange → green`), with a button to that patch's settings. The Targets tab's **Boot state (RKP)** switch edits the same per-app list as the other module's Apps tab, so a pick made in either shows in both.
+- **Boot state.** The Keybox tab shows the RKP boot state (`map[8]`) of the keybox in use and, while the other module's kernel patch is loaded, what Duck Detector and the apps picked for it read instead (`orange → green`), with a button to that patch's settings. The Targets tab's **Boot state (RKP)** switch edits the same per-app list as the Boot state switches in the other module's Apps tab, so a pick made in either shows in both. The Health tab's RKP-Mfr-Auto-Match row warns when that boot state is not green and the kernel patch is not loaded.
 
 ## Reporting
 

@@ -315,7 +315,19 @@ case "$(kv MFR_STATE "$OMK")" in
       R rkp.pending reboot; info "RKP-Mfr-Auto-Match is waiting for a reboot (Zygisk part changed)"
     elif { [ -n "$mism" ] || { [ -n "$applied" ] && [ "$applied" != "$mfr" ]; }; }; then
       R rkp.stale rkp-apply "$(clean "$mfr")"; wrn "RKP-Mfr-Auto-Match: the keybox names $mfr, not applied yet (${applied:-nothing} is)"
-    else R rkp.match rkp-ui "$(clean "$mfr")"; ok "RKP-Mfr-Auto-Match: manufacturer props match the keybox ($mfr)"; fi ;;
+    else
+      # The keybox's RKP certificate may record a boot state other than green (map[8]): Duck Detector warns about it
+      # unless RKP's kernel patch is loaded, which makes Duck read green in its own process only.
+      vb=$(kv RKP_VB "$RS"); vst=""
+      case "$vb" in ''|none|green) ;; *) [ -f "$RKPD/rkpvb_lkm.sh" ] && vst=$(kv RKPVB_STATE "$(sh "$RKPD/rkpvb_lkm.sh" status 2>/dev/null)") ;; esac
+      case "$vb" in
+        ''|none|green) R rkp.match rkp-ui "$(clean "$mfr")"; ok "RKP-Mfr-Auto-Match: manufacturer props match the keybox ($mfr)" ;;
+        *) case "$vst" in
+             loaded*) R rkp.matchVb rkp-ui "$(clean "$mfr")"; ok "RKP-Mfr-Auto-Match: manufacturer props match the keybox ($mfr); Duck Detector reads its RKP boot state $vb as green (kernel patch)" ;;
+             *) R rkp.vb rkp-vb "$(clean "$vb")"; wrn "RKP-Mfr-Auto-Match: the keybox's RKP certificate records the boot state $vb, which Duck Detector warns about; its kernel patch is not loaded" ;;
+           esac ;;
+      esac
+    fi ;;
   pending)   R rkp.pending reboot; info "RKP-Mfr-Auto-Match is installed and starts after a reboot" ;;
   *)         R rkp.missing rkp-install; info "RKP-Mfr-Auto-Match is not installed (optional, recommended): it makes the manufacturer the apps see match your keybox" ;;
 esac

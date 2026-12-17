@@ -127,6 +127,9 @@ textarea.mono { font-size: 12.5px; }
 }
 .switch input:checked + .slider { background: var(--accent); }
 .switch input:checked + .slider::before { transform: translateX(20px); }
+/* RKP's boot-state picks (Targets, Boot state (RKP)): green, yellow when the keybox's RKP state is yellow, as in RKP */
+.switch.vb input:checked + .slider { background: var(--ok); }
+.switch.vb.yellow input:checked + .slider { background: #eab308; }
 
 /* pills */
 .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
