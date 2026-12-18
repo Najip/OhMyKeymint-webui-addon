@@ -33,7 +33,8 @@ DL_APP="${DL_APP:-/system/bin/app_process}"
 CHANGES="$ADB/omk_control/health_changes"
 # RKP-Mfr-Auto-Match's own script, started the way its WebUI starts it (the root manager's busybox sh when there is one)
 RKPD="$MODS/rkp_mfr_auto"
-RKP_APPLIED="$ADB/rkp_mfr_auto.mfr"   # the manufacturer it applied last (boot or Hot Apply)
+# the manufacturer it applied last (boot or Hot Apply): in RKP's own folder, or loose in /data/adb on RKP versions before it
+RKP_APPLIED="$ADB/rkp_mfr_auto/state/mfr"; [ -d "$ADB/rkp_mfr_auto/state" ] || RKP_APPLIED="$ADB/rkp_mfr_auto.mfr"
 rkp_run() {
   for _b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do
     [ -x "$_b" ] && [ -z "$OMK_TEST_ADB" ] && { "$_b" sh "$RKPD/post-fs-data.sh" "$@"; return; }

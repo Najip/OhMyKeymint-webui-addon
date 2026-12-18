@@ -57,6 +57,13 @@ printf 'Xiaomi\n' > "$T/adb/rkp_mfr_auto.mfr"
 chk "RKP applied another manufacturer: stale, apply fix" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|warn|-|rkp.stale|rkp-apply|Google|"'
 printf '#!/bin/sh\ncase "$1" in --keybox) echo RKP_MFR=Google ;; --hot-apply) echo Google > "%s/adb/rkp_mfr_auto.mfr"; echo "Updated RKP mfr=Google" ;; --status) echo ZYGISK_BACKEND=ReZygisk; echo KEYBOX_PATH=/x; echo IS_RKP=1; echo RKP_MFR=Google ;; esac\n' "$T" > "$M/rkp_mfr_auto/post-fs-data.sh"
 chk "rkp-sync applies the new keybox" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok" && [ "$(cat "$T/adb/rkp_mfr_auto.mfr")" = Google ]'
+# RKP versions that keep their files in their own folder: the same, read and written there
+mkdir -p "$T/adb/rkp_mfr_auto/state"; printf 'Xiaomi\n' > "$T/adb/rkp_mfr_auto/state/mfr"; rm -f "$T/adb/rkp_mfr_auto.mfr"
+sed -i "s#/adb/rkp_mfr_auto\.mfr#/adb/rkp_mfr_auto/state/mfr#" "$M/rkp_mfr_auto/post-fs-data.sh"
+chk "RKP's own folder: stale, apply fix" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|warn|-|rkp.stale|rkp-apply|Google|"'
+chk "RKP's own folder: rkp-sync applies the new keybox" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok" && [ "$(cat "$T/adb/rkp_mfr_auto/state/mfr")" = Google ]'
+rm -rf "$T/adb/rkp_mfr_auto"; sed -i "s#/adb/rkp_mfr_auto/state/mfr#/adb/rkp_mfr_auto.mfr#" "$M/rkp_mfr_auto/post-fs-data.sh"
+printf 'Google\n' > "$T/adb/rkp_mfr_auto.mfr"
 chk "rkp-sync: applies every time" 'sh "$H" fix rkp-sync | grep -q "^FIX=ok"'
 chk "after the apply: match" 'HC_ROWS=1 sh "$H" 2>/dev/null | grep -q "^@@ROW|ok|-|rkp.match|"'
 # the keybox's RKP boot state (map[8]): not green and RKP's kernel patch not loaded -> warn with the button to that card
