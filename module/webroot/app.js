@@ -31,17 +31,22 @@
   const AUTO_GAP = 6 * 3600 * 1000;
   // The companion module. Its WebUI writes this note when it finds a newer version on its chosen channel (any install of it
   // removes the note). With both installed, Main shows that too, with a button that opens its WebUI (crosswebui.sh).
-  const RKP = { id: 'rkp_mfr_auto', name: 'RKP-Mfr-Auto-Match', note: '/data/adb/rkp_mfr_auto.update.note', repo: 'https://github.com/Najip/RKP-Mfr-Auto-Match' };
+  // RKP keeps its files in its own folder, /data/adb/rkp_mfr_auto/state/<name>; versions before that kept them loose in
+  // /data/adb as rkp_mfr_auto.<name>. rkpFile gives a shell word that picks whichever layout the installed RKP uses, so
+  // either works (the old one can go a release after RKP moved). Names are fixed literals here, never user input.
+  const rkpFile = (name) => '"$([ -d /data/adb/rkp_mfr_auto/state ] && echo /data/adb/rkp_mfr_auto/state/' + name +
+    ' || echo /data/adb/rkp_mfr_auto.' + name + ')"';
+  const RKP = { id: 'rkp_mfr_auto', name: 'RKP-Mfr-Auto-Match', note: rkpFile('update.note'), repo: 'https://github.com/Najip/RKP-Mfr-Auto-Match' };
   // The newer keybox features (real-maker detection, the auto-match status line) rely on the RKP companion speaking a
   // known contract. RKP advertises a capability level in its .abi file and an RKP_ABI line in --status; OMK trusts its
   // real-maker reading and shows the full status only from RKP_MIN_ABI up, and nudges to update RKP below that. Paired
   // use only: with RKP absent, OMK uses the phone's own props and shows no nudge; RKP on its own ignores all of this.
-  const RKP_ABI_FILE = '/data/adb/' + RKP.id + '.abi';
+  const RKP_ABI_FILE = rkpFile('abi');
   // RKP-Mfr-Auto-Match's boot-state kernel patch: its loader, and the apps picked for it besides Duck Detector (always
   // on). Both WebUIs read and write that one list, so a pick made in either shows in the other; "sync" hands it to the
   // loaded kernel object at once. The hint opens RKP's WebUI on a card ("lkm": its kernel patch card).
   const RKPVB = { sh: '/data/adb/modules/' + RKP.id + '/rkpvb_lkm.sh', bk: '/data/adb/modules/' + RKP.id + '/backup.sh',
-    apps: '/data/adb/' + RKP.id + '.vb_apps', hint: '/data/adb/' + RKP.id + '.open_hint', duck: 'com.eltavine.duckdetector' };
+    apps: rkpFile('vb_apps'), hint: rkpFile('open_hint'), duck: 'com.eltavine.duckdetector' };
   const RKP_MIN_ABI = 2;
   // Dated advisory on the Play Integrity tab (the Pixel 11 fingerprint note): it hides itself after this day, and the
   // scheduled workflow expire-play-integrity-note opens a PR to strip it from the source around the same time. This is
@@ -334,7 +339,7 @@
   const PROPS_CMD = "o=$(getprop 2>/dev/null | grep -E '^\\[(" + ALL_PROPS.map((n) => n.replace(/\./g, '\\.')).join('|') + ")\\]'); " +
     '[ -n "$o" ] && printf \'%s\\n\' "$o"; ' +
     'for k in ' + PROP_NAMES.join(' ') + '; do case "$o" in *"[$k]:"*) ;; *) v=$(getprop "$k" 2>/dev/null); [ -n "$v" ] && printf \'[%s]: [%s]\\n\' "$k" "$v" ;; esac; done; ' +
-    "r=$(head -n 1 /data/adb/rkp_mfr_auto.real_mfr 2>/dev/null); [ -n \"$r\" ] && printf '[rkp.real_mfr]: [%s]\\n' \"$r\"; true";
+    "r=$(head -n 1 " + rkpFile('real_mfr') + " 2>/dev/null); [ -n \"$r\" ] && printf '[rkp.real_mfr]: [%s]\\n' \"$r\"; true";
 
   // ---- Loading is split so the first screen does not wait for the slow checks.
   //  core  (one root shell, blocking): the two config files, this module's version, OMK's status, who owns OMK's WebUI link, the props.
@@ -1068,7 +1073,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       const pkgs = Array.from(vbSet).filter((p) => T.PKG_RE.test(p) && p !== RKPVB.duck).sort();
       spin.style.display = '';
       const r = await sh('sh ' + q(RKPVB.bk) + ' save vbapps >/dev/null 2>&1; ' + (pkgs.length ? "printf '%s\\n' " + pkgs.map(q).join(' ') : ':') +
-        ' > ' + q(RKPVB.apps) + ' && chmod 0644 ' + q(RKPVB.apps) + ' && sh ' + q(RKPVB.sh) + ' sync');
+        ' > ' + RKPVB.apps + ' && chmod 0644 ' + RKPVB.apps + ' && sh ' + q(RKPVB.sh) + ' sync');
       spin.style.display = 'none';
       if (state.rkpvb) state.rkpvb.apps = pkgs;
       const o = r.out || '';
@@ -3033,7 +3038,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   async function loadCross() {
     // No companion module on this phone (omk_check.sh looked): nothing to probe, so no root shell for it.
     if (state.omk && state.omk.checked && state.omk.mfr === 'missing') { state.cross = null; state.rkpOpen = ''; return; }
-    const r = await shBg('sh /data/adb/modules/omk_control/crosswebui.sh probe ' + RKP.id + ' ' + q(RKP.note) + ' ' + RKP.id);
+    const r = await shBg('sh /data/adb/modules/omk_control/crosswebui.sh probe ' + RKP.id + ' ' + RKP.note + ' ' + RKP.id);
     const kv = {};
     String(r.out || '').replace(/\r/g, '').split('\n').forEach((l) => { const i = l.indexOf('='); if (i > 0) kv[l.slice(0, i)] = l.slice(i + 1); });
     const m = /:\s*(\S+)\s*\(([^)]+)\)/.exec(kv.NOTE || '');
@@ -3044,7 +3049,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   // RKP-Mfr-Auto-Match's boot-state patch: there (a loader that knows "sync"), its status, and the apps picked for it.
   async function loadRkpVb() {
     const r = await shBg('S=' + q(RKPVB.sh) + '; M=${S%/*}; if [ -f "$S" ] && grep -q "  sync)" "$S" && [ ! -f "$M/disable" ] && [ ! -f "$M/remove" ]; then ' +
-      'echo HAVE=1; sh "$S" status 2>/dev/null; echo "@@APPS"; cat ' + q(RKPVB.apps) + ' 2>/dev/null; else echo HAVE=0; fi');
+      'echo HAVE=1; sh "$S" status 2>/dev/null; echo "@@APPS"; cat ' + RKPVB.apps + ' 2>/dev/null; else echo HAVE=0; fi');
     const out = String(r.out || '').replace(/\r/g, '');
     const i = out.indexOf('@@APPS');
     const head = i >= 0 ? out.slice(0, i) : out;
@@ -3056,7 +3061,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
   }
   // Open RKP-Mfr-Auto-Match's WebUI on one of its cards: it reads the hint as it starts, and removes it.
   async function openRkpAt(hint) {
-    await sh('printf "%s\\n" ' + q(hint) + ' > ' + q(RKPVB.hint) + ' 2>/dev/null; true');
+    await sh('printf "%s\\n" ' + q(hint) + ' > ' + RKPVB.hint + ' 2>/dev/null; true');
     if (!state.rkpOpen) { toast(t('rkp.openThere', { name: RKP.name })); return; }
     await openCross({ open: state.rkpOpen });
   }
@@ -4524,7 +4529,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       // Trust RKP's saved real maker only when the companion advertises the capability level that guarantees it is the
       // clean pre-spoof value (its .abi file >= RKP_MIN_ABI). Otherwise - RKP absent, or older than that - fall back to
       // the phone's own vendor/odm/system props, which RKP never spoofs. The base prop is the last resort either way.
-      const r = await sh('v=""; abi=$(head -n 1 ' + q(RKP_ABI_FILE) + ' 2>/dev/null | tr -dc 0-9); ' +
+      const r = await sh('v=""; abi=$(head -n 1 ' + RKP_ABI_FILE + ' 2>/dev/null | tr -dc 0-9); ' +
         'if [ -n "$abi" ] && [ "$abi" -ge ' + RKP_MIN_ABI + ' ] 2>/dev/null; then v=$(head -n 1 /data/adb/' + RKP.id + '.real_mfr 2>/dev/null | tr -d "\\r"); fi; ' +
         '[ -n "$v" ] || v=$(getprop ro.product.vendor.manufacturer 2>/dev/null); ' +
         '[ -n "$v" ] || v=$(getprop ro.product.odm.manufacturer 2>/dev/null); ' +
