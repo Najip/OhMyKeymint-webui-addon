@@ -531,6 +531,12 @@ html[data-theme="dark"], html[data-theme="amoled"] { color-scheme: dark; }
 .exp-go { background: var(--bad); border-color: var(--bad); color: #fff; }
 .exp-go:disabled { opacity: 0.45; }
 .exp-win .sb-warn-ack input { accent-color: var(--bad); }
+/* Discontinued: a red bar at the top of every tab (it cannot be closed) and a notice shown once on first open */
+.disc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 10px; padding: 9px 12px; border-radius: 12px; background: #b71c1c; color: #fff; font-size: 13px; line-height: 1.35; }
+.disc-bar strong { font-weight: 800; letter-spacing: 0.02em; }
+.disc-bar a { color: #fff; font-weight: 700; text-decoration: underline; margin-left: auto; }
+.disc-win .disc-title { font-size: 18px; }
+.disc-win .actions { flex-wrap: wrap; }
 /* Startup check: red card on the Main tab while another engine or keybox module is active */
 .conflict-card { border: 2px solid var(--bad); background: rgba(198, 40, 40, 0.08); }
 .conflict-card .card-title { color: var(--bad); }

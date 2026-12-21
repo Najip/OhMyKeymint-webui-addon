@@ -1,3 +1,10 @@
+> [!CAUTION]
+> **Discontinued project.** OhMyKeymint-webui-addon is no longer maintained, and this repository is archived.
+>
+> **Why:** Oh My Keymint is a one-developer project. Its maintainer asked for WebUI submissions, never acknowledged the ones he got, this addon included, and then built his own. An addon can't keep pace with an upstream that won't talk to it.
+>
+> **What now:** the work goes on in **[TeeKa](https://github.com/Najip/TeeKa)**: its own KeyMint engine and WebUI in one module, maintained by people who answer. The last release here keeps working, but gets no fixes. TeeKa does not install next to another keystore engine, so uninstall Oh My Keymint and this addon before you install it.
+
 <p align="center">
   <img src="module/webroot/logo.png" width="128" alt="OhMyKeymint-webui-addon">
 </p>
@@ -45,6 +52,8 @@ The design is specified in the [Technical reference](docs/technical.md): system 
 See [Install](docs/install.md).
 
 ## Composition with RKP-Mfr-Auto-Match
+
+> **Not supported anymore.** RKP-Mfr-Auto-Match no longer works with Oh My Keymint, and nothing below gets fixes.
 
 [RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) aligns the manufacturer properties with the keybox in use. The two modules are independent; installed together they form a small protocol:
 

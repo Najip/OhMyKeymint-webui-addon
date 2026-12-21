@@ -12,6 +12,8 @@ HOME_DIR="$ADB/omk_control"
 dlog() { [ -f "$HOME_DIR/debug_log" ] && printf '%s %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$1" "$2" >> "$HOME_DIR/debug.log"; return 0; }
 
 ui_print "- Installing OhMyKeymint-webui-addon (WebUI for OhMyKeymint)"
+ui_print "! Discontinued project: this addon gets no more updates."
+ui_print "! Its successor is TeeKa: https://github.com/Najip/TeeKa"
 
 # Require the original OhMyKeymint (qwq233/OhMyKeymint) before touching anything.
 # A copy installed a moment ago, even before the reboot, counts as installed.

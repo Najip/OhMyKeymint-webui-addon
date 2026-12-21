@@ -56,6 +56,9 @@
   // The Canary note of the Play Integrity tab, closed with its Dismiss button (kept in a file: some managers wipe browser storage)
   const PIF_ACK = HOME + '/pif_canary_ack';
   const OMK_ACK = HOME + '/omk_canary_ack';
+  const DISC_ACK = HOME + '/discontinued_ack';   // the discontinued notice was dismissed (shown once)
+  const TEEKA_URL = 'https://github.com/Najip/TeeKa';
+  const TEEKA_DL = TEEKA_URL + '/releases/latest';
   // Language, theme and the update channels (this addon, Play Integrity provider). Kept in the browser storage for a fast start, and in this file too: some managers
   // do not keep a WebUI's browser storage between openings, and then the choice was lost. The file wins at start.
   const PREFS = HOME + '/webui_prefs';
@@ -393,7 +396,7 @@
       ['cfg', 'cat ' + q(CFG)], ['inj', 'cat ' + q(INJ)],
       ['ver', "sed -n 's/^version=//p;s/^versionCode=/code=/p' /data/adb/modules/omk_control/module.prop"],
       ['omk', 'sh ' + q(CHECK)], ['link', 'sh ' + q(LINK_SH)], ['props', PROPS_CMD], ['tel', 'cat ' + q(TEL_USER) + ' 2>/dev/null; true'], ['prefs', 'cat ' + q(PREFS) + ' 2>/dev/null; true'],
-      ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'], ['pifack', '[ -f ' + q(PIF_ACK) + ' ] && echo 1 || echo 0'], ['omkack', '[ -f ' + q(OMK_ACK) + ' ] && echo 1 || echo 0'],
+      ['exp', '[ -f ' + q(EXP_ACK) + ' ] && echo 1 || echo 0'], ['pifack', '[ -f ' + q(PIF_ACK) + ' ] && echo 1 || echo 0'], ['omkack', '[ -f ' + q(OMK_ACK) + ' ] && echo 1 || echo 0'], ['discack', '[ -f ' + q(DISC_ACK) + ' ] && echo 1 || echo 0'],
       ['follow', 'cat ' + q(PATCH_FOLLOW) + ' 2>/dev/null; true'],
       ['upd', 'cat ' + q(AUTO_CHECK) + ' 2>/dev/null; echo "@@CACHE"; cat ' + q(UPD_CACHE) + ' 2>/dev/null; echo "@@LATER"; cat ' + q(UPD_LATER) + ' 2>/dev/null; true'],
     ]));
@@ -404,6 +407,7 @@
     state.expAck = String(g('exp').out || '').trim() === '1';
     state.pifAck = String(g('pifack').out || '').trim() === '1';
     state.omkAck = String(g('omkack').out || '').trim() === '1';
+    state.discAck = String(g('discack').out || '').trim() === '1';
     state.patchFollow = followOf(g('follow').out);
     {
       const u = String(g('upd').out || ''), i = u.indexOf('@@CACHE'), j = u.indexOf('@@LATER');
@@ -1616,11 +1620,12 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       disabled: ['info', '\u23F8\uFE0F ' + t('rec.disabled', { version: ver })],
       error: ['bad', '\u26A0\uFE0F ' + t('rec.error', { version: ver })],
     }[st] || ['info', t('rec.missing')];
-    const canInstall = st === 'missing' || err === 'fork' || err === 'files';
+    const canInstall = false;   // the pairing is not supported anymore, so it is no longer offered for install
     const installBtn = canInstall ? h('div', { class: 'actions' }, h('button', { class: 'btn', disabled: teeUi.busy ? 'disabled' : null, onclick: () => teeRun('rkp', 'rec.done') },
       teeUi.busy ? t('tee.working') : t(st === 'missing' ? 'rec.install' : 'rec.reinstall'))) : null;
     return h('div', { class: 'card keep-active' },
       h('div', { class: 'card-title' }, t('rec.title')),
+      h('p', { class: 'note warn' }, t('rec.unsupported')),
       h('div', { class: 'rec-row' },
         h('div', { class: 'rec-text' }, h('div', { class: 'app-pkg' }, 'RKP-Mfr-Auto-Match'), h('small', {}, t('rec.mfr.desc'))),
         h('span', { class: 'pill ' + pill[0] }, pill[1])),
@@ -2199,9 +2204,52 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
     });
   }
+  // The project is discontinued. On first open a large notice says why and where the work goes on; it closes only
+  // after "I understand" is ticked, and that choice is saved (DISC_ACK), so it is shown once. The red bar stays.
+  let discShown = false;   // closed in this session (even if saving that failed)
+  const discWin = (() => {
+    const box = h('div', { class: 'upd-win exp-win disc-win', role: 'alertdialog', 'aria-modal': 'true' });
+    const wrap = h('div', { class: 'upd-overlay', style: 'display:none' }, box);
+    document.body.appendChild(wrap);
+    return { wrap, box };
+  })();
+  function discWinOpen(on) {
+    discWin.wrap.style.display = on ? '' : 'none';
+    document.querySelectorAll('body > .top, body > .container').forEach((el) => {
+      el.classList.toggle('upd-dim', on);
+      if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+    });
+  }
+  function maybeDiscPopup() {
+    if (state.discAck || discShown) return;
+    if (discWin.wrap.style.display !== 'none' || expWin.wrap.style.display !== 'none' || updWin.wrap.style.display !== 'none') return;
+    const cb = h('input', { type: 'checkbox', id: 'discAck' });
+    const go = h('button', { class: 'btn', disabled: 'disabled' }, t('disc.dismiss'));
+    cb.addEventListener('change', () => { go.disabled = !cb.checked; });
+    go.addEventListener('click', async () => {
+      if (go.disabled) return;
+      go.disabled = true;
+      discShown = true;
+      const w = await shSaved('mkdir -p ' + q(HOME) + ' && chmod 700 ' + q(HOME) + ' && : > ' + q(DISC_ACK),
+        'discontinued_ack', '[ -f ' + q(DISC_ACK) + ' ]');
+      if (w.ok) state.discAck = true; else toastErr('CFG-01', t('toast.writeFailed', { err: w.err }));
+      discWinOpen(false);
+      render();
+    });
+    discWin.box.textContent = '';
+    discWin.box.append(
+      h('div', { class: 'card-title exp-title disc-title' }, '\u26D4 ' + t('disc.title')),
+      h('p', { class: 'note' }, t('disc.why')),
+      h('p', { class: 'note' }, t('disc.next')),
+      h('p', { class: 'note' }, t('disc.switch')),
+      h('label', { class: 'sb-warn-ack' }, cb, h('span', {}, t('disc.ack'))),
+      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => openExternal(TEEKA_DL) }, t('disc.download')), go),
+      h('p', { class: 'dim small-label' }, t('disc.once')));
+    discWinOpen(true);
+  }
   function maybeExpPopup() {
     if (!isTestBuild() || state.expAck || expShown) return;
-    if (expWin.wrap.style.display !== 'none' || updWin.wrap.style.display !== 'none') return;
+    if (expWin.wrap.style.display !== 'none' || updWin.wrap.style.display !== 'none' || discWin.wrap.style.display !== 'none') return;
     // Easy sums (school grade 1-2): a × b with one-digit factors (now and then 10), so the answer is 100 at most;
     // or a ÷ b where every number is 10 at most and the answer is whole (8 ÷ 2, 9 ÷ 3, 10 ÷ 5, ...).
     const pick = () => (Math.random() < 0.1 ? 10 : 2 + Math.floor(Math.random() * 8));
@@ -5202,6 +5250,7 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
       }
     }
     main.appendChild(content);
+    maybeDiscPopup();
     maybeExpPopup();
     const on = nav.querySelector('.on');
     if (on && on.scrollIntoView) { try { on.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* ignore */ } }
@@ -5213,6 +5262,8 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
     try { theme = localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { /* ignore */ }
     applyTheme(theme);
     applyStaticI18n();
+    const discGo = document.getElementById('discGo');
+    if (discGo) discGo.addEventListener('click', (e) => { e.preventDefault(); openExternal(TEEKA_URL); });
     perfMark('WebUI script started', performance.now());
     try { await timed('first data (1 root shell: config, version, OMK, link, props)', loadCore()); } finally {
       // The page opens with a "Loading…" notice (index.html); it goes away as soon as the first data is in, or if loading fails.

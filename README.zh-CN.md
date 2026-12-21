@@ -1,3 +1,10 @@
+> [!CAUTION]
+> **项目已停止维护。** OhMyKeymint-webui-addon 不再维护，本仓库已归档。
+>
+> **原因：** Oh My Keymint 是一个人维护的项目。维护者公开征集 WebUI，却从未回应收到的投稿（包括本附加模块），随后自己做了一个。上游不愿沟通，附加模块就无法跟上。
+>
+> **接下来：** 这项工作在 **[TeeKa](https://github.com/Najip/TeeKa)** 中继续：自带 KeyMint 引擎和 WebUI 的单一模块，由会回应用户的人维护。这里的最后一个版本仍可使用，但不会再有修复。TeeKa 不会与其他 keystore 引擎同时安装，安装前请先卸载 Oh My Keymint 和本附加模块。
+
 <p align="center">
   <img src="module/webroot/logo.png" width="128" alt="OhMyKeymint-webui-addon">
 </p>
@@ -45,6 +52,8 @@
 详见[安装](docs/zh-CN/install.md)。
 
 ## 与 RKP-Mfr-Auto-Match 的组合
+
+> **已不再支持。** RKP-Mfr-Auto-Match 不再兼容 Oh My Keymint，以下内容都不会再有修复。
 
 [RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) 让制造商属性与正在使用的 keybox 保持一致。两个模块彼此独立；一起安装时构成一个小协议：
 
