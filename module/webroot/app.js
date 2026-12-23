@@ -69,6 +69,9 @@
   const REPO_URL = 'https://github.com/Najip/OhMyKeymint-webui-addon';
   const UPSTREAM_URL = 'https://github.com/qwq233/OhMyKeymint';
   const USER_URL = 'https://github.com/Najip';
+  // the author's Telegram: news in the channel, questions in the chat (Settings > Links)
+  const TG_CHANNEL_URL = 'https://t.me/najipakar';
+  const TG_CHAT_URL = 'https://t.me/najipakar_chat';
   const OMK_RELEASES = UPSTREAM_URL + '/releases/latest';
   const OMK_EMOJI = { active: '\u2705', restart: '\uD83D\uDD04', inactive: '\uD83D\uDCA4', missing: '\uD83D\uDD0D', error: '\u26A0\uFE0F' };
 
@@ -5181,7 +5184,9 @@ $1=="A"{p=$2; gsub(/\r/,"",p); if(p=="")next; i=(p in it)?it[p]:0; x=(p in ut)?u
         h('button', { class: 'btn primary', onclick: () => openExternal(REPO_URL) }, t('link.repo')),
         h('button', { class: 'btn', onclick: () => openExternal(helpUrl('').replace(/#$/, '')) }, t('err.docs')),
         h('button', { class: 'btn', onclick: () => openExternal(UPSTREAM_URL) }, t('link.upstream')),
-        h('button', { class: 'btn', onclick: () => openExternal(USER_URL) }, t('link.profile')))));
+        h('button', { class: 'btn', onclick: () => openExternal(USER_URL) }, t('link.profile')),
+        h('button', { class: 'btn', onclick: () => openExternal(TG_CHANNEL_URL) }, t('link.tgChannel')),
+        h('button', { class: 'btn', onclick: () => openExternal(TG_CHAT_URL) }, t('link.tgChat')))));
     const retire = retireCard();
     if (retire) wrap.appendChild(retire);
     return wrap;

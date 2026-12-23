@@ -82,6 +82,11 @@
 
 也提供 [English](docs/install.md) 版本。
 
+## 社区
+
+- 新闻与发布：[Najip Akar Community](https://t.me/najipakar)（Telegram 频道）
+- 提问与帮助：[Najip Akar Chats](https://t.me/najipakar_chat)（Telegram 群组）
+
 ## 致谢
 
 - [Oh My Keymint](https://github.com/qwq233/OhMyKeymint)，作者 qwq233（James Clef）：本附加模块服务的对象。本项目与 OMK 作者无隶属或背书关系，OMK 本身的全部工作归其作者所有。

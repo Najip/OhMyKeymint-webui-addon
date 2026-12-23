@@ -83,6 +83,11 @@ In the WebUI: **Settings > Debug log > Report Issue** opens a pre-filled report 
 
 Also available in [简体中文](docs/zh-CN/install.md).
 
+## Community
+
+- News and releases: [Najip Akar Community](https://t.me/najipakar), the Telegram channel
+- Questions and help: [Najip Akar Chats](https://t.me/najipakar_chat), the Telegram chat
+
 ## Credits
 
 - [Oh My Keymint](https://github.com/qwq233/OhMyKeymint) by qwq233 (James Clef): the module this addon is built for. It is not affiliated with or endorsed by the OMK author, and all of OMK's own work is theirs.
