@@ -78,15 +78,15 @@ FN="$T/fn.sh"; sed -n '/^ask_key() {/,/^}/p' module/customize.sh > "$FN"
 mkdir -p "$T/bin"
 printf '#!/bin/sh\nsleep 2\necho "/dev/input/event3: EV_KEY       KEY_VOLUMEDOWN       DOWN"\nsleep 30\n' > "$T/bin/getevent"; chmod +x "$T/bin/getevent"
 t0=$(date +%s)
-OUT=$( ( ui_print() { echo "$1"; }; OMK_TMP="$T"; KEY_WAIT=6; PATH="$T/bin:$PATH"; unset OMK_TEST_KEYFILE; . "$FN"; ask_key; echo "KEY=$KEY" ) )
+OUT=$( ( ui_print() { echo "$1"; }; OMK_TMP="$T"; KEY_WAIT=7.5; KEY_STEPS=15; PATH="$T/bin:$PATH"; unset OMK_TEST_KEYFILE; . "$FN"; ask_key; echo "KEY=$KEY" ) )
 t1=$(date +%s)
 chk "key press seen (fake Volume DOWN after 2 s)" 'echo "$OUT" | grep -q "^KEY=down$"'
-chk "waiting is announced and counted down" 'echo "$OUT" | grep -q "You have 6 seconds" && echo "$OUT" | grep -q "6 \.\.\."'
+chk "waiting is announced and counted down" 'echo "$OUT" | grep -q "You have 7.5 seconds" && echo "$OUT" | grep -q "7.5 \.\.\."'
 chk "returns right after the press, not after the full wait" '[ $((t1 - t0)) -le 5 ]'
 chk "the reader process is cleaned up" '! ls "$T"/omk_key.* >/dev/null 2>&1'
 printf '#!/bin/sh\nsleep 30\n' > "$T/bin/getevent"
 t0=$(date +%s)
-OUT=$( ( ui_print() { echo "$1"; }; OMK_TMP="$T"; KEY_WAIT=3; PATH="$T/bin:$PATH"; unset OMK_TEST_KEYFILE; . "$FN"; ask_key; echo "KEY=$KEY" ) )
+OUT=$( ( ui_print() { echo "$1"; }; OMK_TMP="$T"; KEY_WAIT=4; KEY_STEPS=8; PATH="$T/bin:$PATH"; unset OMK_TEST_KEYFILE; . "$FN"; ask_key; echo "KEY=$KEY" ) )
 t1=$(date +%s)
 chk "no key -> none after the full wait" 'echo "$OUT" | grep -q "^KEY=none$" && [ $((t1 - t0)) -ge 3 ]'
 

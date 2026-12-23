@@ -91,7 +91,8 @@ case "$(mfr STATE)" in
 esac
 
 # Choices (volume keys; no key press takes the default)
-KEY_WAIT=10
+KEY_WAIT=7.5      # seconds shown to the user
+KEY_STEPS=15      # the wait, in half-second steps (KEY_STEPS = KEY_WAIT x 2)
 # Started from the WebUI update button: nobody is at the volume keys, so keep what was chosen before and ask nothing.
 AUTO=0
 [ -f "$HOME_DIR/auto_update" ] && AUTO=1
@@ -109,13 +110,13 @@ ask_key() {
   GEP=$!
   ui_print " "
   ui_print " [*] You have $KEY_WAIT seconds, starting now"
-  sleep 1
-  ev=""; i=$KEY_WAIT
+  ev=""; i=$KEY_STEPS
   while [ "$i" -gt 0 ]; do
     ev=$(grep -m1 -E 'KEY_VOLUME(UP|DOWN) +DOWN' "$KEYF" 2>/dev/null)
     [ -n "$ev" ] && break
-    [ $((i % 2)) = 0 ] && ui_print "     $i ..."
-    sleep 1; i=$((i - 1))
+    case "$i" in 15) ui_print "     7.5 ..." ;; 10) ui_print "     5 ..." ;; 5) ui_print "     2.5 ..." ;; esac
+    sleep 0.5 2>/dev/null || sleep 1     # a sleep without fractions waits longer, never shorter
+    i=$((i - 1))
   done
   kill "$GEP" 2>/dev/null; wait "$GEP" 2>/dev/null; rm -f "$KEYF"
   case "$ev" in
